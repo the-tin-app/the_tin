@@ -270,7 +270,10 @@ struct CardDetailView: View {
             ProgressView("Loading price history…")
         case .loaded(let series):
             VStack(alignment: .leading, spacing: 8) {
-                Text("Price history").font(.headline)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Price history").font(.headline)
+                    Text("Weekly market price").font(.caption).foregroundStyle(.secondary)
+                }
                 PriceHistoryChart(series: series)
             }
         case .empty where model.tier == .casual:
