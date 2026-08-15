@@ -64,3 +64,6 @@ site/.wrangler/
 
 # wrangler local state (created by the R2 push in publish_fingerprints.py)
 .wrangler/
+
+# Scratch output from fingerprint/eval/centering_check.swift
+centering_out/
