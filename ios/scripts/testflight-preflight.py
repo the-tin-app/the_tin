@@ -7,7 +7,8 @@ Usage:  ios/scripts/testflight-preflight.py [BUILD_NUMBER]
   2. Fails if that App Store version has no appStoreVersions record, or if its train is already
      closed (approved / on sale). Export fails against a closed train — build 30 did.
   3. Prints the build number to use: BUILD_NUMBER if given (must be above every uploaded build),
-     else the highest uploaded build + 1.
+     else the highest uploaded build + 1. $BUILD_FLOOR (e.g. the highest vX.Y.Z-buildN tag) raises
+     that minimum, for builds App Store Connect hasn't registered yet.
 
 Writes `version=` and `build=` to $GITHUB_OUTPUT when it is set. Credentials as for asc.py.
 """
@@ -71,6 +72,10 @@ def main():
     print(f"✓ {version} is {state}: open for builds")
 
     top = highest_build()
+    floor = os.environ.get("BUILD_FLOOR", "").strip()
+    if floor.isdigit() and int(floor) > top:
+        print(f"  (tags go up to build {floor}; App Store Connect shows {top})")
+        top = int(floor)
     want = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else None
     if want:
         if not want.isdigit() or int(want) <= top:
