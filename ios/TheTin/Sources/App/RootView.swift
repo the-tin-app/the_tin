@@ -201,25 +201,13 @@ private struct MainTabView: View {
             consumeIntentRoute()   // …same for a cold launch from Siri or the Action button
             await pack.refresh()   // learn the pack's state once, for Settings and the prompt
         }
-        // Living share links follow the list from wherever it was edited — card detail, a
-        // scan, an import — not only from the list screen. Debounced inside LiveShareModel, and a
-        // no-op unless the user has a live link for that list.
-        //
-        // No sync on foreground or at launch: the lists start EMPTY until their streams deliver,
-        // and uploading that would blank a live link for everyone holding it. The first delivery
-        // is itself a change, so it lands here — and that sync also does the 60-day refresh.
-        .onChange(of: wants?.entries) {
-            guard let wants else { return }
-            model.liveShares.listChanged(.want) { ShareItems.wants(wants, store: store) }
-        }
-        .onChange(of: collection.tradeEntries) {
-            guard collection.hasLoadedEntries else { return }
-            model.liveShares.listChanged(.trade) { ShareItems.trades(collection, store: store) }
-        }
+        // Living share links: see `LiveShareSync` (split out — one more modifier on this chain
+        // and the type checker gives up on the whole body).
+        .modifier(LiveShareSync(model: model, wants: wants, collection: collection, store: store,
+                                onWantListRoute: consumeWantListRoute))
         .onChange(of: model.importRouteToken) { consumeImportRoute() }
         .onChange(of: model.cardRouteToken) { consumeCardRoute() }
         .onChange(of: model.tradeRouteToken) { consumeTradeRoute() }
-        .onChange(of: model.wantListRouteToken) { consumeWantListRoute() }
         .onChange(of: model.pinnedRouteToken) { consumePinnedRoute() }
         // A shared WANT link belongs in the browser. `UIApplication.open` called from the app that
         // owns the universal link opens Safari rather than bouncing back here — which is the whole
@@ -701,5 +689,35 @@ private extension View {
     @ViewBuilder
     func restoreBackupPrompt(_ backup: BackupService?) -> some View {
         if let backup { modifier(RestoreBackupPrompt(backup: backup)) } else { self }
+    }
+}
+
+/// Keeps the user's living share links current, and routes an opened shared want list.
+///
+/// Living share links follow the list from wherever it was edited — card detail, a scan, an
+/// import — not only from the list screen. Debounced inside LiveShareModel, and a no-op unless
+/// the user has a live link for that list.
+///
+/// No sync on foreground or at launch: the lists start EMPTY until their streams deliver, and
+/// uploading that would blank a live link for everyone holding it. The first delivery is itself a
+/// change, so it lands here — and that sync also does the 60-day refresh.
+private struct LiveShareSync: ViewModifier {
+    let model: AppModel
+    let wants: WantsModel?
+    let collection: CollectionModel
+    let store: CatalogStore
+    let onWantListRoute: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: wants?.entries) {
+                guard let wants else { return }
+                model.liveShares.listChanged(.want) { ShareItems.wants(wants, store: store) }
+            }
+            .onChange(of: collection.tradeEntries) {
+                guard collection.hasLoadedEntries else { return }
+                model.liveShares.listChanged(.trade) { ShareItems.trades(collection, store: store) }
+            }
+            .onChange(of: model.wantListRouteToken) { onWantListRoute() }
     }
 }
