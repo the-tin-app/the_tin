@@ -1,0 +1,113 @@
+# The iOS suite (TheTinTests) on pull requests and on pushes to the release branches.
+#
+# Where it runs:
+#   - By default on GitHub's hosted macOS runner, which is free for public repositories.
+#   - When the repository variable IOS_SELF_HOSTED is "true", on the maintainer's Mac mini
+#     (self-hosted runner labelled `tin-mac`) — but ONLY for pushes and for PRs whose branch
+#     lives in this repository. A PR from a fork always runs on the hosted runner: a
+#     self-hosted runner executes the PR's code on a real machine, and on a public repo
+#     anyone can open a PR.
+#
+# Never switch this workflow to `pull_request_target`: it would hand fork code a token and
+# the self-hosted runner.
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  push:
+    branches: [main, staging, 'staging-*']
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: iOS tests
+    runs-on: ${{ (vars.IOS_SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","tin-mac"]') || 'macos-26' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ios
+        # Explicit bash = `bash -eo pipefail`, so a failing xcodebuild fails the step
+        # even though its output is piped through tee and grep.
+        shell: bash
+    env:
+      SPM_DIR: ${{ github.workspace }}/ios/.spm
+      RESULT: ${{ github.workspace }}/ios/build/TheTinTests.xcresult
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodebuild -version
+
+      - name: Generate project
+        run: xcodegen generate
+
+      # Hosted runners start empty; a self-hosted runner keeps .spm between runs on its own.
+      - name: Cache Swift packages
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache@v4
+        with:
+          path: ios/.spm
+          key: spm-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Pick a simulator
+        id: sim
+        # The newest available iPhone, by UDID, so an image update that renames devices
+        # (iPhone 16 -> 17) doesn't break the destination.
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-", 1)[1].split("-")])
+          for rt in reversed(ios):
+              phones = [x for x in d[rt] if x["name"].startswith("iPhone")]
+              if phones:
+                  print(phones[-1]["udid"]); break
+          ')
+          test -n "$UDID" || { echo "No iPhone simulator available"; xcrun simctl list devices available; exit 1; }
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      # Ad hoc ("Sign to Run Locally") simulator build: no certificates or profiles needed, and
+      # fork PRs carry no secrets anyway. NOT CODE_SIGNING_ALLOWED=NO: an unsigned test host
+      # has no entitlements, so every Keychain call fails with errSecMissingEntitlement and
+      # KeychainStoreTests read back nil (first CI run, PR #219).
+      # -parallel-testing-enabled NO: parallel test hosts get killed on memory-tight Macs and
+      # the run then reports zero tests instead of failing (see README, Tests).
+      - name: Test
+        run: |
+          rm -rf "$RESULT" && mkdir -p build
+          # Full log to a file (uploaded on failure); only suites, failures and errors to the console.
+          xcodebuild test \
+            -project TheTin.xcodeproj -scheme TheTin \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -clonedSourcePackagesDirPath "$SPM_DIR" \
+            -resultBundlePath "$RESULT" \
+            -parallel-testing-enabled NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+            2>&1 | tee build/xcodebuild.log \
+            | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
+
+      - name: Upload result bundle
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheTinTests-xcresult
+          path: |
+            ios/build/TheTinTests.xcresult
+            ios/build/xcodebuild.log
+          retention-days: 7
