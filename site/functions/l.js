@@ -2,8 +2,8 @@
 // Renders a shared want list or trade list from the URL alone.
 //
 // PRIVACY CONTRACT (mirrors ios/.../ShareList.swift — change both or neither):
-//   * The payload holds the CARDS only: id, name, set name, plus a target price / priority for a
-//     want list and a quantity / condition for a trade list.
+//   * The payload holds the CARDS only: id, name, set name, plus the most you'd pay / priority /
+//     condition floor for a want list and a quantity / condition / asking price for a trade list.
 //   * It holds NO user id, device id, install id, account, handle, contact line, timestamp,
 //     location, or collection total. Two people sharing the same cards produce identical links.
 //   * NOTHING IS STORED. There is no database, no upload, no account — this function renders from
@@ -19,6 +19,11 @@
 //
 // Encoding: JSON -> gzip -> base64url. `DecompressionStream` is available in Workers and in every
 // browser we care about, so no library is needed on either side.
+//
+// Versions (`v`): every version is read by the same code, because each one only ADDED optional
+// fields. A link shared in 2026 must still render years later; never reject on `v`.
+//   v1  c n s | want: t (max price), p (priority) | trade: q (qty), d (condition)
+//   v2  + want: m (worst condition accepted)       | trade: a (asking price, per copy)
 
 import { esc, renderItem, listTitle, LIST_CSS } from "../assets/list-render.js";
 

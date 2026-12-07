@@ -36,7 +36,53 @@ final class ShareListTests: XCTestCase {
                           as: UTF8.self)
         // Whole-payload equality (keys sorted, per `encode`): any new key shows up here and has
         // to be justified before this test can be updated.
-        XCTAssertEqual(json, #"{"i":[{"c":"base1-4","n":"Charizard","p":"high","s":"Base Set","t":250}],"k":"want","v":1}"#)
+        XCTAssertEqual(json, #"{"i":[{"c":"base1-4","n":"Charizard","p":"high","s":"Base Set","t":250}],"k":"want","v":2}"#)
+    }
+
+    /// The v2 fields are as bare as the v1 ones: a condition floor on a want, an asking price on a
+    /// trade copy. Still nothing about who shared it.
+    func testV2PayloadCarriesOnlyTheNewCardFields() throws {
+        let want = try ShareList.encode(ShareList.Payload(k: .want, i: [
+            ShareList.Item(c: "base1-4", t: 250, m: "LP")]))
+        XCTAssertEqual(String(decoding: try ShareList.data(fromBase64URL: want)!.gunzipped(), as: UTF8.self),
+                       #"{"i":[{"c":"base1-4","m":"LP","t":250}],"k":"want","v":2}"#)
+        let trade = try ShareList.encode(ShareList.Payload(k: .trade, i: [
+            ShareList.Item(c: "base1-4", q: 2, d: "NM", a: 300)]))
+        XCTAssertEqual(String(decoding: try ShareList.data(fromBase64URL: trade)!.gunzipped(), as: UTF8.self),
+                       #"{"i":[{"a":300,"c":"base1-4","d":"NM","q":2}],"k":"trade","v":2}"#)
+    }
+
+    /// The one mapping both snapshot and living links use must carry the v2 fields; a refactor that
+    /// rebuilds `ShareList.Item` without them would silently strip prices from every shared list.
+    @MainActor
+    func testShareItemsCarryAskingPriceAndConditionFloor() {
+        let card = CardRecord(id: "base1-4", setId: "base1", number: "4", name: "Charizard", hp: nil,
+                              types: [], rarity: nil, artist: nil, imageBase: nil, imageUrl: nil,
+                              tcgplayerId: nil)
+        var want = WantEntry()
+        want.targetUsd = 250
+        want.hunt = Hunt(minCondition: .lp)
+        let w = ShareItems.want(card, entry: want, setName: "Base Set")
+        XCTAssertEqual(w.t, 250)
+        XCTAssertEqual(w.m, "LP")
+
+        var copy = CollectionEntry(id: "e", cardId: "base1-4", groupId: "", qty: 2, condition: "NM",
+                                   grade: nil, pricePaid: nil, acquiredAt: nil, acquiredFrom: nil,
+                                   addedAt: Date(timeIntervalSince1970: 0))
+        copy.forTrade = true
+        copy.askingUsd = 300
+        let t = ShareItems.trade(copy, card: card, setName: "Base Set")
+        XCTAssertEqual(t.a, 300)
+        XCTAssertEqual(t.q, 2)
+        XCTAssertNil(t.m)
+    }
+
+    func testRoundTripsV2Fields() throws {
+        let payload = ShareList.Payload(k: .trade, i: [
+            ShareList.Item(c: "base1-4", n: "Charizard", s: "Base Set", q: 2, d: "NM", a: 300),
+        ])
+        XCTAssertEqual(try ShareList.decode(try ShareList.encode(payload)), payload)
+        XCTAssertEqual(payload.v, 2)
     }
 
     /// Two people wanting the same cards must produce the same link — no salt, no timestamp, no
@@ -98,6 +144,25 @@ final class ShareListTests: XCTestCase {
             try XCTUnwrap(URLComponents(url: link.url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first?.value)).i, [])
     }
+
+    /// A v1 link (the frozen string below) decodes with the v2 fields simply absent — links already
+    /// posted keep working. `site/tests/shared-list.test.mjs` renders the same string.
+    func testAV1LinkStillDecodesUnderV2() throws {
+        let decoded = try ShareList.decode(Self.frozenV1)
+        XCTAssertEqual(decoded.v, 1)
+        XCTAssertNil(decoded.i.first?.a)
+        XCTAssertNil(decoded.i.first?.m)
+    }
+
+    /// v2 interop, the same way: produced by Node, and decoded by the web test too.
+    func testDecodesAV2PayloadProducedByTheWebSide() throws {
+        let fromNode = "H4sIAAAAAAACAwXBsQqDQBRFwV-RUz9BjdUtTR0bS0nxdBeUgOCuWET8d2cuVjReOHpVlTEjJs-xLluMgOg_GBvivXha_54Cxo4aIyM6z7EY4sH9NX6II3mIGCdq7gdOPWl2XwAAAA"
+        let decoded = try ShareList.decode(fromNode)
+        XCTAssertEqual(decoded, ShareList.Payload(v: 2, k: .trade, i: [
+            ShareList.Item(c: "base1-4", n: "Charizard", s: "Base Set", q: 2, d: "NM", a: 300)]))
+    }
+
+    private static let frozenV1 = "H4sIAAAAAAACEy3MwQqCQBRA0V-Rux4hJQnerqJlm4QIosWrBmdQrBxTUvz3iDwfcEY8ch65IVw12CReYqgRtk4bP2hzxxAQNhpslNsWwxPB-cJhaJE0W0zmP4Q-uFWcJtl8HPTzeuug0XG_Ps3PrntUna-LKC-9DUwXQ4nQa_2rOySZvp5br3qVAAAA"
 
     /// Cross-language interop. This string was produced by Node's zlib — the same gzip the
     /// Cloudflare Pages Function at `site/functions/l.js` decodes with `DecompressionStream`. If

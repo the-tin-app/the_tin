@@ -357,6 +357,12 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     /// IS the backup snapshot — so it restores with everything else and needs no separate path.
     var centering: Centering? = nil
 
+    /// What you'd take for ONE copy of this row when trading or selling it — the number a shared
+    /// trade link shows as "asking $X". USD, like `pricePaid`. Only meaningful while `forTrade`
+    /// is on; it is kept (not cleared) when the flag goes off so re-listing a copy doesn't make
+    /// you type it again. A real Optional for the decode reason `acquiredVia` documents above.
+    var askingUsd: Double? = nil
+
     var isForTrade: Bool { forTrade == true }
     var isSold: Bool { soldAt != nil }
 
@@ -413,6 +419,9 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
             && condition == other.condition && grade == other.grade
             && variantValue == other.variantValue
             && isForTrade == other.isForTrade
+            // Two copies you're asking different amounts for are not interchangeable: folding
+            // them into a ×2 would keep one price and silently drop the other.
+            && askingUsd == other.askingUsd
             && acquiredViaValue == other.acquiredViaValue
             && !hasAcquisitionDetail && !other.hasAcquisitionDetail
     }

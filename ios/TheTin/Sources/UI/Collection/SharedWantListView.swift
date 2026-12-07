@@ -80,8 +80,13 @@ struct SharedWantListView: View {
                 }
                 HStack(spacing: 6) {
                     if let p = row.item.p { Text(p.capitalized).font(.caption.weight(.semibold)) }
+                    // Same wording as the web page (`site/assets/list-render.js`). A DMG floor means
+                    // "any condition", so it adds nothing and is left off there too.
+                    if let floor = row.item.m.flatMap(CardCondition.init(rawValue:)), floor != .dmg {
+                        Text(floor.floorLabel).font(.caption).foregroundStyle(.secondary)
+                    }
                     if let t = row.item.t {
-                        Text("Target \(t, format: .currency(code: "USD"))")
+                        Text("Will pay up to \(t, format: .currency(code: "USD"))")
                             .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
