@@ -1,6 +1,5 @@
-# The five non-iOS suites, on every pull request. The iOS suite is deliberately absent:
-# it needs a macOS runner and a signed simulator build, which is minutes of paid runner
-# time per push for a hobby project. Run it locally with ⌘U before promoting.
+# The five non-iOS suites, on every pull request. The iOS suite runs in ios.yml (macOS
+# runner, only when ios/ changes).
 name: CI
 
 on:
