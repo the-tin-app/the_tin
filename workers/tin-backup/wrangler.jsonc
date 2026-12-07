@@ -13,5 +13,12 @@
     "FIREBASE_PROJECT_NUMBER": "309630708573",
     "FIREBASE_APP_ID": "1:309630708573:ios:6906a3000898331f6a16b4"
   },
+  // Share-list abuse limits (src/shareLimits.ts). Per Cloudflare location, approximate.
+  // period must be 10 or 60. Needs wrangler >= 4.36.
+  "ratelimits": [
+    { "name": "SHARE_WRITE_IP_LIMITER", "namespace_id": "1101", "simple": { "limit": 20, "period": 60 } },
+    { "name": "SHARE_WRITE_ID_LIMITER", "namespace_id": "1102", "simple": { "limit": 6, "period": 60 } },
+    { "name": "SHARE_READ_IP_LIMITER", "namespace_id": "1103", "simple": { "limit": 120, "period": 60 } }
+  ],
   "routes": [{ "pattern": "backupthetin.reyes.ai", "custom_domain": true }]
 }
