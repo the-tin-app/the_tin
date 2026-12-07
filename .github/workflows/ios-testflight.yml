@@ -1,0 +1,106 @@
+# Uploads a TestFlight build of the branch it is run from (staging, or a staging-X.Y.Z train)
+# and tags the commit vX.Y.Z-buildN. Manual only: Actions → "iOS TestFlight" → Run workflow.
+#
+# Runs ONLY on the maintainer's Mac mini (self-hosted, `tin-mac`), as the `runner-tin` user,
+# whose login keychain holds the Apple Distribution certificate, with the two App Store
+# profiles installed and the ASC key at ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8.
+# So no signing secrets live in GitHub. Only workflow_dispatch triggers it, which only people
+# with write access can use; fork PRs can never start it.
+#
+# Environment `testflight` (deployment branches: staging, staging-*; required reviewer) holds
+# two plain variables: ASC_KEY_ID and ASC_ISSUER_ID.
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build number (blank = highest uploaded + 1)
+        required: false
+        default: ''
+
+permissions:
+  contents: write   # to push the vX.Y.Z-buildN tag
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    name: TestFlight
+    if: github.ref == 'refs/heads/staging' || startsWith(github.ref, 'refs/heads/staging-')
+    runs-on: [self-hosted, tin-mac]
+    environment: testflight
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: ios
+        shell: bash
+    env:
+      ASC_ISSUER: ${{ vars.ASC_ISSUER_ID }}
+      ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          command -v xcodegen
+          python3 -c 'import cryptography' 2>/dev/null || python3 -m pip install --user --quiet cryptography
+          test -f "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8" \
+            || { echo "ASC key missing for runner user (see mac-mini-runner-setup.md)"; exit 1; }
+
+      # Fail before the 10-minute archive if the version train is closed or has no record.
+      - name: Preflight (version train, build number)
+        id: pre
+        env:
+          BUILD_INPUT: ${{ inputs.build }}
+        run: python3 scripts/testflight-preflight.py "$BUILD_INPUT"
+
+      - name: Tag must be free
+        env:
+          TAG: v${{ steps.pre.outputs.version }}-build${{ steps.pre.outputs.build }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "Tag $TAG already exists"; exit 1
+          fi
+
+      - name: Test
+        run: |
+          xcodegen generate
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-", 1)[1].split("-")])
+          for rt in reversed(ios):
+              phones = [x for x in d[rt] if x["name"].startswith("iPhone")]
+              if phones:
+                  print(phones[-1]["udid"]); break
+          ')
+          mkdir -p build
+          xcodebuild test -project TheTin.xcodeproj -scheme TheTin -destination "id=$UDID" \
+            -clonedSourcePackagesDirPath "$PWD/.spm" -parallel-testing-enabled NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+            2>&1 | tee build/test.log \
+            | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
+
+      - name: Archive and upload
+        run: scripts/deploy-testflight.sh "${{ steps.pre.outputs.build }}"
+
+      - name: Tag
+        working-directory: .
+        env:
+          TAG: v${{ steps.pre.outputs.version }}-build${{ steps.pre.outputs.build }}
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          echo "### Uploaded $TAG to TestFlight" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testflight-logs
+          path: ios/build/*.log
+          retention-days: 7
