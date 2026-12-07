@@ -134,18 +134,18 @@ final class TradeDeepLinkTests: XCTestCase {
         XCTAssertNil(model.pendingTradeOffer)
     }
 
-    /// …and refusing it is NOT enough. The association file claims `/l` wholesale — it cannot see
-    /// the payload — so iOS opens the app for a want link too, and a bare `return` left the user
-    /// staring at whatever screen they were on. Found on device 2026-08-01. It has to be handed
-    /// back to the browser explicitly.
-    func testAWantLinkIsHandedBackToTheBrowser() throws {
+    /// …and refusing it is NOT enough: the association file claims `/l` wholesale, so iOS opens
+    /// the app for a want link too (found on device 2026-08-01). It used to be handed back to the
+    /// browser; since 2026-12 it opens its own screen in the app instead.
+    func testAWantLinkOpensTheSharedWantList() throws {
         let model = AppModel.makeDefault(skipFirebase: true)
         let url = try ShareList.link(kind: .want, items: [ShareList.Item(c: "swsh7-215")]).url
-        let before = model.externalURLToken
+        let before = model.wantListRouteToken
 
         model.handleDeepLink(url)
-        XCTAssertEqual(model.externalURLToken, before + 1)
-        XCTAssertEqual(model.pendingExternalURL, url)
+        XCTAssertEqual(model.wantListRouteToken, before + 1)
+        XCTAssertEqual(model.pendingWantList?.i.first?.c, "swsh7-215")
+        XCTAssertNil(model.pendingExternalURL, "no longer bounced to Safari")
     }
 
     /// A trade link opens in the app and must NOT also be thrown at Safari.

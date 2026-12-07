@@ -52,6 +52,31 @@ final class ShareListTests: XCTestCase {
                        #"{"i":[{"a":300,"c":"base1-4","d":"NM","q":2}],"k":"trade","v":2}"#)
     }
 
+    /// The one mapping both snapshot and living links use must carry the v2 fields; a refactor that
+    /// rebuilds `ShareList.Item` without them would silently strip prices from every shared list.
+    @MainActor
+    func testShareItemsCarryAskingPriceAndConditionFloor() {
+        let card = CardRecord(id: "base1-4", setId: "base1", number: "4", name: "Charizard", hp: nil,
+                              types: [], rarity: nil, artist: nil, imageBase: nil, imageUrl: nil,
+                              tcgplayerId: nil)
+        var want = WantEntry()
+        want.targetUsd = 250
+        want.hunt = Hunt(minCondition: .lp)
+        let w = ShareItems.want(card, entry: want, setName: "Base Set")
+        XCTAssertEqual(w.t, 250)
+        XCTAssertEqual(w.m, "LP")
+
+        var copy = CollectionEntry(id: "e", cardId: "base1-4", groupId: "", qty: 2, condition: "NM",
+                                   grade: nil, pricePaid: nil, acquiredAt: nil, acquiredFrom: nil,
+                                   addedAt: Date(timeIntervalSince1970: 0))
+        copy.forTrade = true
+        copy.askingUsd = 300
+        let t = ShareItems.trade(copy, card: card, setName: "Base Set")
+        XCTAssertEqual(t.a, 300)
+        XCTAssertEqual(t.q, 2)
+        XCTAssertNil(t.m)
+    }
+
     func testRoundTripsV2Fields() throws {
         let payload = ShareList.Payload(k: .trade, i: [
             ShareList.Item(c: "base1-4", n: "Charizard", s: "Base Set", q: 2, d: "NM", a: 300),

@@ -5,7 +5,8 @@
         "appIDs": ["GXP2X83CRN.ai.reyes.thetin"],
         "components": [
           { "/": "/c/*" },
-          { "/": "/l", "?": { "d": "?*" }, "comment": "shared trade list — opens the trade screen" }
+          { "/": "/l", "?": { "d": "?*" }, "comment": "snapshot want/trade list — opens it in the app" },
+          { "/": "/l/*", "comment": "living want/trade list (/l/<id>#<key>) — fetched and decrypted in the app" }
         ]
       }
     ]

@@ -1,17 +1,27 @@
-# Uploads a TestFlight build of the branch it is run from (staging, or a staging-X.Y.Z train)
-# and tags the commit vX.Y.Z-buildN. Manual only: Actions → "iOS TestFlight" → Run workflow.
+# Uploads a TestFlight build of staging (or a staging-X.Y.Z train) and tags the commit
+# vX.Y.Z-buildN. Runs:
+#   - automatically on every push to staging / staging-* that changes ios/ (a merged PR), and
+#   - by hand: Actions → "iOS TestFlight" → Run workflow (optionally with a build number).
+# Uploads never overlap: one runs at a time, and while it runs only the NEWEST waiting push is
+# kept (GitHub drops older pending runs in the same concurrency group), so a burst of merges
+# produces one build of the latest staging, not one per merge.
 #
 # Runs ONLY on the maintainer's Mac mini (self-hosted, `tin-mac`), as the `runner-tin` user,
 # whose login keychain holds the Apple Distribution certificate, with the two App Store
 # profiles installed and the ASC key at ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8.
-# So no signing secrets live in GitHub. Only workflow_dispatch triggers it, which only people
-# with write access can use; fork PRs can never start it.
+# So no signing secrets live in GitHub. Only pushes to staging branches and manual runs
+# trigger it, both of which need write access; fork PRs can never start it.
 #
 # Environment `testflight` (deployment branches: staging, staging-*; required reviewer) holds
 # two plain variables: ASC_KEY_ID and ASC_ISSUER_ID.
 name: iOS TestFlight
 
 on:
+  push:
+    branches: [staging, 'staging-*']
+    paths:
+      - 'ios/**'
+      - '!ios/TheTin/Tests/**'   # a test-only change ships nothing new to testers
   workflow_dispatch:
     inputs:
       build:
@@ -56,7 +66,12 @@ jobs:
         id: pre
         env:
           BUILD_INPUT: ${{ inputs.build }}
-        run: python3 scripts/testflight-preflight.py "$BUILD_INPUT"
+        run: |
+          # Floor = highest build number already tagged, so back-to-back uploads can't reuse a
+          # number while App Store Connect is still registering the previous build.
+          export BUILD_FLOOR=$(git ls-remote --tags origin 'refs/tags/v*-build*' \
+            | sed -E 's/.*-build([0-9]+)$/\1/' | grep -E '^[0-9]+$' | sort -n | tail -1)
+          python3 scripts/testflight-preflight.py "$BUILD_INPUT"
 
       - name: Tag must be free
         env:
@@ -66,9 +81,16 @@ jobs:
             echo "Tag $TAG already exists"; exit 1
           fi
 
-      - name: Test
+      # Same recovery as ios.yml: a cancelled run can leave ios/.spm half-written.
+      - name: Resolve Swift packages
         run: |
           xcodegen generate
+          resolve() { xcodebuild -resolvePackageDependencies -project TheTin.xcodeproj -scheme TheTin \
+                        -clonedSourcePackagesDirPath "$PWD/.spm" >/dev/null; }
+          resolve || { echo "Package resolution failed; clearing .spm and retrying"; rm -rf .spm; resolve; }
+
+      - name: Test
+        run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           d = json.load(sys.stdin)["devices"]

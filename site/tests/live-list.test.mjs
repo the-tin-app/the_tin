@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import zlib from "node:zlib";
+import { randomBytes, createCipheriv } from "node:crypto";
+import { openShare, parseLink, renderLiveList, aadFor } from "../assets/live-list.js";
+import { renderShellHTML, onRequest } from "../functions/l/[id].js";
+
+// An independent encoder (node:crypto, not WebCrypto) so the test checks the FORMAT, not one
+// implementation against itself. This is what LiveShare.swift produces with CryptoKit.
+const b64url = (buf) => Buffer.from(buf).toString("base64url");
+function seal(payload, keyBytes, id) {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", keyBytes, nonce);
+  cipher.setAAD(Buffer.from(`thetin-share-v1:${id}`, "utf8"));
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
+  const ct = Buffer.concat([cipher.update(gz), cipher.final()]);
+  return Buffer.concat([Buffer.from([1]), nonce, ct, cipher.getAuthTag()]);
+}
+
+const id = b64url(randomBytes(16));
+const keyBytes = randomBytes(32);
+const key = b64url(keyBytes);
+assert.equal(id.length, 22);
+assert.equal(key.length, 43);
+
+const payload = {
+  v: 1, k: "want",
+  i: [{ c: "base1-4", n: "Charizard", s: "Base Set", p: "high", t: 250 }, { c: "swsh7-215" }],
+};
+
+// --- decrypting ----------------------------------------------------------
+
+assert.deepEqual(await openShare(seal(payload, keyBytes, id), key, id), payload, "round-trips");
+
+await assert.rejects(() => openShare(seal(payload, randomBytes(32), id), key, id), "wrong key rejected");
+// The id is bound in as AAD: the same blob filed under another id must not open.
+await assert.rejects(() => openShare(seal(payload, keyBytes, id), key, b64url(randomBytes(16))), "id bound");
+const tampered = seal(payload, keyBytes, id); tampered[20] ^= 1;
+await assert.rejects(() => openShare(tampered, key, id), "tamper rejected");
+const v2 = seal(payload, keyBytes, id); v2[0] = 2;
+await assert.rejects(() => openShare(v2, key, id), "unknown version rejected");
+await assert.rejects(() => openShare(seal({ v: 1, k: "want" }, keyBytes, id), key, id), "shape validated");
+assert.equal(new TextDecoder().decode(aadFor("x")), "thetin-share-v1:x");
+
+// --- parsing the link -----------------------------------------------------
+
+assert.deepEqual(parseLink(`/l/${id}`, `#${key}`), { id, key });
+assert.deepEqual(parseLink(`/l/${id}/`, `#${key}`), { id, key }, "trailing slash tolerated");
+assert.equal(parseLink(`/l/${id}`, ""), null, "no key");
+assert.equal(parseLink(`/l/${id}`, `#${key.slice(0, 30)}`), null, "truncated key");
+assert.equal(parseLink("/l/short", `#${key}`), null, "bad id");
+
+// --- rendering ------------------------------------------------------------
+
+const { title, items } = renderLiveList(payload);
+assert.equal(title, "2 cards wanted");
+assert.match(items, /Charizard/);
+assert.match(items, /will pay up to \$250\.00/);
+const evil = renderLiveList({ k: "trade", i: [{ c: "x", n: "<img src=x onerror=alert(1)>", q: 2, d: "NM" }] });
+assert.doesNotMatch(evil.items, /<img/, "names are escaped");
+assert.equal(evil.title, "1 card up for trade");
+
+// --- the shell ------------------------------------------------------------
+
+const html = renderShellHTML({ origin: "https://thetinapp.com", api: "https://backupthetin.reyes.ai" });
+assert.match(html, /noindex/);
+assert.match(html, /data-api="https:\/\/backupthetin\.reyes\.ai"/);
+assert.match(html, /src="\/assets\/live-list\.js"/);
+// The shell must not differ by id: it can't know the list, and must not pretend to.
+assert.doesNotMatch(html, /cards wanted|up for trade/);
+
+const res = await onRequest({ request: new Request(`https://thetinapp.com/l/${id}`), env: {} });
+assert.equal(res.status, 200);
+const csp = res.headers.get("content-security-policy");
+assert.match(csp, /connect-src https:\/\/backupthetin\.reyes\.ai(;|$)/);
+assert.match(csp, /script-src 'self'/);
+assert.equal(res.headers.get("x-robots-tag"), "noindex, nofollow");
+
+// --- the cross-platform vector -------------------------------------------
+// Same bytes as LiveShareTests.testOpensTheCrossPlatformVector. If either side changes the format,
+// one of the two fails.
+const vector = {
+  id: "dGhldGluLXZlY3Rvci0x00",
+  key: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+  blob: "AQkJCQkJCQkJCQkJCTgOjJS+8MFhoGHe8Cfg45/A8LKs5bPIRbcSYzm1XYr9Gqmt8UCaldsmLSKWMjvAHhyFe/2bJAx6u5lxTGg3FqZSs5YvK/L6/gpaypX/Yq6OZoiKr8f6N/mOSFVH2F4XOANx1ALlygMyqJOojlCFb5JgAEg=",
+};
+assert.deepEqual(
+  await openShare(Buffer.from(vector.blob, "base64"), vector.key, vector.id),
+  { i: [{ c: "base1-4", n: "Charizard", p: "high", s: "Base Set", t: 250 }], k: "want", v: 1 },
+  "opens the vector the Swift tests open",
+);
