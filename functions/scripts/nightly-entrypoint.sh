@@ -22,8 +22,9 @@
 #                                      spending the day's export quota)
 #   EXPORT_WAIT_MINS                — max minutes probe-ppt-export.ts may wait for PPT's daily
 #                                      ~06:01 UTC dump regeneration before pulling (default 120)
-# Success/failure/degraded-run notifications go through the notify() hook below — a no-op
-# by default; edit it to wire up your own alerting.
+#   NTFY_URL                        — push endpoint for run notifications (see notify() below);
+#                                      unset = no notifications
+# Success/failure/degraded-run notifications go through the notify() hook below.
 #
 # NAS is expected mounted at /data (same volume catalog-server itself reads from); publish-tiers
 # appends /catalog to that root itself, refresh-funding takes /data/catalog directly.
@@ -44,11 +45,16 @@ CATALOG_DIR="$NAS_DIR/catalog"
 NEXT_VERSION=""
 
 notify() {
-  # notify <tag> <message> — ops notification hook, intentionally a no-op.
-  # The pipeline calls this on success, failure, and degraded runs (stale prices,
-  # skipped enrichment). Customize it to plug in your own alerting — e.g. curl to
-  # ntfy/Gotify/Slack/webhook of choice using $1 (tag) and $2 (message).
-  :
+  # notify <tag> <message> — ops notification hook. Tags: Success, Warning, Error.
+  # Set NTFY_URL (e.g. https://ntfy.sh/<a-long-random-topic>, or your own ntfy/Gotify-compatible
+  # endpoint) to get a push for every run; unset, this stays a no-op. The nightly Success push
+  # doubles as a heartbeat: a night with no push at all means the job never ran.
+  # A failed push never fails the pipeline.
+  [ -n "${NTFY_URL:-}" ] || return 0
+  local priority=default
+  case "$1" in Error) priority=urgent ;; Warning) priority=high ;; Success) priority=low ;; esac
+  curl -fsS --max-time 10 -H "Title: catalog-pipeline $1" -H "Priority: $priority" \
+    -d "$2" "$NTFY_URL" >/dev/null 2>&1 || true
 }
 
 on_exit() {
