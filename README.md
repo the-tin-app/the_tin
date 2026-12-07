@@ -155,8 +155,9 @@ card images, the hosted catalog fallback) need your own Firebase project and a
 
 ### Tests
 
-Six suites, all runnable from a fresh clone. CI runs the five non-iOS ones on
-every pull request (`.github/workflows/ci.yml`).
+Six suites, all runnable from a fresh clone. CI runs all six: the five non-iOS ones on
+every pull request (`.github/workflows/ci.yml`), the iOS one on pull requests that
+touch `ios/` (`.github/workflows/ios.yml`).
 
 ```bash
 cd functions        && npm ci && npm test              # catalog data pipeline
