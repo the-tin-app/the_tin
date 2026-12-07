@@ -27,9 +27,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its previous run. Pushes to release branches queue instead:
+# on the Mac mini a cancelled run's xcodebuild can outlive the job and keep writing to
+# ios/.spm while the next run resolves into it ("already exists unexpectedly").
 concurrency:
   group: ios-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -56,7 +59,8 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      # Hosted runners start empty; a self-hosted runner keeps .spm between runs on its own.
+      # Hosted runners start empty. (On the Mac mini, checkout cleans ios/.spm, but Xcode's own
+      # package cache in ~/Library/Caches persists, so resolving there is quick.)
       - name: Cache Swift packages
         if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
@@ -64,6 +68,14 @@ jobs:
           path: ios/.spm
           key: spm-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}
           restore-keys: spm-${{ runner.os }}-
+
+      # On the Mac mini a cancelled run can leave ios/.spm half-written, or still being
+      # written. Resolve once, and on failure wipe it and resolve from scratch.
+      - name: Resolve Swift packages
+        run: |
+          resolve() { xcodebuild -resolvePackageDependencies -project TheTin.xcodeproj -scheme TheTin \
+                        -clonedSourcePackagesDirPath "$SPM_DIR" >/dev/null; }
+          resolve || { echo "Package resolution failed; clearing $SPM_DIR and retrying"; rm -rf "$SPM_DIR"; resolve; }
 
       - name: Pick a simulator
         id: sim
