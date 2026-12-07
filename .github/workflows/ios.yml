@@ -27,9 +27,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its previous run. Pushes to release branches queue instead:
+# cancelling mid-resolve left a half-written ios/.spm on the Mac mini, which then failed
+# every later run ("already exists unexpectedly").
 concurrency:
   group: ios-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -64,6 +67,14 @@ jobs:
           path: ios/.spm
           key: spm-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}
           restore-keys: spm-${{ runner.os }}-
+
+      # A self-hosted runner keeps ios/.spm between runs; an interrupted run can leave it
+      # half-written. Resolve once, and on failure wipe it and resolve from scratch.
+      - name: Resolve Swift packages
+        run: |
+          resolve() { xcodebuild -resolvePackageDependencies -project TheTin.xcodeproj -scheme TheTin \
+                        -clonedSourcePackagesDirPath "$SPM_DIR" >/dev/null; }
+          resolve || { echo "Package resolution failed; clearing $SPM_DIR and retrying"; rm -rf "$SPM_DIR"; resolve; }
 
       - name: Pick a simulator
         id: sim

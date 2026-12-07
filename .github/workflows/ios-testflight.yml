@@ -66,9 +66,16 @@ jobs:
             echo "Tag $TAG already exists"; exit 1
           fi
 
-      - name: Test
+      # Same recovery as ios.yml: an interrupted run can leave ios/.spm half-written.
+      - name: Resolve Swift packages
         run: |
           xcodegen generate
+          resolve() { xcodebuild -resolvePackageDependencies -project TheTin.xcodeproj -scheme TheTin \
+                        -clonedSourcePackagesDirPath "$PWD/.spm" >/dev/null; }
+          resolve || { echo "Package resolution failed; clearing .spm and retrying"; rm -rf .spm; resolve; }
+
+      - name: Test
+        run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           d = json.load(sys.stdin)["devices"]
