@@ -73,6 +73,7 @@ private struct MainTabView: View {
     @State private var discoverPath = NavigationPath()
     @State private var consumedCardToken = 0
     @State private var consumedTradeToken = 0
+    @State private var consumedWantListToken = 0
     @State private var consumedIntentToken = 0
     @State private var consumedImportToken = 0
     @State private var consumedPinnedToken = 0
@@ -195,6 +196,8 @@ private struct MainTabView: View {
         .task {
             if searchModel == nil { searchModel = SearchModel(store: store) }
             consumeCardRoute()
+            consumeTradeRoute()      // a shared list opened the app from cold
+            consumeWantListRoute()
             consumeIntentRoute()   // …same for a cold launch from Siri or the Action button
             await pack.refresh()   // learn the pack's state once, for Settings and the prompt
         }
@@ -216,6 +219,7 @@ private struct MainTabView: View {
         .onChange(of: model.importRouteToken) { consumeImportRoute() }
         .onChange(of: model.cardRouteToken) { consumeCardRoute() }
         .onChange(of: model.tradeRouteToken) { consumeTradeRoute() }
+        .onChange(of: model.wantListRouteToken) { consumeWantListRoute() }
         .onChange(of: model.pinnedRouteToken) { consumePinnedRoute() }
         // A shared WANT link belongs in the browser. `UIApplication.open` called from the app that
         // owns the universal link opens Safari rather than bouncing back here — which is the whole
@@ -301,6 +305,14 @@ private struct MainTabView: View {
         consumedTradeToken = model.tradeRouteToken
         selection = .tin
         tinPath.append(TradeSessionRoute(offer: offer))
+    }
+
+    private func consumeWantListRoute() {
+        guard model.wantListRouteToken > consumedWantListToken,
+              let list = model.pendingWantList else { return }
+        consumedWantListToken = model.wantListRouteToken
+        selection = .tin
+        tinPath.append(SharedWantListRoute(payload: list))
     }
 
     /// The confirmation toast's "View": land on the pinned row the card just moved to.

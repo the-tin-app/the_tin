@@ -172,3 +172,78 @@ final class LiveShareTests: XCTestCase {
         XCTAssertEqual(transport.uploads.count, 2)
     }
 }
+
+/// Opening someone else's living link in the app: fetch, decrypt on device, route by kind.
+@MainActor
+final class LiveLinkRoutingTests: XCTestCase {
+    private struct Offline: Error {}
+
+    /// A real sealed blob for a fresh link, and the URL a recipient would tap.
+    private func shared(_ kind: ShareList.Kind, _ items: [ShareList.Item]) throws -> (url: URL, blob: Data) {
+        let link = LiveShare.newLink(kind: kind)
+        let blob = try LiveShare.seal(try ShareList.encodeRaw(ShareList.Payload(k: kind, i: items)), for: link)
+        return (link.url(), blob)
+    }
+
+    func testParsesOnlyWellFormedLivingLinks() throws {
+        let link = LiveShare.newLink(kind: .want)
+        let parsed = try XCTUnwrap(LiveShare.parse(link.url()))
+        XCTAssertEqual(parsed.id, link.id)
+        XCTAssertEqual(parsed.key, link.key)
+        XCTAssertNil(LiveShare.parse(URL(string: "https://thetinapp.com/l/\(link.id)")!), "no key")
+        XCTAssertNil(LiveShare.parse(URL(string: "https://thetinapp.com/l/\(link.id)#abc")!), "cut short")
+        XCTAssertNil(LiveShare.parse(URL(string: "https://thetinapp.com/c/base1-4")!))
+    }
+
+    func testALiveTradeLinkOpensATrade() async throws {
+        let model = AppModel.makeDefault(skipFirebase: true)
+        let (url, blob) = try shared(.trade, [ShareList.Item(c: "swsh7-215", q: 2, d: "LP")])
+        model.fetchLiveShare = { _ in blob }
+        let before = model.tradeRouteToken
+        model.handleDeepLink(url)
+        await model.liveLinkTask?.value
+        XCTAssertEqual(model.tradeRouteToken, before + 1)
+        XCTAssertEqual(model.pendingTradeOffer?.i.first?.c, "swsh7-215")
+        XCTAssertNil(model.pendingExternalURL)
+    }
+
+    func testALiveWantLinkOpensTheSharedWantList() async throws {
+        let model = AppModel.makeDefault(skipFirebase: true)
+        let (url, blob) = try shared(.want, [ShareList.Item(c: "base1-4", n: "Charizard", t: 250)])
+        var fetched: String?
+        model.fetchLiveShare = { fetched = $0; return blob }
+        model.handleDeepLink(url)
+        await model.liveLinkTask?.value
+        XCTAssertEqual(fetched, LiveShare.parse(url)?.id, "only the id is sent — never the key")
+        XCTAssertEqual(model.pendingWantList?.i.first?.t, 250)
+    }
+
+    /// Revoked, offline, or the wrong key: the web page explains each of those, so go there
+    /// rather than leaving the user on whatever screen they were on.
+    func testFailuresGoToTheBrowser() async throws {
+        let (url, blob) = try shared(.want, [ShareList.Item(c: "base1-4")])
+        let (otherURL, _) = try shared(.want, [ShareList.Item(c: "base1-4")])
+        let cases: [(URL, (String) async throws -> Data?)] = [
+            (url, { _ in nil }),                 // 404: stopped sharing or expired
+            (url, { _ in throw Offline() }),     // offline
+            (otherURL, { _ in blob }),           // a blob this key doesn't open
+        ]
+        for (link, fetch) in cases {
+            let model = AppModel.makeDefault(skipFirebase: true)
+            model.fetchLiveShare = fetch
+            model.handleDeepLink(link)
+            await model.liveLinkTask?.value
+            XCTAssertEqual(model.pendingExternalURL, link)
+            XCTAssertNil(model.pendingWantList)
+        }
+    }
+
+    func testALinkWithItsKeyCutOffGoesStraightToTheBrowser() {
+        let model = AppModel.makeDefault(skipFirebase: true)
+        let url = URL(string: "https://thetinapp.com/l/AAAAAAAAAAAAAAAAAAAAAA")!
+        model.fetchLiveShare = { _ in XCTFail("nothing to fetch without a key"); return nil }
+        model.handleDeepLink(url)
+        XCTAssertNil(model.liveLinkTask)
+        XCTAssertEqual(model.pendingExternalURL, url)
+    }
+}

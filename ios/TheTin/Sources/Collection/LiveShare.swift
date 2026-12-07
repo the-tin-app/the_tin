@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Gzip
 
 /// A **living** share link: `https://thetinapp.com/l/<id>#<key>`.
 ///
@@ -87,6 +88,36 @@ enum LiveShare {
         guard blob.first == formatVersion else { throw LiveShareError.unknownFormat }
         let box = try AES.GCM.SealedBox(combined: Data(blob.dropFirst()))
         return try AES.GCM.open(box, using: try symmetricKey(link), authenticating: aad(id: link.id))
+    }
+
+    /// `https://<host>/l/<id>#<key>` → (id, key), or nil for anything that isn't a well-formed
+    /// living link. Host-agnostic, like the rest of `handleDeepLink`.
+    static func parse(_ url: URL) -> (id: String, key: String)? {
+        let parts = url.pathComponents   // ["/", "l", "<id>"]
+        guard parts.count == 3, parts[1] == "l", let key = url.fragment else { return nil }
+        let id = parts[2]
+        guard id.count == 22, key.count == 43,
+              Base64URL.decode(id)?.count == 16, Base64URL.decode(key)?.count == 32 else { return nil }
+        return (id, key)
+    }
+
+    /// A received blob → the list, for a link we did NOT create (no write secret needed to read).
+    static func openPayload(_ blob: Data, id: String, key: String) throws -> ShareList.Payload {
+        let link = Link(kind: .want, id: id, key: key, writeSecret: "", createdAt: Date())
+        let plain = try open(blob, for: link)
+        return try JSONDecoder().decode(ShareList.Payload.self, from: plain.gunzipped())
+    }
+
+    /// GET `/share/<id>`. nil = 404 (revoked or expired). No auth: reading is public by design.
+    static func fetch(id: String, base: URL = AppConfig.backupBaseURL,
+                      http: HTTPClient = URLSessionHTTPClient()) async throws -> Data? {
+        var req = URLRequest(url: base.appendingPathComponent("share").appendingPathComponent(id))
+        req.timeoutInterval = 10
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, res) = try await http.send(req)
+        if res.statusCode == 404 { return nil }
+        guard (200..<300).contains(res.statusCode) else { throw LiveShareTransportError.status(res.statusCode) }
+        return data
     }
 
     static func digest(_ data: Data) -> String {

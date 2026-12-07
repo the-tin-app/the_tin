@@ -215,6 +215,57 @@ final class AppModel {
         tradeRouteToken += 1
     }
 
+    /// Someone's shared WANT list, opened in the app: what they're hunting, marked against what
+    /// you own and what's on your trade list — the "can I help them?" read. Same token pattern.
+    private(set) var wantListRouteToken = 0
+    private(set) var pendingWantList: ShareList.Payload?
+
+    func openWantList(_ payload: ShareList.Payload) {
+        pendingWantList = payload
+        wantListRouteToken += 1
+    }
+
+    /// Routes a decoded shared list: a trade list becomes the other side of a trade, a want list
+    /// opens its own screen. One place, so snapshot and living links can't route differently.
+    func openSharedList(_ payload: ShareList.Payload) {
+        switch payload.k {
+        case .trade: openTradeOffer(payload)
+        case .want: openWantList(payload)
+        }
+    }
+
+    /// Fetches a living link's ciphertext (`LiveShare.fetch`). Injectable for tests. nil = 404.
+    @ObservationIgnored var fetchLiveShare: (String) async throws -> Data? = { try await LiveShare.fetch(id: $0) }
+    /// The in-flight living-link open, exposed so tests can await it.
+    @ObservationIgnored private(set) var liveLinkTask: Task<Void, Never>?
+
+    /// A living link: fetch, decrypt here (the key never leaves the device, same as in a
+    /// browser), and route. Anything that goes wrong — revoked, expired, offline, a key cut short
+    /// when pasted — goes to the web page instead, which explains each of those properly; leaving
+    /// the user on whatever screen they were on would say nothing at all.
+    private func openLiveLink(_ url: URL) {
+        guard let parsed = LiveShare.parse(url) else {
+            DeepLinkDiag.record("live link", "malformed, handed to browser")
+            openInBrowser(url)
+            return
+        }
+        let (id, key) = parsed
+        liveLinkTask?.cancel()
+        liveLinkTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard let blob = try await self.fetchLiveShare(id) else {
+                    self.openInBrowser(url)   // revoked or expired: the page says so
+                    return
+                }
+                self.openSharedList(try LiveShare.openPayload(blob, id: id, key: key))
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.openInBrowser(url)
+            }
+        }
+    }
+
     /// A universal link the app owns but has nothing to do with, to be handed back to the browser.
     ///
     /// The open itself belongs to the view layer — this model deliberately imports no UIKit, so
@@ -227,7 +278,8 @@ final class AppModel {
         externalURLToken += 1
     }
 
-    /// Parse a universal link. `/c/<id>` opens a card and `/l?d=…` opens a shared trade list;
+    /// Parse a universal link. `/c/<id>` opens a card; `/l?d=…` (snapshot) and `/l/<id>#<key>`
+    /// (living) open a shared trade or want list;
     /// anything else is ignored so the web pages (home/privacy/support) keep opening in the
     /// browser.
     ///
@@ -257,6 +309,12 @@ final class AppModel {
             return
         }
         let parts = url.pathComponents   // e.g. ["/", "c", "base1-4"]
+        // A LIVING link, `/l/<id>#<key>` (see `LiveShare`): the list isn't in the URL, so it has
+        // to be fetched before we know whether it's a trade or a want list.
+        if parts.count >= 3, parts[1] == "l" {
+            openLiveLink(url)
+            return
+        }
         if parts.count >= 2, parts[1] == "l" {
             // Only a TRADE payload opens a trade. A `.want` link is what somebody is looking FOR,
             // and seeding it as "what they'll give you" would invert the whole screen.
@@ -268,16 +326,13 @@ final class AppModel {
             // whatever screen they were on. Found on device 2026-08-01, one day after the
             // association file went live; before that the link opened Safari and worked.
             //
-            // So a want link is handed BACK to the browser explicitly. The web page renders it
-            // properly and that remains the right destination — it just has to be asked for now.
+            // That was solved by handing a want link back to the browser. Since 2026-12 a want
+            // list has its own screen (`SharedWantListView`), so it opens HERE like a trade list,
+            // and the browser bounce is gone.
             guard let d = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                     .queryItems?.first(where: { $0.name == "d" })?.value,
                   let payload = try? ShareList.decode(d) else { return }
-            if payload.k == .trade {
-                openTradeOffer(payload)
-            } else {
-                openInBrowser(url)
-            }
+            openSharedList(payload)
             return
         }
         guard parts.count >= 3, parts[1] == "c", !parts[2].isEmpty else { return }

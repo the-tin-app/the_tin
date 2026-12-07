@@ -14,7 +14,7 @@ Two kinds of link for the Wanted and For Trade lists, from the same share button
 | Size | truncates at ~1,800 URL chars | whole list (256 KiB ciphertext cap) |
 | Uploaded | nothing | ciphertext only |
 | Discord/Facebook unfurl | "12 cards wanted" | generic "A card list shared from The Tin" |
-| Opens in the app | trade links do | no (browser), see follow-ups |
+| Opens in the app | yes — trade → trade screen, want → shared want list | yes — fetched and decrypted on device, same routing |
 
 The unfurl difference is the honest cost of the fragment: a crawler can't run our script or see
 the key, so it can't know what's in the list. That is the property, not a bug.
@@ -65,6 +65,14 @@ Rate limits, read limits and expiry land from the abuse-limits work (`shareLimit
 - **Revoke:** DELETE, then forget locally. If the DELETE fails the link stays listed and the user
   is told it's still shared.
 
+## Opening a link in the app
+
+The association file claims `/l?d=…` and `/l/*`. `AppModel.handleDeepLink` routes both through
+`openSharedList`: a trade list becomes the other side of a trade; a want list opens
+`SharedWantListView`, which marks each card you own or have up for trade. A living link is fetched
+(`GET /share/<id>`, the key stays on the device) and decrypted first; if that fails — revoked,
+expired, offline, key cut short — the link is handed to the browser, whose page explains which.
+
 ## Deploy checklist
 
 1. `wrangler r2 bucket create tin-shares --jurisdiction eu`
@@ -74,6 +82,4 @@ Rate limits, read limits and expiry land from the abuse-limits work (`shareLimit
 
 ## Follow-ups (not built)
 
-- Open live **trade** links in the app (needs `/l/*` in the association file and an app-side fetch
-  + decrypt; the want-link browser bounce in `AppModel.handleDeepLink` applies again).
 - Rotate a link ("new link, old one stops working") as one action instead of stop + share.
