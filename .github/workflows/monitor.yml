@@ -1,0 +1,109 @@
+# Production checks, every 15 minutes. Scheduled workflows only run from the default branch
+# (main), so this file must be on main to fire.
+#
+# What is checked (no secrets needed):
+#   - thetinapp.com: home, /support/, /privacy/, the apple-app-site-association file
+#     (universal links), and a rendered /l share page built from a known payload
+#   - apithetin.reyes.ai/health returns {"ok":true}   (catalog server on the NAS)
+#   - backupthetin.reyes.ai answers an unauthenticated request with 401: the Worker is up and
+#     its App Check gate is intact (a 200 here would be a security failure, a 5xx an outage)
+#
+# Alerting: the first failing run opens ONE issue titled "Production check failing" (GitHub
+# notifies repo watchers, and emails on issue creation). Later failing runs add nothing, so an
+# outage is one notification, not one every 15 minutes. The first passing run comments and
+# closes it. Run it by hand from Actions → "Production monitor" → Run workflow.
+name: Production monitor
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'   # off the hour: GitHub delays top-of-hour schedules most
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check production
+        id: check
+        shell: bash
+        run: |
+          set -u
+          failures=()
+          # check <name> <url> <expected status> [substring the body must contain]
+          check() {
+            local name=$1 url=$2 want=$3 needle=${4:-} body code
+            body=$(mktemp)
+            # Retry once: a single dropped connection from a runner is not an outage.
+            for attempt in 1 2; do
+              code=$(curl -sS -o "$body" -w '%{http_code}' --max-time 20 \
+                     -A 'the-tin-production-monitor' "$url" 2>/dev/null) || code=000
+              [ "$code" = "$want" ] && break
+              sleep 10
+            done
+            if [ "$code" != "$want" ]; then
+              failures+=("$name: HTTP $code (expected $want) — $url")
+            elif [ -n "$needle" ] && ! grep -qF -- "$needle" "$body"; then
+              failures+=("$name: HTTP $code but the response lacks \"$needle\" — $url")
+            else
+              echo "✓ $name ($code)"
+            fi
+          }
+
+          # A share link exactly as the app builds one: JSON -> gzip -> base64url. The extra
+          # per-run field changes the URL, so the edge cache (max-age 3600) can't answer for a
+          # broken Function.
+          D=$(node -e '
+            const zlib = require("node:zlib");
+            const p = { v: 1, k: "want", i: [{ c: "base1-4", n: "MonitorProbeCard", s: "Base Set", x: String(Date.now()) }] };
+            process.stdout.write(zlib.gzipSync(Buffer.from(JSON.stringify(p))).toString("base64url"));')
+
+          check "site home"        https://thetinapp.com/          200 "The Tin"
+          check "site support"     https://thetinapp.com/support/  200
+          check "site privacy"     https://thetinapp.com/privacy/  200
+          check "universal links"  https://thetinapp.com/.well-known/apple-app-site-association 200 "applinks"
+          check "share page"       "https://thetinapp.com/l?d=$D"  200 "MonitorProbeCard"
+          check "catalog server"   https://apithetin.reyes.ai/health 200 '"ok":true'
+          check "backup Worker"    https://backupthetin.reyes.ai/catalog/manifest.json 401 "unauthenticated"
+
+          if [ ${#failures[@]} -gt 0 ]; then
+            printf '✗ %s\n' "${failures[@]}"
+            { echo 'report<<EOF'; printf -- '- %s\n' "${failures[@]}"; echo EOF; } >> "$GITHUB_OUTPUT"
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or close the outage issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FAILED: ${{ steps.check.outputs.failed }}
+          REPORT: ${{ steps.check.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          TITLE="Production check failing"
+          OPEN=$(gh api "repos/$REPO/issues?state=open&per_page=100" \
+                   --jq "[.[] | select(.pull_request == null and .title == \"$TITLE\")][0].number // empty")
+          if [ "$FAILED" = true ]; then
+            if [ -z "$OPEN" ]; then
+              gh api "repos/$REPO/issues" -f title="$TITLE" \
+                -f body="$(printf 'The production monitor found:\n\n%s\n\nRun: %s\n\nThis issue closes itself when a later check passes.' "$REPORT" "$RUN_URL")" \
+                --jq '"opened #\(.number)"'
+            else
+              echo "Issue #$OPEN already open; not notifying again."
+            fi
+            exit 1   # also mark the run red
+          elif [ -n "$OPEN" ]; then
+            gh api "repos/$REPO/issues/$OPEN/comments" -f body="Recovered: all checks passed. $RUN_URL" >/dev/null
+            gh api -X PATCH "repos/$REPO/issues/$OPEN" -f state=closed -f state_reason=completed --jq '"closed #\(.number)"'
+          fi
