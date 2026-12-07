@@ -28,8 +28,8 @@ permissions:
   contents: read
 
 # A new push to a PR cancels its previous run. Pushes to release branches queue instead:
-# cancelling mid-resolve left a half-written ios/.spm on the Mac mini, which then failed
-# every later run ("already exists unexpectedly").
+# on the Mac mini a cancelled run's xcodebuild can outlive the job and keep writing to
+# ios/.spm while the next run resolves into it ("already exists unexpectedly").
 concurrency:
   group: ios-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -59,7 +59,8 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      # Hosted runners start empty; a self-hosted runner keeps .spm between runs on its own.
+      # Hosted runners start empty. (On the Mac mini, checkout cleans ios/.spm, but Xcode's own
+      # package cache in ~/Library/Caches persists, so resolving there is quick.)
       - name: Cache Swift packages
         if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
@@ -68,8 +69,8 @@ jobs:
           key: spm-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}
           restore-keys: spm-${{ runner.os }}-
 
-      # A self-hosted runner keeps ios/.spm between runs; an interrupted run can leave it
-      # half-written. Resolve once, and on failure wipe it and resolve from scratch.
+      # On the Mac mini a cancelled run can leave ios/.spm half-written, or still being
+      # written. Resolve once, and on failure wipe it and resolve from scratch.
       - name: Resolve Swift packages
         run: |
           resolve() { xcodebuild -resolvePackageDependencies -project TheTin.xcodeproj -scheme TheTin \
