@@ -82,7 +82,10 @@ jobs:
           test -n "$UDID" || { echo "No iPhone simulator available"; xcrun simctl list devices available; exit 1; }
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
-      # Unsigned simulator build: no certificates needed, and fork PRs carry no secrets anyway.
+      # Ad hoc ("Sign to Run Locally") simulator build: no certificates or profiles needed, and
+      # fork PRs carry no secrets anyway. NOT CODE_SIGNING_ALLOWED=NO: an unsigned test host
+      # has no entitlements, so every Keychain call fails with errSecMissingEntitlement and
+      # KeychainStoreTests read back nil (first CI run, PR #219).
       # -parallel-testing-enabled NO: parallel test hosts get killed on memory-tight Macs and
       # the run then reports zero tests instead of failing (see README, Tests).
       - name: Test
@@ -95,7 +98,7 @@ jobs:
             -clonedSourcePackagesDirPath "$SPM_DIR" \
             -resultBundlePath "$RESULT" \
             -parallel-testing-enabled NO \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
             2>&1 | tee build/xcodebuild.log \
             | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
 
