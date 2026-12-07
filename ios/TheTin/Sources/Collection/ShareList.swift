@@ -66,13 +66,19 @@ enum ShareList {
     // MARK: encoding
 
     static func encode(_ payload: Payload) throws -> String {
+        base64URL(try encodeRaw(payload))
+    }
+
+    /// The gzip bytes before base64url — what a living link (`LiveShare`) encrypts and uploads.
+    static func encodeRaw(_ payload: Payload) throws -> Data {
         let encoder = JSONEncoder()
         // Deterministic key order: without it the same list can encode to different bytes on
         // different OS versions, which quietly breaks "two people wanting the same cards produce
-        // the same link" — the property that makes a link say nothing about who made it.
+        // the same link" — the property that makes a link say nothing about who made it. A living
+        // link leans on it too: its "unchanged, skip the upload" check compares these bytes.
         encoder.outputFormatting = .sortedKeys
         let json = try encoder.encode(payload)
-        return base64URL(try json.gzipped(level: .bestCompression))
+        return try json.gzipped(level: .bestCompression)
     }
 
     static func decode(_ encoded: String) throws -> Payload {

@@ -75,7 +75,7 @@ struct TradeListView: View {
         }
         .printSheetFlow($printRequest)
         .sheet(item: $sharing) { ShareSheet(items: [$0.url]) }
-        .task(id: model.tradeEntries.count) { rebuildShareLink() }
+        .task(id: model.tradeEntries) { rebuildShareLink() }
         .sheet(item: $editingEntry) { entry in
             if let card = try? store.card(id: entry.cardId) {
                 NavigationStack {
@@ -102,7 +102,7 @@ struct TradeListView: View {
             // See WantedCardsView: the share button is an icon, so the truncation notice that was
             // the menu item's text has to live beside the count instead.
             if let shareLink, shareLink.included < model.tradeEntries.count {
-                Text("A shared link fits the \(shareLink.included) most valuable of these.")
+                Text("A snapshot link fits the \(shareLink.included) most valuable of these. A live link carries them all.")
                     .font(.caption).foregroundStyle(Color.statusCaution)
             }
             if let asOf = model.priceAsOf { AsOfLabel(date: asOf) }
@@ -136,15 +136,9 @@ struct TradeListView: View {
     /// `ShareLink` here anchored its popover to the wrong view on iPad and was unusable.
     @ToolbarContentBuilder private var shareMenu: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button {
-                if let shareLink { sharing = SharePayload(url: shareLink.url) }
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-            }
-            .accessibilityLabel((shareLink?.included ?? 0) < model.tradeEntries.count
-                                ? "Share a link to the first \(shareLink?.included ?? 0) cards"
-                                : "Share a link to this list")
-            .disabled(shareLink == nil || model.tradeEntries.isEmpty)
+            ListShareMenu(kind: .trade, snapshot: shareLink, total: model.tradeEntries.count,
+                          liveItems: { ShareItems.trades(model, store: store) }, sharing: $sharing)
+                .disabled(model.tradeEntries.isEmpty)
         }
         ToolbarItem(placement: .primaryAction) {
             Menu {
@@ -166,15 +160,7 @@ struct TradeListView: View {
     /// Most valuable first, so a list too long for a URL keeps the cards worth talking about.
     /// Names ride along because whoever opens the link usually doesn't have the app.
     private func rebuildShareLink() {
-        let setNames = Dictionary(uniqueKeysWithValues:
-            ((try? store.sets()) ?? []).map { ($0.id, $0.name) })
-        let items = model.tradeEntries.map { entry -> ShareList.Item in
-            let card = try? store.card(id: entry.cardId)
-            return ShareList.Item(c: entry.cardId, n: card?.name,
-                                  s: card.flatMap { setNames[$0.setId] },
-                                  q: entry.qty, d: entry.condition)
-        }
-        shareLink = try? ShareList.link(kind: .trade, items: items)
+        shareLink = try? ShareList.link(kind: .trade, items: ShareItems.trades(model, store: store))
     }
 
     private func dividerName(_ entry: CollectionEntry) -> String {
