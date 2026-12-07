@@ -40,12 +40,16 @@
       tracking. Your collection is stored on your device, and backed up to <em>your</em>
       iCloud so a new phone can restore it — it never reaches our servers. What leaves
       your phone for us is an anonymous identifier used to deliver card data, and — if
-      the app crashes — an anonymous crash report so we can fix it. The app is open
+      the app crashes — an anonymous crash report so we can fix it. If you choose to
+      share a wanted or trade list by link, an encrypted copy is stored with us so the
+      link stays up to date; we can't read it, and it is deleted when you stop sharing
+      or 90 days after your last change. The app is open
       source, so all of this is verifiable, not just promised.</p>
     </div>
 
     <h2>What we collect</h2>
-    <p>Four things, all of them technical necessities:</p>
+    <p>Four things, all of them technical necessities, plus one that happens only if you
+    choose it:</p>
     <ul>
       <li><strong>Crash reports.</strong> If the app crashes, Firebase Crashlytics (a
       Google service) sends us a report describing the crash: the stack trace, the model
@@ -58,13 +62,23 @@
       name, email, phone number, or anything else — no such information exists in
       The Tin, because there is nothing to sign up for.</li>
       <li><strong>Device integrity attestation.</strong> The app uses Apple's App Attest
-      to prove to our card-data server that requests come from a genuine copy of
-      The Tin. Attestation tokens describe the app's integrity, not you.</li>
+      to prove to our servers that requests come from a genuine copy of The Tin. Attestation tokens describe the app's integrity, not you.</li>
       <li><strong>Transient server logs.</strong> Like effectively every server on the
       internet, our card-data server and its content delivery network (Cloudflare) see
       the IP address of incoming requests in routine operational logs. These logs are
       used only to keep the service running and are not used to identify or profile
-      anyone.</li>
+      anyone. To stop abuse of shared lists, the IP address of a request is also used as
+      a short-lived counter for rate limiting; the counter lives in memory at Cloudflare
+      for about a minute and is never stored or logged by us.</li>
+      <li><strong>Shared lists, encrypted — only if you share one.</strong> When you share
+      a wanted list or trade list by link, the app encrypts the list on your phone before
+      uploading it. The key is in the part of the link after the <code>#</code>, which
+      browsers never send to any server, so what we store is ciphertext we cannot read,
+      under a random identifier that is not connected to you or to any account. It is
+      stored by Cloudflare in the European Union. While you keep sharing, your changes
+      are uploaded so the link stays current. Anyone who has the link can read the list,
+      so share it the way you would share the list itself. A shared list has a size
+      limit, and uploads are rate-limited, to keep the service free to run.</li>
     </ul>
 
     <h2>What we don't collect</h2>
@@ -73,9 +87,10 @@
       <li>No analytics, usage statistics, or behavioral data.</li>
       <li>No advertising identifiers — there are no ads.</li>
       <li><strong>No collection data.</strong> The cards you own, want, scan, or value
-      are stored in a database on your device. They are never transmitted to us — we
-      operate no server that could receive them and no account they could be attached
-      to. Camera frames used by the scanner are processed on-device and are never
+      are stored in a database on your device. They are never transmitted to us, with
+      one exception you control: a list you choose to share by link, which reaches us
+      only in encrypted form (see above). There is no account anything could be
+      attached to. Camera frames used by the scanner are processed on-device and are never
       uploaded anywhere at all.</li>
     </ul>
 
@@ -103,7 +118,8 @@
     <ul>
       <li><strong>Google Firebase</strong> (anonymous authentication, backup content
       delivery, app integrity, crash reporting) — <a href="https://firebase.google.com/support/privacy">Firebase privacy documentation</a></li>
-      <li><strong>Cloudflare</strong> (content delivery for card data) —
+      <li><strong>Cloudflare</strong> (content delivery for card data; storage of
+      encrypted shared lists, in the EU) —
       <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</a></li>
       <li><strong>Apple</strong> (App Attest device integrity; iCloud backup of your
       collection, in your own account) —
@@ -115,17 +131,24 @@
     <h2>Data deletion</h2>
     <p>Deleting the app deletes the copy of your collection on your device, and the
     anonymous identifier becomes permanently orphaned — it points to nothing and can't
-    be connected to you. There is nothing for us to delete on request, because there is
-    nothing of yours on our side to begin with.</p>
+    be connected to you. Apart from shared lists, there is nothing for us to delete on
+    request, because there is nothing of yours on our side to begin with.</p>
+    <p>A shared list is deleted from our storage as soon as you stop sharing it in the
+    app. If you never stop sharing it, it is deleted automatically 90 days after your
+    last change. Deleting the app does not stop a share, so stop sharing first if you
+    want it gone immediately; otherwise it expires on that schedule. If you no longer
+    have the app, email us the part of the link <em>before</em> the <code>#</code> and
+    we will delete it. Don't send the part after it: that is the key, and we never need
+    it.</p>
     <p>Your iCloud backup is the one thing deleting the app does not remove — that is
     the point of it, so that reinstalling restores your collection. To delete it too,
     remove The Tin's data under Settings → Apple&nbsp;ID → iCloud on your device. That
     is between you and Apple; we cannot do it for you and cannot see whether you have.</p>
 
     <h2>Children</h2>
-    <p>The Tin is not directed at children under 13, and it collects no personal
-    information from anyone — which is the strongest protection we can offer any
-    user, of any age.</p>
+    <p>The Tin is not directed at children under 13. It asks no one for personal
+    information, and a shared list is encrypted so that even we cannot read it — which
+    is the strongest protection we can offer any user, of any age.</p>
 
     <h2>Changes to this policy</h2>
     <p>If this policy changes, the new version will be posted here with a new effective

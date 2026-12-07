@@ -7,14 +7,14 @@ const no = async () => false;
 
 /// In-memory stand-in for the R2 surface share.ts uses: get (with onlyIf etag), head, put, delete.
 function fakeBucket() {
-  const objects = new Map<string, { bytes: Uint8Array; meta: Record<string, string>; etag: string }>();
+  const objects = new Map<string, { bytes: Uint8Array; meta: Record<string, string>; etag: string; uploaded: Date }>();
   let n = 0;
   return {
     objects,
     get: async (key: string, opts?: { onlyIf?: { etagDoesNotMatch?: string } }) => {
       const o = objects.get(key);
       if (!o) return null;
-      const meta = { httpEtag: `"${o.etag}"`, etag: o.etag, customMetadata: o.meta };
+      const meta = { httpEtag: `"${o.etag}"`, etag: o.etag, customMetadata: o.meta, uploaded: o.uploaded };
       if (opts?.onlyIf?.etagDoesNotMatch === o.etag) return meta; // precondition failed → no body
       return { ...meta, body: new Blob([o.bytes]).stream() };
     },
@@ -23,7 +23,7 @@ function fakeBucket() {
       return o ? { customMetadata: o.meta, etag: o.etag } : null;
     },
     put: async (key: string, bytes: Uint8Array, opts: { customMetadata: Record<string, string> }) => {
-      objects.set(key, { bytes, meta: opts.customMetadata, etag: `e${++n}` });
+      objects.set(key, { bytes, meta: opts.customMetadata, etag: `e${++n}`, uploaded: new Date() });
     },
     delete: async (key: string) => { objects.delete(key); },
   };
@@ -113,10 +113,23 @@ describe("share links", () => {
     expect(res.headers.get("access-control-allow-methods")).toContain("GET");
   });
 
-  it("rate limits uploads when the binding is present", async () => {
+  it("rate limits uploads, revokes and reads, with CORS on the 429", async () => {
     const { env } = envWith();
-    const limited = { ...env, SHARE_LIMITER: { limit: async () => ({ success: false }) } };
-    expect((await handle(put(blob()), limited, yes)).status).toBe(429);
+    const full = { limit: async () => ({ success: false }) } as any;
+    const w = { ...env, SHARE_WRITE_IP_LIMITER: full };
+    expect((await handle(put(blob()), w, yes)).status).toBe(429);
+    expect((await handle(del(), w, yes)).status).toBe(429);
+    const r = await handle(get(), { ...env, SHARE_READ_IP_LIMITER: full }, yes);
+    expect(r.status).toBe(429);
+    expect(r.headers.get("access-control-allow-origin")).toBe("*");
+  });
+
+  it("hides a list past its TTL even before R2's lifecycle deletes it", async () => {
+    const { env, bucket } = envWith();
+    expect((await handle(put(blob()), env, yes)).status).toBe(204);
+    expect((await handle(get(), env, yes)).status).toBe(200);
+    bucket.objects.get(`share/${ID}`)!.uploaded = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000);
+    expect((await handle(get(), env, yes)).status).toBe(404);
   });
 
   it("does not open catalog paths to writes", async () => {
