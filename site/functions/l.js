@@ -2,8 +2,8 @@
 // Renders a shared want list or trade list from the URL alone.
 //
 // PRIVACY CONTRACT (mirrors ios/.../ShareList.swift — change both or neither):
-//   * The payload holds the CARDS only: id, name, set name, plus a target price / priority for a
-//     want list and a quantity / condition for a trade list.
+//   * The payload holds the CARDS only: id, name, set name, plus the most you'd pay / priority /
+//     condition floor for a want list and a quantity / condition / asking price for a trade list.
 //   * It holds NO user id, device id, install id, account, handle, contact line, timestamp,
 //     location, or collection total. Two people sharing the same cards produce identical links.
 //   * NOTHING IS STORED. There is no database, no upload, no account — this function renders from
@@ -19,6 +19,11 @@
 //
 // Encoding: JSON -> gzip -> base64url. `DecompressionStream` is available in Workers and in every
 // browser we care about, so no library is needed on either side.
+//
+// Versions (`v`): every version is read by the same code, because each one only ADDED optional
+// fields. A link shared in 2026 must still render years later; never reject on `v`.
+//   v1  c n s | want: t (max price), p (priority) | trade: q (qty), d (condition)
+//   v2  + want: m (worst condition accepted)       | trade: a (asking price, per copy)
 
 function esc(s) {
   return String(s ?? "")
@@ -52,7 +57,20 @@ function money(n) {
   return `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** One row. Wants show a target price; trades show quantity and condition. */
+/** Finite and not negative: a hand-edited link can carry anything, and "$NaN" is not a price. */
+function isPrice(n) {
+  return typeof n === "number" && Number.isFinite(n) && n >= 0;
+}
+
+// A condition floor reads as "what I'll accept", not as a fact about a card. Mirrors
+// `CardCondition.floorLabel` in ios/.../CollectionModels.swift. DMG as a floor means "any
+// condition", which isn't worth a word on the page.
+const FLOOR_LABELS = { NM: "NM only", LP: "LP or better", MP: "MP or better", HP: "anything but DMG" };
+
+/**
+ * One row. Wants show priority, the most the sharer will pay and the worst condition they'll take;
+ * trades show quantity, condition and the asking price.
+ */
 function renderItem(item, kind) {
   const name = esc(item.n || item.c);
   const set = item.s ? `<span class="set">${esc(item.s)}</span>` : "";
@@ -60,9 +78,11 @@ function renderItem(item, kind) {
   if (kind === "trade") {
     if (item.q > 1) meta.push(`×${esc(item.q)}`);
     if (item.d) meta.push(esc(item.d));
+    if (isPrice(item.a)) meta.push(`asking ${esc(money(item.a))}${item.q > 1 ? " each" : ""}`);
   } else {
     if (item.p) meta.push(`<span class="pri ${esc(item.p)}">${esc(item.p)}</span>`);
-    if (typeof item.t === "number") meta.push(`target ${esc(money(item.t))}`);
+    if (Object.hasOwn(FLOOR_LABELS, item.m)) meta.push(FLOOR_LABELS[item.m]);
+    if (isPrice(item.t)) meta.push(`will pay up to ${esc(money(item.t))}`);
   }
   return `<li><span class="nm">${name}</span>${set}<span class="meta">${meta.join(" · ")}</span></li>`;
 }

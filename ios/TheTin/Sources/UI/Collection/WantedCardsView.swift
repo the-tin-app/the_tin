@@ -254,7 +254,8 @@ struct WantedCardsView: View {
     }
 
     /// Most valuable first, so a list too long for a URL keeps the cards worth talking about.
-    /// Target price and priority ride along — they're what turn a list of names into an ask.
+    /// The most you'd pay, priority and condition floor ride along — they're what turn a list of
+    /// names into an ask.
     private func rebuildShareLink(_ r: Resolved) {
         let ordered = WishlistGrid.sorted(cards: r.allCards, entries: wants.entries,
                                           prices: r.rawUsd,
@@ -267,7 +268,8 @@ struct WantedCardsView: View {
             return ShareList.Item(c: card.id, n: card.name, s: r.setsById[card.setId]?.name,
                                   t: entry?.targetUsd,
                                   p: priority == nil || priority == .normal
-                                     ? nil : priority?.label.lowercased())
+                                     ? nil : priority?.label.lowercased(),
+                                  m: entry?.hunt?.minCondition.rawValue)
         }
         shareLink = try? ShareList.link(kind: .want, items: items)
     }

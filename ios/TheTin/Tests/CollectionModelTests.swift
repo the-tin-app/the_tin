@@ -984,6 +984,22 @@ final class CollectionModelTests: XCTestCase {
         XCTAssertFalse(bareEntry(id: "a").isSameCopy(as: photographed))
     }
 
+    /// Two for-trade copies with different asking prices must not fold into a ×2: one of the two
+    /// numbers would be silently dropped.
+    func testCopiesAskingDifferentPricesAreNotTheSameCopy() {
+        var a = bareEntry(id: "a"); a.forTrade = true; a.askingUsd = 40
+        var b = bareEntry(id: "b"); b.forTrade = true; b.askingUsd = 55
+        XCTAssertFalse(a.isSameCopy(as: b))
+        b.askingUsd = 40
+        XCTAssertTrue(a.isSameCopy(as: b))
+    }
+
+    func testAnEntryWrittenBeforeAskingPriceStillDecodes() throws {
+        let json = Data(#"{"id":"a","cardId":"ex6-58","groupId":"","qty":1,"addedAt":0,"forTrade":true}"#.utf8)
+        let entry = try JSONDecoder().decode(CollectionEntry.self, from: json)
+        XCTAssertNil(entry.askingUsd)
+    }
+
     /// An EMPTY photo set is not a per-copy fact — only actual files are. Otherwise merely opening
     /// the form and backing out would permanently split a stack.
     func testAnEmptyPhotoSetDoesNotBlockMerging() {

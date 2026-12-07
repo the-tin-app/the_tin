@@ -172,7 +172,7 @@ struct TradeListView: View {
             let card = try? store.card(id: entry.cardId)
             return ShareList.Item(c: entry.cardId, n: card?.name,
                                   s: card.flatMap { setNames[$0.setId] },
-                                  q: entry.qty, d: entry.condition)
+                                  q: entry.qty, d: entry.condition, a: entry.askingUsd)
         }
         shareLink = try? ShareList.link(kind: .trade, items: items)
     }
