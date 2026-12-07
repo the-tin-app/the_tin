@@ -1,13 +1,12 @@
 import { verifyAppCheckToken } from "./appCheck";
 import { handleShare } from "./share";
+import type { LimitEnv } from "./shareLimits";
 
-export interface Env {
+export interface Env extends LimitEnv {
   BUCKET: R2Bucket;
   /// Living share links — a separate, EU-jurisdiction bucket (SYNC.md, "Residency"), so the
   /// catalog bucket stays read-only from this Worker and user data never sits beside it.
   SHARES: R2Bucket;
-  /// Optional Workers rate-limiting binding for share uploads; absent until configured.
-  SHARE_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
   FIREBASE_PROJECT_NUMBER: string;
   FIREBASE_APP_ID: string;
 }

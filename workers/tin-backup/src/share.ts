@@ -1,4 +1,5 @@
 import type { Env } from "./index";
+import { guardDelete, guardRead, guardUpload, isExpired } from "./shareLimits";
 
 /// Living share links: `/share/<id>` holds ONE encrypted want or trade list.
 ///
@@ -28,8 +29,8 @@ import type { Env } from "./index";
 const ID = /^[A-Za-z0-9_-]{22}$/;
 /// 256-bit write secret, base64url without padding.
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
-/// A wishlist of a few thousand cards gzips to well under this. Anything bigger is not a list.
-export const MAX_SHARE_BYTES = 256 * 1024;
+/// Size, rate and expiry limits live in shareLimits.ts.
+export { SHARE_MAX_BYTES as MAX_SHARE_BYTES } from "./shareLimits";
 /// version(1) + nonce(12) + GCM tag(16): the smallest blob that could be a real one.
 const MIN_SHARE_BYTES = 1 + 12 + 16;
 const FORMAT_V1 = 0x01;
@@ -63,22 +64,11 @@ function sameHash(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/// Reads at most `max + 1` bytes so an oversized body is refused without buffering all of it.
-async function readCapped(req: Request, max: number): Promise<Uint8Array | null> {
-  if (!req.body) return new Uint8Array();
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) { await reader.cancel(); return null; }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) { out.set(c, at); at += c.byteLength; }
+/// The limit guards answer without CORS; a browser can't read a 429 or 404 it isn't allowed to see.
+function withCors(res: Response): Response {
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(CORS)) out.headers.set(k, v);
+  out.headers.set("x-robots-tag", "noindex");
   return out;
 }
 
@@ -94,9 +84,12 @@ export async function handleShare(
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 
   if (req.method === "GET") {
+    const refused = await guardRead(req, env, id);
+    if (refused) return withCors(refused);
     const ifNoneMatch = req.headers.get("if-none-match");
     const obj = await env.SHARES.get(key, ifNoneMatch ? { onlyIf: { etagDoesNotMatch: ifNoneMatch.replaceAll('"', "") } } : undefined);
-    if (!obj) return json(404, { error: "not_found" });
+    // Lifecycle deletion can lag up to a day past the TTL; don't serve in that gap.
+    if (!obj || isExpired(obj.uploaded)) return json(404, { error: "not_found" });
     const headers = {
       ...CORS,
       "content-type": "application/octet-stream",
@@ -118,20 +111,14 @@ export async function handleShare(
 
   let body: Uint8Array | null = null;
   if (req.method === "PUT") {
-    const token = req.headers.get("X-Firebase-AppCheck");
-    if (!token || !(await verify(token, env))) return json(401, { error: "unauthenticated" });
-    // Hook for the abuse-limits work (rate limit per caller). Optional binding: absent in tests
-    // and until the namespace is configured.
-    if (env.SHARE_LIMITER) {
-      const caller = req.headers.get("cf-connecting-ip") ?? "unknown";
-      const { success } = await env.SHARE_LIMITER.limit({ key: caller });
-      if (!success) return json(429, { error: "rate_limited" });
-    }
-    const declared = Number(req.headers.get("content-length") ?? "0");
-    if (declared > MAX_SHARE_BYTES) return json(413, { error: "too_large" });
-    body = await readCapped(req, MAX_SHARE_BYTES);
-    if (!body) return json(413, { error: "too_large" });
+    // Rate limits, App Check, then the size-capped body read — cheapest refusal first.
+    const guarded = await guardUpload(req, env, id, verify);
+    if (guarded instanceof Response) return withCors(guarded);
+    body = guarded;
     if (body.byteLength < MIN_SHARE_BYTES || body[0] !== FORMAT_V1) return json(400, { error: "bad_format" });
+  } else {
+    const refused = await guardDelete(req, env, id);
+    if (refused) return withCors(refused);
   }
 
   const hash = await sha256Hex(secret);

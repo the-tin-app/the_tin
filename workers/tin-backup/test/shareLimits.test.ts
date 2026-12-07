@@ -117,13 +117,13 @@ describe("guardUpload", () => {
 });
 
 describe("guardDelete / guardRead", () => {
-  it("delete needs App Check and counts against write limits", async () => {
+  it("delete needs no App Check but counts against write limits", async () => {
     const del = (h: Record<string, string> = {}) =>
       new Request(`https://x/share/${ID}`, { method: "DELETE", headers: { "CF-Connecting-IP": "1.2.3.4", ...h } });
-    expect((await guardDelete(del(), {}, ID, yes))!.status).toBe(401);
-    expect(await guardDelete(del({ "X-Firebase-AppCheck": "ok" }), {}, ID, yes)).toBeNull();
+    expect(await guardDelete(del(), {}, ID)).toBeNull();
+    expect((await guardDelete(del(), {}, "nope"))!.status).toBe(404);
     const env = { SHARE_WRITE_ID_LIMITER: limiter(0) };
-    expect((await guardDelete(del({ "X-Firebase-AppCheck": "ok" }), env, ID, yes))!.status).toBe(429);
+    expect((await guardDelete(del(), env, ID))!.status).toBe(429);
   });
 
   it("read needs no token but is rate-limited per IP", async () => {

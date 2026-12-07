@@ -9,7 +9,7 @@ All in `src/shareLimits.ts`; numbers are constants there and in `wrangler.jsonc`
 
 | Control | Value | Where |
 |---|---|---|
-| App Check on PUT and DELETE | required | `guardUpload`, `guardDelete` |
+| App Check on PUT | required (DELETE needs only the write secret, so revoking works when attestation is down) | `guardUpload` |
 | Object size cap | 256 KiB | `SHARE_MAX_BYTES`, enforced while streaming |
 | Writes per client IP | 20 / min | `SHARE_WRITE_IP_LIMITER` |
 | Writes per share id | 6 / min | `SHARE_WRITE_ID_LIMITER` |

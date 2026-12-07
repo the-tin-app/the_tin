@@ -1,4 +1,4 @@
-/// Abuse limits for the encrypted share-list path (PUT/GET/DELETE /share/<id>).
+/// Abuse limits for the encrypted share-list path (PUT/GET/DELETE /share/<id>, see share.ts).
 ///
 /// There are no accounts, and the server can't read the ciphertext, so nothing about the
 /// *content* can tell abuse from use. What is left to bound is shape and rate: how big one
@@ -123,19 +123,11 @@ export async function guardUpload<E extends LimitEnv>(
   return readCapped(req);
 }
 
-/// The gate for DELETE /share/<id>: same as upload minus the body.
-export async function guardDelete<E extends LimitEnv>(
-  req: Request,
-  env: E,
-  id: string,
-  verify: (token: string, env: E) => Promise<boolean>,
-): Promise<Response | null> {
+/// The gate for DELETE /share/<id>: id and write rate limits only. Deliberately NO App Check:
+/// the write secret is the proof, and revoking must keep working on a day attestation is down.
+export async function guardDelete(req: Request, env: LimitEnv, id: string): Promise<Response | null> {
   if (!SHARE_ID.test(id)) return json(404, { error: "not_found" });
-  const limited = await limitWrite(req, env, id);
-  if (limited) return limited;
-  const token = req.headers.get("X-Firebase-AppCheck");
-  if (!token || !(await verify(token, env))) return json(401, { error: "unauthenticated" });
-  return null;
+  return limitWrite(req, env, id);
 }
 
 /// The gate for GET /share/<id>, before the R2 read. Call isExpired() on the object after.
