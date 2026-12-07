@@ -95,7 +95,7 @@ struct WantedCardsView: View {
         // the wishlist alone — so the swap has to invalidate it explicitly, exactly as
         // CollectionView does for `CardSearchIndex`.
         .onChange(of: collection?.catalogGeneration) { catalog.clear() }
-        .task(id: wants.entries.count) { rebuildShareLink(r) }
+        .task(id: wants.entries) { rebuildShareLink(r) }
         .sheet(item: $editing) { card in
             WishlistEditSheet(card: card, price: r.rawUsd[card.id], wants: wants)
         }
@@ -150,7 +150,7 @@ struct WantedCardsView: View {
             // menu item's own text has nowhere else to live. Without it a 71-card wishlist shares
             // 67 and says nothing — which is how it was found on device, by counting the web page.
             if let shareLink, shareLink.included < r.allCards.count {
-                Text("A shared link fits the \(shareLink.included) most valuable of these.")
+                Text("A snapshot link fits the \(shareLink.included) most valuable of these. A live link carries them all.")
                     .font(.caption).foregroundStyle(Color.statusCaution)
             }
             if let asOf = try? store.priceAsOf() { AsOfLabel(date: asOf) }
@@ -216,16 +216,11 @@ struct WantedCardsView: View {
     @ToolbarContentBuilder private func shareMenu(r: Resolved, disabled: Bool) -> some ToolbarContent {
         ToolbarItem {
             // A link a friend can open without the app — the thing you actually paste into
-            // Discord before a meetup. Carries card ids only; see `ShareList`.
-            Button {
-                if let shareLink { sharing = SharePayload(url: shareLink.url) }
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-            }
-            .accessibilityLabel((shareLink?.included ?? 0) < r.allCards.count
-                                ? "Share a link to the first \(shareLink?.included ?? 0) cards"
-                                : "Share a link to this list")
-            .disabled(disabled || shareLink == nil)
+            // Discord before a meetup. Live (encrypted, kept current, revocable) or a snapshot;
+            // see `ListShareMenu`.
+            ListShareMenu(kind: .want, snapshot: shareLink, total: r.allCards.count,
+                          liveItems: { shareItems(r) }, sharing: $sharing)
+                .disabled(disabled)
         }
         ToolbarItem {
             Menu {
@@ -254,22 +249,16 @@ struct WantedCardsView: View {
     }
 
     /// Most valuable first, so a list too long for a URL keeps the cards worth talking about.
-    /// Target price and priority ride along — they're what turn a list of names into an ask.
+    /// The per-card mapping is `ShareItems.want`, shared with the live link.
+    private func shareItems(_ r: Resolved) -> [ShareList.Item] {
+        WishlistGrid.sorted(cards: r.allCards, entries: wants.entries, prices: r.rawUsd,
+                            setDates: r.setsById.mapValues { $0.releaseDate ?? "" },
+                            by: .expensive)
+            .map { ShareItems.want($0, entry: wants.entry($0.id), setName: r.setsById[$0.setId]?.name) }
+    }
+
     private func rebuildShareLink(_ r: Resolved) {
-        let ordered = WishlistGrid.sorted(cards: r.allCards, entries: wants.entries,
-                                          prices: r.rawUsd,
-                                          setDates: r.setsById.mapValues { $0.releaseDate ?? "" },
-                                          by: .expensive)
-        let items = ordered.map { card -> ShareList.Item in
-            let entry = wants.entry(card.id)
-            // Normal priority is the default on the other side too, so it's not worth the bytes.
-            let priority = entry?.priority
-            return ShareList.Item(c: card.id, n: card.name, s: r.setsById[card.setId]?.name,
-                                  t: entry?.targetUsd,
-                                  p: priority == nil || priority == .normal
-                                     ? nil : priority?.label.lowercased())
-        }
-        shareLink = try? ShareList.link(kind: .want, items: items)
+        shareLink = try? ShareList.link(kind: .want, items: shareItems(r))
     }
 
     private func exportCSV(_ r: Resolved, priority p: WantPriority?) {

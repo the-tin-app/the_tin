@@ -20,14 +20,7 @@
 // Encoding: JSON -> gzip -> base64url. `DecompressionStream` is available in Workers and in every
 // browser we care about, so no library is needed on either side.
 
-function esc(s) {
-  return String(s ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+import { esc, renderItem, listTitle, LIST_CSS } from "../assets/list-render.js";
 
 export function base64urlToBytes(s) {
   const padded = s.replaceAll("-", "+").replaceAll("_", "/");
@@ -48,30 +41,9 @@ export async function decodePayload(encoded) {
   return payload;
 }
 
-function money(n) {
-  return `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-/** One row. Wants show a target price; trades show quantity and condition. */
-function renderItem(item, kind) {
-  const name = esc(item.n || item.c);
-  const set = item.s ? `<span class="set">${esc(item.s)}</span>` : "";
-  const meta = [];
-  if (kind === "trade") {
-    if (item.q > 1) meta.push(`×${esc(item.q)}`);
-    if (item.d) meta.push(esc(item.d));
-  } else {
-    if (item.p) meta.push(`<span class="pri ${esc(item.p)}">${esc(item.p)}</span>`);
-    if (typeof item.t === "number") meta.push(`target ${esc(money(item.t))}`);
-  }
-  return `<li><span class="nm">${name}</span>${set}<span class="meta">${meta.join(" · ")}</span></li>`;
-}
-
 export function renderListHTML({ payload, origin }) {
   const kind = payload.k === "trade" ? "trade" : "want";
-  const count = payload.i.length;
-  const noun = count === 1 ? "card" : "cards";
-  const title = kind === "trade" ? `${count} ${noun} up for trade` : `${count} ${noun} wanted`;
+  const title = listTitle(payload);
   const description =
     kind === "trade"
       ? "A trade list shared from The Tin — a free, open-source Pokémon TCG collection tracker."
@@ -90,26 +62,7 @@ export function renderListHTML({ payload, origin }) {
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#12213f">
 <link rel="icon" href="/assets/favicon.png" type="image/png">
-<style>
-  body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#12213f;color:#f4f6fb;
-       min-height:100vh;padding:32px 20px;display:flex;justify-content:center}
-  main{width:100%;max-width:520px}
-  h1{font-size:1.5rem;margin:0 0 2px}
-  .sub{color:#8794b4;font-size:.85rem;margin:0 0 22px}
-  ul{list-style:none;padding:0;margin:0 0 24px}
-  li{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;
-     padding:10px 0;border-bottom:1px solid rgba(255,255,255,.08)}
-  .nm{font-weight:600}
-  .set{color:#aeb9d4;font-size:.85rem}
-  .meta{margin-left:auto;color:#aeb9d4;font-size:.85rem;font-variant-numeric:tabular-nums}
-  .pri.high{color:#ff8a80;font-weight:600}
-  .pri.grail{color:#ffd54f;font-weight:600}
-  .pri.low{color:#8794b4}
-  .cta{display:inline-block;background:#f4c542;color:#12213f;font-weight:600;
-       text-decoration:none;padding:12px 20px;border-radius:10px}
-  .foot{margin-top:18px;font-size:.8rem;color:#8794b4;line-height:1.5}
-  .foot a{color:#aeb9d4}
-</style>
+<style>${LIST_CSS}</style>
 </head>
 <body>
 <main>

@@ -2,7 +2,13 @@
   "name": "tin-backup",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-02",
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "tin-artifacts" }],
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "tin-artifacts" },
+    // Living share links (SHARING.md). Create once with:
+    //   wrangler r2 bucket create tin-shares --jurisdiction eu
+    // and give it the expiry lifecycle rule described in SHARING.md.
+    { "binding": "SHARES", "bucket_name": "tin-shares", "jurisdiction": "eu" }
+  ],
   "vars": {
     "FIREBASE_PROJECT_NUMBER": "309630708573",
     "FIREBASE_APP_ID": "1:309630708573:ios:6906a3000898331f6a16b4"

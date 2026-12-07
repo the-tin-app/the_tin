@@ -28,6 +28,9 @@ final class AppModel {
     /// handful of thumbs-downs; a failed `wants.json` decode silently emptied the whole wishlist and
     /// the next write persisted the emptiness.
     private(set) var discoverSignals: DiscoverSignalsModel? = DiscoverSignalsModel()
+    /// The want list's and trade list's living share links (`LiveShare`). Created eagerly: it is
+    /// a Keychain read and nothing more until the user creates a link.
+    let liveShares = LiveShareModel()
     private(set) var catalogState: CatalogState?
     /// Which remote served the most recent catalog operation (nil until the first update runs).
     private(set) var activeSource: CatalogSource?
