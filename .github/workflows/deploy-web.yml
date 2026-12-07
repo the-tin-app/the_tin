@@ -98,11 +98,20 @@ jobs:
         run: |
           # Pages treats the project's production branch (main) as production; any other
           # --branch is a preview with a stable alias, staging.<project>.pages.dev.
+          set -o pipefail
           if [ "$TARGET" = production ]; then BRANCH=main; else BRANCH=staging; fi
           MSG=$(git log -1 --format=%s "$SHA")
-          npx --yes wrangler@4 pages deploy site \
+          # Run from site/: wrangler builds Pages Functions from ./functions in the CURRENT
+          # directory, not from the deployed folder. From the repo root it found the catalog
+          # pipeline's functions/ instead, skipped it ("No routes found"), and shipped the site
+          # with NO Functions, so /c/ and /l share links fell through to the home page.
+          cd site
+          npx --yes wrangler@4 pages deploy . \
             --project-name="$PAGES_PROJECT" --branch="$BRANCH" \
-            --commit-hash="$SHA" --commit-message="$MSG" --commit-dirty=true
+            --commit-hash="$SHA" --commit-message="$MSG" --commit-dirty=true 2>&1 | tee "$RUNNER_TEMP/pages.log"
+          if grep -q "No routes found when building Functions" "$RUNNER_TEMP/pages.log"; then
+            echo "::error::Pages Functions were not built; the share-link routes would be missing"; exit 1
+          fi
           if [ "$TARGET" = production ]; then URL=https://thetinapp.com; else URL="https://staging.$PAGES_PROJECT.pages.dev"; fi
           echo "url=$URL" >> "$GITHUB_OUTPUT"
 
