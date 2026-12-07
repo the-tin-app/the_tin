@@ -18,6 +18,11 @@ jobs:
       fail-fast: false
       matrix:
         dir: [functions, catalog-server, workers/tin-backup]
+        # wrangler 4 needs Node >= 22.12; the other two stay on 20 until they're moved on purpose.
+        include:
+          - node: 20
+          - dir: workers/tin-backup
+            node: 22
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
@@ -25,11 +30,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: ${{ matrix.dir }}/package-lock.json
       - run: npm ci
       - run: npm test
+      # Bundles the Worker and validates wrangler.jsonc without deploying or logging in, so a
+      # broken config fails the PR instead of the next deploy.
+      - name: wrangler deploy --dry-run
+        if: matrix.dir == 'workers/tin-backup'
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker"
+        env:
+          WRANGLER_SEND_METRICS: 'false'
 
   site:
     # No package.json and no dependencies — node's own test runner over two .mjs files.
