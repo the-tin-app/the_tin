@@ -17,6 +17,11 @@ struct SettingsView: View {
     @State private var confirmingPackRewind = false
     #endif
     @State private var confirmingPackDelete = false
+    /// Settings → Testing. `.appStore` until StoreKit says otherwise, so the section fails closed.
+    @State private var channel: TestingTools.Channel = .appStore
+    @AppStorage(TestingTools.unlockedKey) private var testingUnlocked = false
+    @State private var versionTaps = 0
+    @State private var confirmingFirstRunReset = false
     @State private var confirmingPackCellular = false
     @State private var restoreCandidate: BackupSnapshot?
     @State private var confirmingRestore = false
@@ -50,6 +55,7 @@ struct SettingsView: View {
         printoutSection
         labelsSection
         storageSection
+        testingSection
         #if DEBUG
         debugSection
         #endif
@@ -75,6 +81,7 @@ struct SettingsView: View {
                 }
             }
             .task {
+                channel = await TestingTools.channel()
                 await model.refresh()
                 // Without this, Settings reports whatever the pack looked like at cold launch:
                 // `pack.refresh()` ran once in RootView's `.task` and nowhere else, so a pack
@@ -263,6 +270,14 @@ struct SettingsView: View {
                 }
             }
             LabeledContent("Version", value: Self.appVersion)
+                // TestFlight only: five taps reveal Settings → Testing (see `TestingTools`).
+                // Inert on the App Store, where `channel` is never `.testFlight`.
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard channel == .testFlight, !testingUnlocked else { return }
+                    versionTaps += 1
+                    if versionTaps >= TestingTools.unlockTaps { testingUnlocked = true }
+                }
         }
     }
 
@@ -780,6 +795,39 @@ struct SettingsView: View {
         Section("Storage") {
             LabeledContent("Cached images", value: model.sizeText)
             Button("Clear image cache", role: .destructive) { confirmingClear = true }
+        }
+    }
+
+    // MARK: Testing
+
+    /// Xcode and (unlocked) TestFlight builds only, never the App Store — see `TestingTools` for
+    /// why this is a runtime gate rather than `#if DEBUG`.
+    @ViewBuilder private var testingSection: some View {
+        if TestingTools.isVisible(channel: channel, unlocked: testingUnlocked) {
+            Section {
+                Button("Show support ask") {
+                    TestingTools.showSupportAsk()
+                    dismiss()
+                }
+                Button("Reset to first launch", role: .destructive) { confirmingFirstRunReset = true }
+                    .confirmationDialog("Reset prompts and tips to first launch?",
+                                        isPresented: $confirmingFirstRunReset, titleVisibility: .visible) {
+                        Button("Reset", role: .destructive) {
+                            TestingTools.resetToFirstLaunch()
+                            dismiss()
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Your tin, wishlist, backups and settings stay. Swipe the app away and reopen it to finish: tips come back on the next launch.")
+                    }
+                if channel == .testFlight {
+                    Button("Hide testing tools") { testingUnlocked = false; versionTaps = 0 }
+                }
+            } header: {
+                Text("Testing")
+            } footer: {
+                Text("\"Show support ask\" opens the support row at the top of the Tin. \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
+            }
         }
     }
 
