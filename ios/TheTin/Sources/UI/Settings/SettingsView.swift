@@ -826,7 +826,7 @@ struct SettingsView: View {
             } header: {
                 Text("Testing")
             } footer: {
-                Text("\"Show support ask\" opens the support row at the top of the Tin. \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
+                Text("\"Show support ask\" opens the support row at the top of the Tin, skipping the usual wait (\(SupportAsk.minCards) cards and \(SupportAsk.minActiveDays) days of use). \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
             }
         }
     }

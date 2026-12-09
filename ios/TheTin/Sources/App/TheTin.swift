@@ -41,6 +41,7 @@ struct TheTin: App {
             // Settings → Testing → "Reset to first launch" can only clear tips from here.
             TestingTools.applyPendingTipsReset()
             try? Tips.configure()
+            SupportAsk.recordActiveDay()
         }
         let model = AppModel.makeDefault(skipFirebase: isTesting)
         _model = State(initialValue: model)
@@ -83,7 +84,11 @@ struct TheTin: App {
             if scenePhase == .background { BackgroundRefresh.scheduleRefresh() }
             // Daily catalogs usually publish while the app sits suspended — catch up on
             // foreground instead of waiting for the next cold launch.
-            if scenePhase == .active { Task { await model.refreshIfStale() } }
+            if scenePhase == .active {
+                Task { await model.refreshIfStale() }
+                // A day of use for the support row's timing. Skipped under XCTest like the tips.
+                if !BackgroundRefresh.isTesting { SupportAsk.recordActiveDay() }
+            }
         }
     }
 }

@@ -56,8 +56,10 @@ enum TestingTools {
 
     // MARK: Support ask
 
-    /// Expand the Tin's support row, exactly as if the user had tapped it open.
+    /// Show the Tin's support row now, skipping `SupportAsk`'s card/day thresholds, and expand it
+    /// as if the user had tapped it open.
     static func showSupportAsk(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: SupportAsk.forcedKey)
         defaults.set(false, forKey: FundingBar.collapsedKey)
     }
 
@@ -69,6 +71,9 @@ enum TestingTools {
     /// catalog size…), backup bookkeeping and sign-in tokens are deliberately NOT listed.
     static let firstRunKeys: [String] = [
         FundingBar.collapsedKey,               // support row: back to its default
+        SupportAsk.activeDaysKey,              // support row: days-of-use count back to zero
+        SupportAsk.lastActiveDayKey,
+        SupportAsk.forcedKey,                  // support row: undo "Show support ask"
         AppConfig.scannerPromptDismissedKey,   // Discover's "Add cards with your camera" banner
         "watchingLastSeenAsOf",                // Watching row's "new prices" dot
     ]

@@ -214,6 +214,10 @@ default, expanding to a capsule progress meter + small prominent "Support" butto
 Nothing in the app is gated by it, and its copy must never imply a donation unlocks
 anything.
 
+**Not on day one.** It stays hidden until the tin holds 10+ cards and the app has been opened
+on 3+ different days (`SupportAsk`). Asked before the app has given anything back, and on every
+visit from the first, the ask turned into wallpaper. Settings → Support is always there.
+
 **The Tin tab only, and it scrolls.** It was on all five tabs and every screen pushed from
 them, which spent ~24pt off the top of the entire app — including the scanner viewfinder
 and search results, where the relationship it asks about is not what the user is doing. It
