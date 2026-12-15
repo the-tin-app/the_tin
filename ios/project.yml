@@ -178,6 +178,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - ai.reyes.thetin.catalog-refresh
           - ai.reyes.thetin.catalog-download
+          - ai.reyes.thetin.art-warm
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.reyes.thetin

@@ -8,6 +8,7 @@
 	<array>
 		<string>ai.reyes.thetin.catalog-refresh</string>
 		<string>ai.reyes.thetin.catalog-download</string>
+		<string>ai.reyes.thetin.art-warm</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>

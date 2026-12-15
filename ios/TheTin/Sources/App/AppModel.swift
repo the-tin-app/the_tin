@@ -595,6 +595,9 @@ final class AppModel {
             self?.confirm("On your wishlist", route: .wishlist)
         }
         self.wants = wants
+        // Built here rather than lazily: the paging closure holds this exact store instance, and
+        // `reopen()` swaps the handle IN PLACE, so the warmer survives a catalog install.
+        self.artWarmer = makeArtWarmer(store: store)
     }
 
     /// Reopen the live store on the just-installed artifact. Required after any install that
@@ -648,6 +651,52 @@ final class AppModel {
         }
         _ = try? await ensureLatestWithFailover(onProgress: onProgress)
         catalogState = updater.installedState()
+    }
+
+    // MARK: Card art warming (ArtWarmer — CACHING, never redistribution; read its header)
+
+    /// Built once a catalog store exists. nil before `start()` and in catalog-only tests.
+    private(set) var artWarmer: ArtWarmer?
+
+    /// Reads the installed catalog version off disk rather than `catalogState`, so the closure is
+    /// `@Sendable` and can run wherever the actor calls it instead of hopping to the main actor.
+    private static func installedCatalogVersion() -> Int {
+        guard let data = try? Data(contentsOf: CatalogPaths.default().stateURL),
+              let state = try? JSONDecoder().decode(CatalogState.self, from: data) else { return 0 }
+        return state.version
+    }
+
+    /// `store` is `@unchecked Sendable` and its reads are lock-guarded, so the paging closure can
+    /// hold it directly — the same way `DiscoverModel.assemble` does from a detached task.
+    func makeArtWarmer(store: CatalogStore) -> ArtWarmer {
+        ArtWarmer(catalogVersion: Self.installedCatalogVersion,
+                  page: { cursor, limit in (try? store.artSweepPage(after: cursor, limit: limit)) ?? [] })
+    }
+
+    /// Warm art for the cards the user actually owns or wants. Cheap and on by default.
+    func warmOwnedArt() async {
+        guard let warmer = artWarmer, let store else { return }
+        let ids = Array(Set((collection?.entries.map(\.cardId) ?? []) + (wants?.wanted ?? [])))
+        guard !ids.isEmpty else { return }
+        // Detached: `cards(ids:)` is a synchronous GRDB read and a large tin is thousands of rows.
+        // Twelve of these on the main actor is what made card detail hitch (PR #104).
+        // Chunked because the query is an `IN (…)` with one bind per id, and SQLite caps binds.
+        let cards = await Task.detached(priority: .utility) { () -> [CardRecord] in
+            stride(from: 0, to: ids.count, by: 400).flatMap { start -> [CardRecord] in
+                let slice = Array(ids[start..<min(start + 400, ids.count)])
+                return (try? store.cards(ids: slice)) ?? []
+            }
+        }.value
+        await warmer.warmOwned(cards)
+    }
+
+    /// Advance the whole-catalog sweep. `background` means we are on external power with nothing
+    /// on screen, so it may use the full download gate and a much larger batch.
+    func sweepArt(background: Bool = false) async {
+        guard let warmer = artWarmer else { return }
+        await warmer.sweep(batch: background ? 5_000 : ArtWarmer.foregroundBatch,
+                           window: background ? ImageCache.maxConcurrentDownloads
+                                              : ArtWarmer.foregroundWindow)
     }
 
     // MARK: Background tasks (BGTaskScheduler entry points — see BackgroundRefresh.swift)

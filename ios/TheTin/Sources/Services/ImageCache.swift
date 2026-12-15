@@ -160,6 +160,17 @@ actor ImageCache {
         }
     }
 
+    /// Is this URL already on disk? A plain `fileExists`, and deliberately not `image(for:)`.
+    ///
+    /// Exists for `ArtWarmer`: a sweep over 21,709 cards that used `image(for:)` as its
+    /// skip-check would READ every cached file off disk — hundreds of megabytes — to discover it
+    /// had nothing to do. This answers the same question with a stat.
+    ///
+    /// Nonisolated + derived from the immutable `dir`, same as the read fast path above.
+    nonisolated func isCached(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: Self.fileURL(for: url, in: dir).path)
+    }
+
     func totalBytes() -> Int {
         ensureDirectory()
         let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
@@ -241,16 +252,33 @@ actor ImageCache {
         private let monitor = NWPathMonitor()
         private let lock = NSLock()
         private var satisfied = true
+        private var unmetered = false
 
         var isSatisfied: Bool {
             lock.lock(); defer { lock.unlock() }
             return satisfied
         }
 
+        /// Is there a route AND is it cheap? Gates bulk cache-warming only.
+        ///
+        /// ⚠️ Starts `false`, which is the OPPOSITE of `isSatisfied` above, and the asymmetry is
+        /// deliberate. Guessing optimistically about *reachability* costs one wasted request.
+        /// Guessing optimistically about *metering* spends someone's cellular plan on hundreds of
+        /// megabytes they never asked for. So this stays false until the monitor says otherwise.
+        var isUnmetered: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return unmetered
+        }
+
         private init() {
             monitor.pathUpdateHandler = { [weak self] path in
                 guard let self else { return }
-                lock.lock(); satisfied = path.status == .satisfied; lock.unlock()
+                lock.lock()
+                satisfied = path.status == .satisfied
+                // `isExpensive` covers cellular and Personal Hotspot; `isConstrained` is the
+                // user's own Low Data Mode, which is an explicit "not for bulk" instruction.
+                unmetered = satisfied && !path.isExpensive && !path.isConstrained
+                lock.unlock()
             }
             monitor.start(queue: DispatchQueue(label: "ai.reyes.thetin.reachability"))
         }

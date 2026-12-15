@@ -76,10 +76,19 @@ struct TheTin: App {
                 }
         }
         .onChange(of: scenePhase) {
-            if scenePhase == .background { BackgroundRefresh.scheduleRefresh() }
+            if scenePhase == .background {
+                BackgroundRefresh.scheduleRefresh()
+                BackgroundRefresh.scheduleArtWarm()
+            }
             // Daily catalogs usually publish while the app sits suspended — catch up on
             // foreground instead of waiting for the next cold launch.
             if scenePhase == .active { Task { await model.refreshIfStale() } }
+            // Owned art first, THEN the catalog sweep: the cards you actually hold are the ones
+            // you'd miss in a shop, and they finish in a session or two. Sequential on purpose —
+            // both share `ImageCache`'s download gate.
+            if scenePhase == .active {
+                Task { await model.warmOwnedArt(); await model.sweepArt() }
+            }
         }
     }
 }

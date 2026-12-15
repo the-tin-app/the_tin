@@ -9,6 +9,8 @@ import Foundation
 enum BackgroundRefresh {
     static let refreshTaskId = "ai.reyes.thetin.catalog-refresh"
     static let downloadTaskId = "ai.reyes.thetin.catalog-download"
+    /// Whole-catalog art sweep. Opt-in, and `requiresExternalPower` — see `scheduleArtWarm`.
+    static let artWarmTaskId = "ai.reyes.thetin.art-warm"
 
     /// ⚠️ `register` is SKIPPED under XCTest, so submitting is too — the two have to agree.
     ///
@@ -33,6 +35,9 @@ enum BackgroundRefresh {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: downloadTaskId, using: nil) { task in
             handleDownload(task as! BGProcessingTask, model: model)
         }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: artWarmTaskId, using: nil) { task in
+            handleArtWarm(task as! BGProcessingTask, model: model)
+        }
     }
 
     /// Submitted on every background transition and re-submitted from the handler; iOS treats
@@ -50,6 +55,29 @@ enum BackgroundRefresh {
         request.requiresNetworkConnectivity = true // Wi-Fi-sized download tolerance
         request.requiresExternalPower = false
         try? BGTaskScheduler.shared.submit(request)
+    }
+
+    /// The bulk half of the art sweep. `requiresExternalPower` is the whole reason this is worth
+    /// having: it means a ~420 MB opt-in warm only ever runs while the device is charging and
+    /// idle, so nobody pays battery for it, and one grant moves thousands of images — which is
+    /// what makes "a couple of weeks" hold for someone who barely opens the app.
+    static func scheduleArtWarm() {
+        guard !isTesting, UserDefaults.standard.bool(forKey: ArtWarmer.sweepKey) else { return }
+        let request = BGProcessingTaskRequest(identifier: artWarmTaskId)
+        request.requiresNetworkConnectivity = true
+        request.requiresExternalPower = true
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    private static func handleArtWarm(_ task: BGProcessingTask, model: AppModel) {
+        scheduleArtWarm() // keep the chain alive; one grant is never the whole catalog
+        let work = Task { @MainActor in
+            await model.sweepArt(background: true)
+            task.setTaskCompleted(success: true)
+        }
+        // Expiration cancels cooperatively: the TaskGroup stops feeding, in-flight fetches land
+        // in the cache anyway, and the cursor is only advanced by a batch that completed.
+        task.expirationHandler = { work.cancel() }
     }
 
     private static func handleRefresh(_ task: BGAppRefreshTask, model: AppModel) {

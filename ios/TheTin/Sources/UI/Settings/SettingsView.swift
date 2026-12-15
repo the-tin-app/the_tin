@@ -27,6 +27,8 @@ struct SettingsView: View {
     @State private var importError: String?
     @State private var importInFlight = false
     @State private var showingReport = false
+    @AppStorage(ArtWarmer.ownedKey) private var warmOwnedArt = true
+    @AppStorage(ArtWarmer.sweepKey) private var warmWholeCatalog = false
     @AppStorage(SheetPDF.contactLineKey) private var contactLine = ""
     @AppStorage(LabelSheet.offsetXKey) private var labelOffsetX = 0.0
     @AppStorage(LabelSheet.offsetYKey) private var labelOffsetY = 0.0
@@ -75,7 +77,7 @@ struct SettingsView: View {
                 }
             }
             .task {
-                await model.refresh()
+                await model.refresh(store: app.store)
                 // Without this, Settings reports whatever the pack looked like at cold launch:
                 // `pack.refresh()` ran once in RootView's `.task` and nowhere else, so a pack
                 // published while the app was running never showed up here however many times
@@ -765,9 +767,26 @@ struct SettingsView: View {
     }
 
     private var storageSection: some View {
-        Section("Storage") {
+        Section {
             LabeledContent("Cached images", value: model.sizeText)
+            Toggle("Keep my cards offline", isOn: $warmOwnedArt)
+            Toggle("Keep every card offline", isOn: $warmWholeCatalog)
+            // Only once there is something to report: an empty row under a switch the user just
+            // flipped reads as broken, and the first count lands on the next Settings visit.
+            if warmWholeCatalog, !model.sweepText.isEmpty {
+                LabeledContent("Catalog art", value: model.sweepText)
+            }
             Button("Clear image cache", role: .destructive) { confirmingClear = true }
+        } header: {
+            Text("Storage")
+        } footer: {
+            Text("Card art is cached on this device as you browse. \"Keep my cards offline\" also fetches art for everything in your collection and wishlist, so your tin works with no signal — around 20 MB per thousand cards. \"Keep every card offline\" does the same for the whole catalog: about 420 MB, filled in gradually over a couple of weeks. Both use Wi-Fi only, and the catalog sweep only runs while charging.")
+        }
+        .onChange(of: warmWholeCatalog) {
+            // Schedule immediately rather than waiting for the next background transition, so
+            // flipping the switch at bedtime still gets tonight's charging window.
+            if warmWholeCatalog { BackgroundRefresh.scheduleArtWarm() }
+            Task { await model.refresh(store: app.store) }
         }
     }
 

@@ -8,6 +8,8 @@ final class SettingsModel {
     /// Installed catalog version, read from its on-disk state file. (The scanner pack has its own
     /// Settings section, driven live by `ScannerPackModel` — it needs actions, not just a label.)
     private(set) var catalogText: String = "…"
+    /// Whole-catalog art sweep progress; "" when the sweep is off or has nothing to report.
+    private(set) var sweepText: String = ""
     /// Live connection snapshot for the Connection section (nil until the first probe returns).
     private(set) var connection: ConnectionStatus?
     private(set) var probing = false
@@ -24,7 +26,7 @@ final class SettingsModel {
         probing = false
     }
 
-    func refresh() async {
+    func refresh(store: CatalogStore? = nil) async {
         let bytes = await cache.totalBytes()
         let count = await cache.fileCount()
         let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
@@ -33,6 +35,20 @@ final class SettingsModel {
         catalogText = Self.artifactSummary(url: CatalogPaths.default().stateURL) {
             (try? JSONDecoder().decode(CatalogState.self, from: $0)).map { "v\($0.version)" }
         }
+
+        await refreshSweepProgress(store: store)
+    }
+
+    /// Detached: `artSweepTotal` is a COUNT over every card row, which is not a main-thread job
+    /// even once. Gated on the toggle so someone who never opted in pays nothing for it.
+    private func refreshSweepProgress(store: CatalogStore?) async {
+        guard let store, UserDefaults.standard.bool(forKey: ArtWarmer.sweepKey) else {
+            sweepText = ""
+            return
+        }
+        let total = await Task.detached(priority: .utility) { (try? store.artSweepTotal()) ?? 0 }.value
+        let done = min(ArtWarmer.sweepProgress(), total)
+        sweepText = total == 0 ? "" : "\(done.formatted()) of \(total.formatted()) cards"
     }
 
     /// "v7 · Jul 11, 2026" from a state file's decoded version + its filesystem mod date

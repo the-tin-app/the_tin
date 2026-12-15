@@ -74,6 +74,32 @@ final class CatalogStore {
         }
     }
 
+    /// One page of the whole-catalog art sweep, ordered by `id` so a single string cursor can
+    /// resume it across launches.
+    ///
+    /// ⚠️ `image_base IS NOT NULL` deliberately EXCLUDES the ~1,565 cards whose art resolves to
+    /// the TCGplayer CDN. That is a commercial CloudFront origin which already returns a
+    /// permanent 403 for 150 of our products, and a full-catalog sweep from every device is not
+    /// the thing to point at it. TCGdex, by contrast, serves these images
+    /// `cache-control: public, max-age=31536000, immutable` with no robots.txt on the asset host
+    /// (measured 2026-08-22) — a server asking to be cached. Excluded cards still cache normally
+    /// the moment somebody opens one.
+    func artSweepPage(after cursor: String?, limit: Int) throws -> [CardRecord] {
+        try dbQueue.read { db in
+            let filter = cursor == nil ? "" : " AND id > ?"
+            let args: StatementArguments = cursor.map { [$0, limit] } ?? [limit]
+            let sql = "SELECT * FROM card WHERE image_base IS NOT NULL\(filter) ORDER BY id LIMIT ?"
+            return try Row.fetchAll(db, sql: sql, arguments: args).map(Self.cardRecord)
+        }
+    }
+
+    /// How many cards the sweep will ever visit — the denominator for the Settings progress row.
+    func artSweepTotal() throws -> Int {
+        try dbQueue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM card WHERE image_base IS NOT NULL") ?? 0
+        }
+    }
+
     func card(id: String) throws -> CardRecord? {
         try dbQueue.read { db in
             try Row.fetchOne(db, sql: "SELECT * FROM card WHERE id = ?", arguments: [id])
