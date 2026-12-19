@@ -208,27 +208,16 @@ with a Card Gold card inside. The loading loop (lid opens, card rises, settles s
 2.8s) replaces `ProgressView` at main loading moments; Reduce Motion gets a static
 open-tin pose. This is the app's one theatrical moment — don't add others.
 
-### The Funding Bar (signature component)
-Never-blocking support strip on `.thinMaterial`: collapsed to a single caption line by
-default, expanding to a capsule progress meter + small prominent "Support" button.
-Nothing in the app is gated by it, and its copy must never imply a donation unlocks
-anything.
+### The Tip Note (signature component)
+`SupportNote`: a quiet card inside four screens' own content, right after the app has done
+something useful (a scan batch filed, wishlist price drops, the portfolio chart, My Cards
+movers). No always-on bar, no counter, no progress meter, never modal, never at launch.
+Nothing in the app is gated by it, and its copy must never imply a tip unlocks anything.
 
-**Not on day one.** It stays hidden until the tin holds 10+ cards and the app has been opened
-on 3+ different days (`SupportAsk`). Asked before the app has given anything back, and on every
-visit from the first, the ask turned into wallpaper. Settings → Support is always there.
-
-**The Tin tab only, and it scrolls.** It was on all five tabs and every screen pushed from
-them, which spent ~24pt off the top of the entire app — including the scanner viewfinder
-and search results, where the relationship it asks about is not what the user is doing. It
-lives where the collection lives; Settings carries the full Support section for everywhere
-else. Generosity is visible in the design, not repeated on every screen.
-
-It is a **row of the tin's list, not chrome pinned above it**. On `safeAreaInset` it was
-cemented to the top of the screen: scroll your collection and the ask stayed, permanently
-holding the line above your tin's value. An ask that gates nothing should be visible when
-you arrive and gone while you're working. As a row it scrolls away and comes back when you
-scroll home.
+**Not on day one.** No note until the tin holds 10+ cards and the app has been opened on 3+
+different days (`SupportAsk`). Asked before the app has given anything back, the ask turns into
+wallpaper. After that, at most one note every 14 days across all screens, 60 days after ✕, and
+180 days after a tip (`SupportPromptModel`). Settings → Support is always there.
 
 **One banner above content, never a stack.** The offline and reduced-data notices could
 both render, with the scanner-pack prompt above them as a third. Offline wins — it is the

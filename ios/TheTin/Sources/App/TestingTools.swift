@@ -56,11 +56,11 @@ enum TestingTools {
 
     // MARK: Support ask
 
-    /// Show the Tin's support row now, skipping `SupportAsk`'s card/day thresholds, and expand it
-    /// as if the user had tapped it open.
+    /// Let the next tip note show now, skipping `SupportAsk`'s card/day wait, the cooldown and the
+    /// store check. It appears on the next tip moment the tester opens (filing a scan, Watching
+    /// price drops, Portfolio, My Cards movers) and the flag clears once it has.
     static func showSupportAsk(defaults: UserDefaults = .standard) {
         defaults.set(true, forKey: SupportAsk.forcedKey)
-        defaults.set(false, forKey: FundingBar.collapsedKey)
     }
 
     // MARK: First-launch reset
@@ -70,10 +70,10 @@ enum TestingTools {
     /// button quietly stops resetting it. Preferences (appearance, collecting mode, price tiers,
     /// catalog size…), backup bookkeeping and sign-in tokens are deliberately NOT listed.
     static let firstRunKeys: [String] = [
-        FundingBar.collapsedKey,               // support row: back to its default
-        SupportAsk.activeDaysKey,              // support row: days-of-use count back to zero
+        SupportPromptModel.nextEligibleKey,    // tip note: cooldown cleared
+        SupportAsk.activeDaysKey,              // tip note: days-of-use count back to zero
         SupportAsk.lastActiveDayKey,
-        SupportAsk.forcedKey,                  // support row: undo "Show support ask"
+        SupportAsk.forcedKey,                  // tip note: undo "Show support ask"
         AppConfig.scannerPromptDismissedKey,   // Discover's "Add cards with your camera" banner
         "watchingLastSeenAsOf",                // Watching row's "new prices" dot
     ]

@@ -82,6 +82,8 @@ struct SettingsView: View {
             }
             .task {
                 channel = await TestingTools.channel()
+                // Unstructured so a slow offerings fetch never holds up the rest of this block.
+                Task { await app.tipJar.load() }
                 await model.refresh()
                 // Without this, Settings reports whatever the pack looked like at cold launch:
                 // `pack.refresh()` ran once in RootView's `.task` and nowhere else, so a pack
@@ -640,6 +642,11 @@ struct SettingsView: View {
                 // and opening another reads as a scam. Both live in this one commit for that reason.
                 Link("Sponsor The Tin on GitHub", destination: AppConfig.supportURL)
             }
+            // Only when a tip store exists and its offering loaded — a row that opens onto "tips
+            // aren't available" is worse than no row. Quiet by design: one line, Settings only.
+            if app.tipJar.isAvailable {
+                NavigationLink("Leave a tip") { TipJarView(model: app.tipJar) }
+            }
             // Shown once the served list has names. Data-driven on purpose: the first listed
             // sponsor makes this appear with no app update, and until then nobody is sent to a
             // guaranteed-empty screen.
@@ -805,6 +812,9 @@ struct SettingsView: View {
     @ViewBuilder private var testingSection: some View {
         if TestingTools.isVisible(channel: channel, unlocked: testingUnlocked) {
             Section {
+                LabeledContent("Days used", value: "\(UserDefaults.standard.integer(forKey: SupportAsk.activeDaysKey)) of \(SupportAsk.minActiveDays)")
+                LabeledContent("Cards in tin", value: "\(app.collection?.entries.reduce(0) { $0 + $1.qty } ?? 0) of \(SupportAsk.minCards)")
+                LabeledContent("Next tip note", value: supportNextNoteText)
                 Button("Show support ask") {
                     TestingTools.showSupportAsk()
                     dismiss()
@@ -826,9 +836,15 @@ struct SettingsView: View {
             } header: {
                 Text("Testing")
             } footer: {
-                Text("\"Show support ask\" opens the support row at the top of the Tin, skipping the usual wait (\(SupportAsk.minCards) cards and \(SupportAsk.minActiveDays) days of use). \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
+                Text("A tip note first appears after \(SupportAsk.minCards) cards and \(SupportAsk.minActiveDays) days of use, then at most every \(Int(SupportPromptModel.cooldown / 86_400)) days (\(Int(SupportPromptModel.dismissedCooldown / 86_400)) after ✕, \(Int(SupportPromptModel.tippedCooldown / 86_400)) after a tip). \"Show support ask\" lets the next one appear now: file a scan, or open Portfolio, Watching or My Cards movers. \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
             }
         }
+    }
+
+    /// When the cooldown lets the next tip note appear, for the Testing section.
+    private var supportNextNoteText: String {
+        let next = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: SupportPromptModel.nextEligibleKey))
+        return next <= Date() ? "No cooldown" : next.formatted(date: .abbreviated, time: .shortened)
     }
 
     // MARK: Debug

@@ -25,10 +25,9 @@ final class TestingToolsTests: XCTestCase {
         XCTAssertTrue(TestingTools.isVisible(channel: .xcode, unlocked: false))
     }
 
-    func testShowSupportAskExpandsTheRow() {
-        defaults.set(true, forKey: FundingBar.collapsedKey)
+    func testShowSupportAskForcesTheNextNote() {
         TestingTools.showSupportAsk(defaults: defaults)
-        XCTAssertEqual(defaults.object(forKey: FundingBar.collapsedKey) as? Bool, false)
+        XCTAssertTrue(defaults.bool(forKey: SupportAsk.forcedKey))
     }
 
     func testResetClearsEveryFirstRunKeyAndQueuesTips() {
