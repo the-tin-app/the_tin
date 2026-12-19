@@ -916,6 +916,9 @@ struct CollectionView: View {
     /// when something *else* invalidated the view — adding a hunt mutates the `@Observable`
     /// wants model, which is exactly the case it was first tested with (2026-08-01).
     @AppStorage("watchingLastSeenAsOf") private var watchingLastSeenAsOf: String?
+    /// `SupportAsk`'s inputs, as `@AppStorage` so the row appears the moment they change.
+    @AppStorage(SupportAsk.activeDaysKey) private var supportActiveDays = 0
+    @AppStorage(SupportAsk.forcedKey) private var supportForced = false
     @State private var editingEntry: CollectionEntry?
     @State private var editingSealed: SealedEntry?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1444,8 +1447,12 @@ struct CollectionView: View {
     ///
     /// Only when `searchText.isEmpty`: mid-search the list is results, and a donation ask is not
     /// one of them.
+    ///
+    /// Not until the app has earned it: see `SupportAsk` for the card and day thresholds.
     @ViewBuilder private var fundingRow: some View {
-        if let funding = app?.funding {
+        if let funding = app?.funding,
+           SupportAsk.isEligible(cardCount: { model.entries.reduce(0) { $0 + $1.qty } },
+                                 activeDays: supportActiveDays, forced: supportForced) {
             FundingBar(funding: funding)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)

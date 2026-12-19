@@ -6,11 +6,14 @@ import SwiftUI
 /// is what keeps this App Store-compliant. Keep the copy a general support ask; never imply a
 /// donation unlocks a feature.
 struct FundingBar: View {
+    /// Also written by Settings → Testing (`TestingTools`), which expands the row on demand.
+    static let collapsedKey = "fundingBarCollapsed"
+
     let funding: FundingDisplay
     @Environment(\.openURL) private var openURL
     // Collapsed by default: an always-on ask that stays out of the way (it previously ate the
     // top safe area and hid the search bar). Tap to expand; the choice persists per device.
-    @AppStorage("fundingBarCollapsed") private var collapsed = true
+    @AppStorage(FundingBar.collapsedKey) private var collapsed = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func setCollapsed(_ value: Bool) {
