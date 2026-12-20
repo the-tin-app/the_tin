@@ -81,6 +81,14 @@ jobs:
             echo "Tag $TAG already exists"; exit 1
           fi
 
+      # checkout runs `git clean -ffdx`, which removes the gitignored Firebase plist, so the runner
+      # user's copy (staged in ~/.tin by tin-signing.sh) is put back before every build.
+      - name: Firebase config
+        run: |
+          test -f "$HOME/.tin/GoogleService-Info.plist" \
+            || { echo "Firebase plist missing for runner user (see tin-signing.sh)"; exit 1; }
+          install -m 600 "$HOME/.tin/GoogleService-Info.plist" TheTin/GoogleService-Info.plist
+
       # Same recovery as ios.yml: a cancelled run can leave ios/.spm half-written.
       - name: Resolve Swift packages
         run: |
