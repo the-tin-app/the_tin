@@ -41,6 +41,7 @@ struct EntryFormView: View {
     @State private var acquiredFrom = ""
     @State private var acquiredVia: AcquiredVia? = nil
     @State private var forTrade = false
+    @State private var askingText = ""
     /// What `forTrade` was when the form opened, so the confirmation fires only on the
     /// false→true transition. A toast on every save of an already-flagged card is noise.
     @State private var wasForTrade = false
@@ -67,7 +68,7 @@ struct EntryFormView: View {
     private var snapshot: [String] {
         [groupId, newGroupName, String(qty), condition.rawValue, variant.rawValue,
          grade.map(String.init(describing:)) ?? "", pricePaidText, gradingFeeText,
-         hasAcquiredDate ? acquiredAt.description : "", acquiredFrom, String(forTrade),
+         hasAcquiredDate ? acquiredAt.description : "", acquiredFrom, String(forTrade), askingText,
          acquiredVia?.rawValue ?? "", photos.all.joined(separator: ","),
          centering?.summary ?? ""]
     }
@@ -134,8 +135,16 @@ struct EntryFormView: View {
             }
             Section {
                 Toggle("Available to trade", isOn: $forTrade)
+                if forTrade {
+                    TextField(qty > 1 ? "Asking price — each (optional)" : "Asking price (optional)",
+                              text: $askingText)
+                        .keyboardType(.decimalPad)
+                        .focused($fieldFocused)
+                }
             } footer: {
-                Text("Collects this copy in your trade list, which you can share as a link or print as a sheet.")
+                Text(forTrade
+                     ? "Collects this copy in your trade list, which you can share as a link or print as a sheet. An asking price shows on the shared link."
+                     : "Collects this copy in your trade list, which you can share as a link or print as a sheet.")
             }
             EntryPhotosSection(entryId: entryId, photos: $photos, request: $photoRequest)
             EntryCenteringSection(entryId: entryId, photos: $photos, centering: $centering,
@@ -284,6 +293,7 @@ struct EntryFormView: View {
             acquiredFrom = existing.acquiredFrom ?? ""
             forTrade = existing.isForTrade
             wasForTrade = existing.isForTrade
+            askingText = existing.askingUsd.map { String($0) } ?? ""
             acquiredVia = existing.acquiredViaValue
         } else {
             // New entries default to the tin itself, matching the scanner — filing behind a
@@ -344,7 +354,10 @@ struct EntryFormView: View {
                 photos: photos.isEmpty ? nil : photos,
                 // Same nil-when-absent rule as `photos`: an unmeasured entry stays byte-identical
                 // to what it was before this field existed.
-                centering: centering)
+                centering: centering,
+                // Kept even when the trade flag is off (see `CollectionEntry.askingUsd`), so
+                // un-listing and re-listing a copy doesn't lose the number.
+                askingUsd: Self.parseAmount(askingText))
             guard await onSave(entry) else { return }
             dismiss()
             if forTrade, !wasForTrade {

@@ -54,7 +54,7 @@ assert.equal(parseLink("/l/short", `#${key}`), null, "bad id");
 const { title, items } = renderLiveList(payload);
 assert.equal(title, "2 cards wanted");
 assert.match(items, /Charizard/);
-assert.match(items, /target \$250\.00/);
+assert.match(items, /will pay up to \$250\.00/);
 const evil = renderLiveList({ k: "trade", i: [{ c: "x", n: "<img src=x onerror=alert(1)>", q: 2, d: "NM" }] });
 assert.doesNotMatch(evil.items, /<img/, "names are escaped");
 assert.equal(evil.title, "1 card up for trade");

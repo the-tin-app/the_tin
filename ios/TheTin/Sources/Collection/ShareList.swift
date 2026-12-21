@@ -6,8 +6,8 @@ import Gzip
 /// ## The privacy contract
 ///
 /// The payload carries **the cards and nothing else**: id, name and set name (so the page is
-/// readable by someone who doesn't have the app), plus a target price or priority for wants, and
-/// a quantity and condition for trades. It carries **no** user id, device id, install id, account,
+/// readable by someone who doesn't have the app), plus the most you'd pay, a priority and a
+/// condition floor for wants, and a quantity, condition and asking price for trades. It carries **no** user id, device id, install id, account,
 /// handle, contact line, timestamp, location, or collection total. Two people hunting the same
 /// twenty cards produce byte-identical links. There is nothing in one that points at you.
 ///
@@ -40,7 +40,8 @@ enum ShareList {
         var n: String?
         /// Set name — which Charizard.
         var s: String?
-        /// Want: target price. Trade: unused.
+        /// Want: the most you'd pay for it (`WantEntry.targetUsd`), shown as "will pay up to $X".
+        /// Trade: unused. The single letter is `t` for historical reasons — v1 called it a target.
         var t: Double?
         /// Want: priority ("high"/"low"; normal is the default and not worth the bytes).
         var p: String?
@@ -48,14 +49,26 @@ enum ShareList {
         var q: Int?
         /// Trade: condition ("NM"). Want: unused.
         var d: String?
+        /// v2. Trade: asking price for one copy (`CollectionEntry.askingUsd`). Want: unused.
+        var a: Double? = nil
+        /// v2. Want: worst condition you'd accept (`Hunt.minCondition`, a `CardCondition`
+        /// rawValue). Trade: unused.
+        var m: String? = nil
     }
 
     struct Payload: Codable, Equatable, Hashable {
         /// Format version, so an old link can still be read after the shape changes.
-        var v: Int = 1
+        ///
+        /// v2 (2026-12) added `a` and `m`, both optional, and changed no existing field's meaning.
+        /// So every v1 link still decodes into this struct unchanged, and an app that predates v2
+        /// reads a v2 link too: synthesized `Decodable` ignores keys it doesn't know.
+        var v: Int = ShareList.currentVersion
         var k: Kind
         var i: [Item]
     }
+
+    /// What new links are written as. Readers accept any version: see `Payload.v`.
+    static let currentVersion = 2
 
     /// Practical ceiling for a link that must survive Discord, iMessage and a Facebook post.
     /// Browsers and Cloudflare both allow more; the messaging apps are what actually truncate.

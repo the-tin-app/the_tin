@@ -8,20 +8,22 @@ import Foundation
 /// link's items with `wants(…)` / `trades(…)` below, because the list can change from any screen.
 @MainActor
 enum ShareItems {
-    /// One wanted card. Target price and priority ride along — they're what turn a list of names
+    /// One wanted card. The most you'd pay, priority and condition floor ride along — they're what turn a list of names
     /// into an ask. Normal priority is the default on the other side too, so it's not worth bytes.
     static func want(_ card: CardRecord, entry: WantEntry?, setName: String?) -> ShareList.Item {
         let priority = entry?.priority
         return ShareList.Item(c: card.id, n: card.name, s: setName,
                               t: entry?.targetUsd,
                               p: priority == nil || priority == .normal
-                                 ? nil : priority?.label.lowercased())
+                                 ? nil : priority?.label.lowercased(),
+                              m: entry?.hunt?.minCondition.rawValue)
     }
 
     /// One copy up for trade. Names ride along because whoever opens the link usually doesn't
     /// have the app.
     static func trade(_ entry: CollectionEntry, card: CardRecord?, setName: String?) -> ShareList.Item {
-        ShareList.Item(c: entry.cardId, n: card?.name, s: setName, q: entry.qty, d: entry.condition)
+        ShareList.Item(c: entry.cardId, n: card?.name, s: setName, q: entry.qty, d: entry.condition,
+                       a: entry.askingUsd)
     }
 
     /// The whole wishlist, most valuable first (the same order a snapshot link truncates from).

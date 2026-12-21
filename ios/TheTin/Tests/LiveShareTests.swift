@@ -14,7 +14,8 @@ final class LiveShareTests: XCTestCase {
         let blob = try XCTUnwrap(Data(base64Encoded: "AQkJCQkJCQkJCQkJCTgOjJS+8MFhoGHe8Cfg45/A8LKs5bPIRbcSYzm1XYr9Gqmt8UCaldsmLSKWMjvAHhyFe/2bJAx6u5lxTGg3FqZSs5YvK/L6/gpaypX/Yq6OZoiKr8f6N/mOSFVH2F4XOANx1ALlygMyqJOojlCFb5JgAEg="))
         let payload = try JSONDecoder().decode(ShareList.Payload.self,
                                                from: try LiveShare.open(blob, for: link).gunzipped())
-        XCTAssertEqual(payload, ShareList.Payload(k: .want, i: [
+        // The vector was sealed as a v1 payload; spelled out, since the default is the CURRENT version.
+        XCTAssertEqual(payload, ShareList.Payload(v: 1, k: .want, i: [
             ShareList.Item(c: "base1-4", n: "Charizard", s: "Base Set", t: 250, p: "high"),
         ]))
     }

@@ -15,7 +15,21 @@ export function money(n) {
   return `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** One row. Wants show a target price; trades show quantity and condition. */
+/** Finite and not negative: a hand-edited link can carry anything, and "$NaN" is not a price. */
+function isPrice(n) {
+  return typeof n === "number" && Number.isFinite(n) && n >= 0;
+}
+
+// A condition floor reads as "what I'll accept", not as a fact about a card. Mirrors
+// `CardCondition.floorLabel` in ios/.../CollectionModels.swift. DMG as a floor means "any
+// condition", which isn't worth a word on the page.
+const FLOOR_LABELS = { NM: "NM only", LP: "LP or better", MP: "MP or better", HP: "anything but DMG" };
+
+/**
+ * One row. Wants show priority, the most the sharer will pay and the worst condition they'll take;
+ * trades show quantity, condition and the asking price. Every link version goes through here:
+ * v2 only ADDED optional fields (`a`, `m`), so never branch or reject on `v`.
+ */
 export function renderItem(item, kind) {
   const name = esc(item.n || item.c);
   const set = item.s ? `<span class="set">${esc(item.s)}</span>` : "";
@@ -23,9 +37,11 @@ export function renderItem(item, kind) {
   if (kind === "trade") {
     if (item.q > 1) meta.push(`×${esc(item.q)}`);
     if (item.d) meta.push(esc(item.d));
+    if (isPrice(item.a)) meta.push(`asking ${esc(money(item.a))}${item.q > 1 ? " each" : ""}`);
   } else {
     if (item.p) meta.push(`<span class="pri ${esc(item.p)}">${esc(item.p)}</span>`);
-    if (typeof item.t === "number") meta.push(`target ${esc(money(item.t))}`);
+    if (Object.hasOwn(FLOOR_LABELS, item.m)) meta.push(FLOOR_LABELS[item.m]);
+    if (isPrice(item.t)) meta.push(`will pay up to ${esc(money(item.t))}`);
   }
   return `<li><span class="nm">${name}</span>${set}<span class="meta">${meta.join(" · ")}</span></li>`;
 }
