@@ -533,6 +533,7 @@ struct CardDetailView: View {
             ToolbarItem {
                 Button { wants.toggle(model.card.id) } label: {
                     Image(systemName: wants.isWanted(model.card.id) ? "heart.fill" : "heart")
+                        .wishlistHeartFeel(isWanted: wants.isWanted(model.card.id))
                 }
                 .accessibilityLabel(wants.isWanted(model.card.id)
                                     ? "Remove from wishlist" : "Add to wishlist")

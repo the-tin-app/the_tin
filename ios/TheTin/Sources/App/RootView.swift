@@ -194,6 +194,8 @@ private struct MainTabView: View {
             .tag(Tab.scan)
         }
         .environment(\.hidesPrices, collectingMode)
+        .modifier(TabFeel(selection: selection, confirmationID: model.confirmation?.id,
+                          hasUndo: collection.undoable != nil))
         .task {
             if searchModel == nil { searchModel = SearchModel(store: store) }
             consumeCardRoute()
@@ -340,6 +342,33 @@ private extension View {
     }
 }
 
+/// The haptics for the tab shell, split out of `MainTabView.body` — three more modifiers on that
+/// chain and the type checker gives up on the whole body (same reason as `LiveShareSync`).
+///
+/// They live on the shell, once. `appToasts` is applied to all five tab stacks, so a trigger there
+/// would fire up to five times per toast.
+private struct TabFeel<Selection: Hashable>: ViewModifier {
+    let selection: Selection
+    let confirmationID: UUID?
+    let hasUndo: Bool
+
+    func body(content: Content) -> some View {
+        content
+            // A tick on switching tabs, like the system's own pickers. Deliberately `.selection`,
+            // the lightest pattern: tabs are switched constantly and this must never become a buzz.
+            .sensoryFeedback(.selection, trigger: selection)
+            // A confirmation = something the user just did landed (saved, filed, listed): a soft
+            // thud. The 5 s expiry clearing it returns nil, so that never buzzes.
+            .sensoryFeedback(trigger: confirmationID) { _, new in
+                new == nil ? nil : .impact(flexibility: .soft)
+            }
+            // A delete raising Undo is firmer.
+            .sensoryFeedback(trigger: hasUndo) { _, new in
+                new ? .impact(weight: .medium) : nil
+            }
+    }
+}
+
 /// Anchors the honesty banners — and, on The Tin, the support bar — under a tab's navigation bar.
 /// Must live INSIDE the `NavigationStack`: a TabView-level `safeAreaInset` lets the child nav bars
 /// draw over it (it was covering the Discover section headers).
@@ -401,11 +430,13 @@ private struct AppToasts: ViewModifier {
                         ConfirmToast(confirmation: confirmation) {
                             model.openPinned(confirmation.route)
                         }
+                        .transition(toastTransition)
                     }
                     if let collection = model.collection, let undoable = collection.undoable {
                         UndoToast(undoable: undoable) {
                             Task { await collection.undoLastDelete() }
                         }
+                        .transition(toastTransition)
                     }
                     if let progress = model.catalogDownloadProgress {
                         UpdateToast(label: "Updating card data…", progress: progress)
@@ -422,6 +453,17 @@ private struct AppToasts: ViewModifier {
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25),
                        value: model.catalogDownloadProgress == nil)
+            // Confirmation and undo toasts used to pop in and out: nothing animated them, so a
+            // delete's "Undo" appeared with no motion to say where it came from. They rise from the
+            // tab bar they sit above; Reduce Motion gets a plain fade.
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.confirmation?.id)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.collection?.undoable != nil)
+    }
+
+    private var toastTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
 }
 
