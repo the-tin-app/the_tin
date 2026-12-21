@@ -21,8 +21,13 @@ final class WantsModel {
     /// and none can fire twice. Set by AppModel.
     var onToggled: ((_ nowWanted: Bool) -> Void)?
 
-    init(repo: WantsRepository, uid: String) {
+    /// How long a removal stays on offer. Injected so a test need not sit through the real six
+    /// seconds; production takes the tin's own window, so the two undo toasts agree.
+    private let undoWindow: Duration
+
+    init(repo: WantsRepository, uid: String, undoWindow: Duration = CollectionModel.undoWindow) {
         self.repo = repo; self.uid = uid
+        self.undoWindow = undoWindow
         Task { for await e in repo.stream(uid: uid) { self.entries = e } }
     }
 
@@ -78,6 +83,71 @@ final class WantsModel {
         persist(rollbackTo: previous)
     }
 
+    // MARK: Undo
+
+    /// A removed wishlist card, kept just long enough to offer it back. Removing a card throws
+    /// away more than the heart: its priority, target price, notes and hunt are all on the entry,
+    /// and hearting it again starts from a blank one. A mis-swipe used to cost all of that.
+    struct UndoableRemoval: Equatable, Identifiable {
+        let id = UUID()
+        /// "Removed Charizard V from your wishlist" — what the toast says happened.
+        let message: String
+        let cardId: String
+        /// The whole entry as it was, so a restore is exact rather than a fresh heart.
+        let entry: WantEntry
+        /// When this offer lapses — carried on the offer so the toast's countdown bar reads the
+        /// truth even if SwiftUI rebuilds the toast mid-window (see `CollectionModel.UndoableDelete`).
+        var expiresAt: Date = .distantFuture
+    }
+    private(set) var undoable: UndoableRemoval?
+
+    /// Owned by the model, not a `.task` on the toast: SwiftUI cancels a view's task whenever it
+    /// re-identifies the view, and a swallowed cancellation here would clear a NEWER offer.
+    private var undoExpiry: Task<Void, Never>?
+
+    func clearUndo() {
+        undoExpiry?.cancel()
+        undoExpiry = nil
+        undoable = nil
+    }
+
+    /// Un-heart a card AND offer it back. Used where removing is a deliberate act on the wishlist
+    /// screen (swipe, long-press, VoiceOver). A heart tapped elsewhere stays a plain `toggle`: it
+    /// is one tap to undo and nothing was on screen to lose.
+    ///
+    /// Goes through `toggle`, so the removal haptic and the write are the same single door every
+    /// other heart uses. A newer removal replaces an older offer, as the tin's deletes do.
+    func removeOfferingUndo(_ cardId: String, named name: String) {
+        guard let entry = entries[cardId] else { return }
+        toggle(cardId)
+        undoExpiry?.cancel()
+        undoable = UndoableRemoval(message: "Removed \(name) from your wishlist",
+                                   cardId: cardId, entry: entry,
+                                   expiresAt: Date().addingTimeInterval(undoWindow.seconds))
+        undoExpiry = Task { [weak self, undoWindow] in
+            try? await Task.sleep(for: undoWindow)
+            // A cancelled sleep means a newer offer superseded this one (or it was taken).
+            guard !Task.isCancelled else { return }
+            self?.undoable = nil
+            self?.undoExpiry = nil
+        }
+    }
+
+    /// Put the card back with exactly the entry it had. Not `toggle`: that would mint a default
+    /// entry and raise the "On your wishlist" toast for something you are only taking back.
+    ///
+    /// If the card was hearted again in the meantime that newer entry stands — overwriting it
+    /// could discard an edit made since.
+    func undoRemoval() {
+        guard let undone = undoable else { return }
+        clearUndo()
+        guard entries[undone.cardId] == nil else { return }
+        let previous = entries
+        entries[undone.cardId] = undone.entry
+        onToggled?(true)
+        persist(rollbackTo: previous)
+    }
+
     /// Serializes writes. Each `persist` saves the WHOLE map, so two in flight at once is a
     /// last-writer-wins race — and unstructured `Task`s carry no ordering guarantee, so the
     /// older snapshot can land last and silently discard the newer edit. Hearting a card and
@@ -98,5 +168,11 @@ final class WantsModel {
                 self.onWriteError?("Couldn't update the wishlist — nothing was changed. Check free storage and try again.")
             }
         }
+    }
+}
+
+private extension Duration {
+    var seconds: TimeInterval {
+        TimeInterval(components.seconds) + TimeInterval(components.attoseconds) / 1e18
     }
 }

@@ -436,10 +436,16 @@ private struct AppToasts: ViewModifier {
                         .transition(toastTransition)
                     }
                     if let collection = model.collection, let undoable = collection.undoable {
-                        UndoToast(undoable: undoable) {
+                        UndoToast(undoable: undoable.offer) {
                             Task { await collection.undoLastDelete() }
                         }
                         .transition(toastTransition)
+                    }
+                    if let wants = model.wants, let undoable = wants.undoable {
+                        UndoToast(undoable: undoable.offer) {
+                            withAnimation(reduceMotion ? nil : .snappy) { wants.undoRemoval() }
+                        }
+                            .transition(toastTransition)
                     }
                     if let progress = model.catalogDownloadProgress {
                         UpdateToast(label: "Updating card data…", progress: progress)
@@ -463,6 +469,8 @@ private struct AppToasts: ViewModifier {
                        value: model.confirmation?.id)
             .animation(reduceMotion ? nil : .snappy(duration: 0.3),
                        value: model.collection?.undoable != nil)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.wants?.undoable?.id)
     }
 
     private var toastTransition: AnyTransition {
@@ -557,11 +565,27 @@ private struct UpdateToast: View {
     }
 }
 
+/// What the undo toast needs from an offer, so the tin's deletes and the wishlist's removals share
+/// one toast — and one look — without the toast knowing about either model.
+private struct UndoOffer: Equatable {
+    let id: UUID
+    let message: String
+    let expiresAt: Date
+}
+
+private extension CollectionModel.UndoableDelete {
+    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt) }
+}
+
+private extension WantsModel.UndoableRemoval {
+    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt) }
+}
+
 /// Six seconds to change your mind. Same material vocabulary as `UpdateToast` so the bottom of
 /// the screen has one voice; auto-dismisses, because an undo you have to dismiss is a dialog.
 private struct UndoToast: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let undoable: CollectionModel.UndoableDelete
+    let undoable: UndoOffer
     let onUndo: () -> Void
     /// Share of the undo window still left, 1 → 0. Drives the countdown bar.
     @State private var remaining: CGFloat = 1

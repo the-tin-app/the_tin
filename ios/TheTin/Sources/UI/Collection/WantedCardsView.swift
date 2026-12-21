@@ -203,9 +203,12 @@ struct WantedCardsView: View {
     }
 
     /// One door for every way of clearing a card, so the swipe, the long-press menu and VoiceOver
-    /// animate identically.
+    /// animate identically — and all three offer the card back with its priority, target price and
+    /// notes (the toast lives in `AppToasts`, like the tin's own Undo).
     private func remove(_ card: CardRecord) {
-        withAnimation(reduceMotion ? nil : .snappy) { wants.toggle(card.id) }
+        withAnimation(reduceMotion ? nil : .snappy) {
+            wants.removeOfferingUndo(card.id, named: card.name)
+        }
     }
 
     private func groupedBySet(_ cards: [CardRecord], setsById: [String: SetRecord]) -> [(setId: String, name: String, cards: [CardRecord])] {
