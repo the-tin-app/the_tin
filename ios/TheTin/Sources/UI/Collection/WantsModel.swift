@@ -14,6 +14,12 @@ final class WantsModel {
     /// which owns the toast. Here rather than at the seven `toggle` call sites so they cannot
     /// drift apart.
     var onWishlistAdd: (() -> Void)?
+    /// Fires on EVERY heart flip — add and remove — with the new state. Never on `addMany`,
+    /// `removeMany` or a share-link sync: those are bulk, and a buzz per card would be a rattle.
+    /// This is what drives the wishlist haptic, so a heart tapped on a tile, double-tapped in the
+    /// stream, picked from a long-press menu or cleared from the wishlist grid all feel the same
+    /// and none can fire twice. Set by AppModel.
+    var onToggled: ((_ nowWanted: Bool) -> Void)?
 
     init(repo: WantsRepository, uid: String) {
         self.repo = repo; self.uid = uid
@@ -28,9 +34,11 @@ final class WantsModel {
         let previous = entries
         if entries[cardId] == nil {
             entries[cardId] = WantEntry()
+            onToggled?(true)
             onWishlistAdd?()
         } else {
             entries[cardId] = nil
+            onToggled?(false)
         }
         persist(rollbackTo: previous)
     }

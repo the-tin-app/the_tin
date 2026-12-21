@@ -15,4 +15,13 @@ final class FeelTests: XCTestCase {
         XCTAssertNil(WishlistHaptic.forFlip(from: true, to: true))
         XCTAssertNil(WishlistHaptic.forFlip(from: false, to: false))
     }
+
+    func testRefreshHapticByOutcome() {
+        XCTAssertEqual(RefreshHaptic.forResult(.updated, isOffline: false), .updated)
+        // "Nothing changed" is silent — the system already ticks when the pull triggers.
+        XCTAssertNil(RefreshHaptic.forResult(.upToDate, isOffline: false))
+        XCTAssertEqual(RefreshHaptic.forResult(.failed, isOffline: false), .failed)
+        // Offline has its own banner; a warning on top would be a scolding.
+        XCTAssertNil(RefreshHaptic.forResult(.failed, isOffline: true))
+    }
 }

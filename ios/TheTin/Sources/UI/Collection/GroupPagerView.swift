@@ -116,6 +116,7 @@ private struct EntryCardPage: View {
                             Text(value, format: .currency(code: "USD"))
                                 .font(.system(.title, design: .rounded).weight(.bold))
                                 .monospacedDigit()
+                                .animatedNumber(value)
                         } else {
                             Text("No price data").font(.title3).foregroundStyle(.secondary)
                         }

@@ -339,12 +339,16 @@ private struct StagingTray: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("^[\(staging.drafts.count) card](inflect: true) staged").font(.subheadline.bold())
+                    .monospacedDigit()
+                    .animatedNumber(Double(staging.drafts.count))
                 // The condition this total is priced at lives in the settings chip at the top of
                 // the screen, which is always visible — repeating it here was one more line in
                 // the viewfinder saying something already on screen.
                 if !hidesPrices {
                     Text(staging.totalUsd, format: .currency(code: "USD"))
                         .font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .animatedNumber(staging.totalUsd)
                 }
                 // Only when there's something to say — a card you neither own nor want stays quiet
                 // so the line means something when it does appear.

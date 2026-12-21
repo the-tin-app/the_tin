@@ -28,6 +28,7 @@ struct PriceLabel: View {
             EmptyView()
         } else if let value {
             Text(value, format: .currency(code: "USD")).font(.caption.bold()).monospacedDigit()
+                .animatedNumber(value)
         } else if !hidesNoData {
             Text("no data").font(.caption).foregroundStyle(.secondary)
         }

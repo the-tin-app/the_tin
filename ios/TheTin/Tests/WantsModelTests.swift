@@ -98,6 +98,23 @@ final class WantsModelTests: XCTestCase {
         XCTAssertEqual(announced, 1, "un-hearting should not announce")
     }
 
+    /// The wishlist haptic is driven from `toggle`, once, for every path — tile heart, stream
+    /// double-tap, long-press menu, wishlist-grid remove. It must report BOTH directions, and stay
+    /// silent for bulk operations (a buzz per card would be a rattle).
+    func testToggleReportsBothDirectionsAndBulkStaysSilent() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        var flips: [Bool] = []
+        model.onToggled = { flips.append($0) }
+
+        model.toggle("sv1-25")
+        model.toggle("sv1-25")
+        XCTAssertEqual(flips, [true, false])
+
+        model.addMany(["sv1-26", "sv1-27"])
+        model.removeMany(["sv1-26"])
+        XCTAssertEqual(flips, [true, false], "bulk adds and removes must not buzz per card")
+    }
+
     /// Bulk add ("everything I'm missing from this set") deliberately does NOT announce: the
     /// screen that offers it already reports what it did, and one toast after 60 cards is noise.
     func testBulkAddStaysSilent() {

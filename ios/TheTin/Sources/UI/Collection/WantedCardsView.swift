@@ -26,6 +26,7 @@ struct WantedCardsView: View {
     // `.top` so a tile that carries the "In a set you collect" caption doesn't force a blank
     // reserved line onto every tile that doesn't — see the note in `SetsListView`.
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Bundles every store-backed read the screen needs. `fileprivate` so `WishlistCatalog`
     /// (below) can hold one; the view still refers to it unqualified.
@@ -140,6 +141,7 @@ struct WantedCardsView: View {
                 Text("\(r.allCards.count) cards")
                 Text("·").foregroundStyle(.secondary)
                 Text(total, format: .currency(code: "USD")).monospacedDigit()
+                    .animatedNumber(total)
                 if atTarget > 0 {
                     Text("· \(atTarget) at target")
                         .foregroundStyle(Color.statusPositive).font(.caption).bold()
@@ -167,11 +169,16 @@ struct WantedCardsView: View {
                                  inCollectedSet: goals?.isCollecting(card.setId) ?? false)
                 }
                 .buttonStyle(.plain)
+                // The tile used to vanish and its neighbours jump into the gap. It now shrinks
+                // away and they slide in. The removal haptic comes from `WantsModel.onToggled`.
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
                 .contextMenu {
                     Button { editing = card } label: {
                         Label("Edit wishlist details", systemImage: "slider.horizontal.3")
                     }
-                    Button(role: .destructive) { wants.toggle(card.id) } label: {
+                    Button(role: .destructive) {
+                        withAnimation(reduceMotion ? nil : .snappy) { wants.toggle(card.id) }
+                    } label: {
                         Label("Remove from Wishlist", systemImage: "heart.slash")
                     }
                 }

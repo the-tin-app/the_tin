@@ -29,6 +29,10 @@ struct RootView: View {
                 MainTabView(store: store, collection: collection, wants: model.wants, model: model)
                     .restoreBackupPrompt(model.backup)
                     .environment(model.supportPrompt)
+                    .environment(\.refreshCatalog) { [model] in
+                        let result = await model.refreshNow()
+                        RefreshHaptic.forResult(result, isOffline: model.network.isOffline)?.play()
+                    }
             }
         }
     }
@@ -87,6 +91,7 @@ private struct MainTabView: View {
             NavigationStack(path: $discoverPath) {
                 DiscoverView(store: store, collection: collection, wants: model.wants,
                              goals: model.setGoals, signals: model.discoverSignals)
+                    .catalogRefreshable()
                     // Install day is when someone is most likely on home Wi-Fi — the right moment
                     // to mention the scanner. A dismissible banner, never a modal: stacking a
                     // second large download behind the catalog's would make first run worse.
@@ -106,6 +111,7 @@ private struct MainTabView: View {
             if !collectingMode {
                 NavigationStack {
                     MoversView(model: collection, store: store, wants: model.wants)
+                        .catalogRefreshable()
                         .statusBanners(model: model, store: store)
                 }
                 .appToasts(model: model, pack: pack)
@@ -169,6 +175,7 @@ private struct MainTabView: View {
                                // The gear belongs to CollectionView's own toolbar. Applying it
                                // here as a second `.toolbar` is what lost it on iPadOS 18.
                                onOpenSettings: { showingSettings = true })
+                    .catalogRefreshable()
                     .sheet(isPresented: $showingSettings) { SettingsView(app: model, pack: pack) }
                     .statusBanners(model: model, store: store)
             }
@@ -194,8 +201,7 @@ private struct MainTabView: View {
             .tag(Tab.scan)
         }
         .environment(\.hidesPrices, collectingMode)
-        .modifier(TabFeel(selection: selection, confirmationID: model.confirmation?.id,
-                          hasUndo: collection.undoable != nil))
+        .modifier(TabFeel(selection: selection, hasUndo: collection.undoable != nil))
         .task {
             if searchModel == nil { searchModel = SearchModel(store: store) }
             consumeCardRoute()
@@ -342,14 +348,13 @@ private extension View {
     }
 }
 
-/// The haptics for the tab shell, split out of `MainTabView.body` — three more modifiers on that
-/// chain and the type checker gives up on the whole body (same reason as `LiveShareSync`).
+/// The haptics for the tab shell, split out of `MainTabView.body` — more modifiers on that chain
+/// and the type checker gives up on the whole body (same reason as `LiveShareSync`).
 ///
 /// They live on the shell, once. `appToasts` is applied to all five tab stacks, so a trigger there
 /// would fire up to five times per toast.
 private struct TabFeel<Selection: Hashable>: ViewModifier {
     let selection: Selection
-    let confirmationID: UUID?
     let hasUndo: Bool
 
     func body(content: Content) -> some View {
@@ -357,12 +362,10 @@ private struct TabFeel<Selection: Hashable>: ViewModifier {
             // A tick on switching tabs, like the system's own pickers. Deliberately `.selection`,
             // the lightest pattern: tabs are switched constantly and this must never become a buzz.
             .sensoryFeedback(.selection, trigger: selection)
-            // A confirmation = something the user just did landed (saved, filed, listed): a soft
-            // thud. The 5 s expiry clearing it returns nil, so that never buzzes.
-            .sensoryFeedback(trigger: confirmationID) { _, new in
-                new == nil ? nil : .impact(flexibility: .soft)
-            }
-            // A delete raising Undo is firmer.
+            // No haptic for confirmation toasts: both callers ("On your wishlist", "On your trade
+            // list") follow an action that already has its own — the heart, the save's success —
+            // and a second buzz beside it is noise. A delete raising Undo has no other, so it gets
+            // a firmer thud.
             .sensoryFeedback(trigger: hasUndo) { _, new in
                 new ? .impact(weight: .medium) : nil
             }

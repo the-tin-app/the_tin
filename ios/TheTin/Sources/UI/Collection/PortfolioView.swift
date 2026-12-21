@@ -148,7 +148,7 @@ struct PortfolioView: View {
                 Text(now, format: .currency(code: "USD").precision(.fractionLength(now < 1000 ? 2 : 0)))
                     .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .animatedNumber(now)
                 Text(signed(delta) + (start > 0 ? String(format: " (%+.1f%%)", delta / start * 100) : ""))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()

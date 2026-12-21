@@ -21,7 +21,6 @@ struct StreamView: View {
     @State private var pager: StreamPager?
     @State private var currentIndex: Int?
     @State private var prefetcher = CardImagePrefetcher()
-    @State private var wantBump = 0 // bumped on each double-tap to fire the haptic
     @State private var sharing: SharePayload?
     /// Which card is showing which panel. One at a time, and never both — the two gestures are
     /// mutually exclusive acts.
@@ -167,7 +166,6 @@ struct StreamView: View {
         .buttonStyle(.plain)
         .highPriorityGesture(TapGesture(count: 2).onEnded {
             wants?.toggle(card.id)
-            wantBump += 1
         })
         .cardQuickActions(card: card, wants: nil, collection: collection, store: store)
     }
@@ -211,9 +209,7 @@ struct StreamView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) {
                     wants?.toggle(card.id)
-                    wantBump += 1
                 }
-                .sensoryFeedback(.impact, trigger: wantBump)
                 // Wanted is already the double tap + heart here, so the shared menu is used for
                 // its save sheet only — passing `wants: nil` keeps the long-press to one action.
                 .cardQuickActions(card: card, wants: nil, collection: collection, store: store)
@@ -366,7 +362,6 @@ struct StreamView: View {
             Button {
                 let wasWanted = wants.isWanted(card.id)
                 wants.toggle(card.id)
-                wantBump += 1
                 // The action already happened. The panel is the OPTIONAL refinement — ignore it and
                 // the card stays on the wishlist at Normal. Removing a card offers nothing.
                 panelMotion { panel = wasWanted ? nil : .priority(cardId: card.id) }
