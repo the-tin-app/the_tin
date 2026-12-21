@@ -33,7 +33,7 @@
 <main class="doc">
   <div class="container">
     <h1>Privacy Policy</h1>
-    <p class="doc-date">Effective August 17, 2026 · Applies to The Tin for iOS</p>
+    <p class="doc-date">Effective December 21, 2026 · Applies to The Tin for iOS</p>
 
     <div class="callout">
       <p><strong>The short version:</strong> The Tin has no account, no analytics, and no
@@ -43,13 +43,15 @@
       the app crashes — an anonymous crash report so we can fix it. If you choose to
       share a wanted or trade list by link, an encrypted copy is stored with us so the
       link stays up to date; we can't read it, and it is deleted when you stop sharing
-      or 90 days after your last change. The app is open
+      or 90 days after your last change. If you leave an optional tip, Apple takes the
+      payment, and our tip provider, RevenueCat, records that a purchase happened under an
+      anonymous identifier — never your name, email or card details. The app is open
       source, so all of this is verifiable, not just promised.</p>
     </div>
 
     <h2>What we collect</h2>
-    <p>Four things, all of them technical necessities, plus one that happens only if you
-    choose it:</p>
+    <p>Four things, all of them technical necessities, plus two that happen only if you
+    choose them:</p>
     <ul>
       <li><strong>Crash reports.</strong> If the app crashes, Firebase Crashlytics (a
       Google service) sends us a report describing the crash: the stack trace, the model
@@ -79,6 +81,19 @@
       are uploaded so the link stays current. Anyone who has the link can read the list,
       so share it the way you would share the list itself. A shared list has a size
       limit, and uploads are rate-limited, to keep the service free to run.</li>
+      <li><strong>Tip purchases — only if you leave a tip.</strong> The Tin is free and
+      nothing is locked behind a tip. If you choose to leave one (a one-time or monthly
+      tip in Settings → Support), the purchase is made through Apple's in-app purchase,
+      and Apple handles your payment; we never see your card or Apple ID details. So the
+      app can show whether a tip went through and keep a monthly tip current, it uses
+      RevenueCat, a purchase-management service. The app contacts RevenueCat to load the
+      available tip amounts, and again if you buy one. RevenueCat receives a random anonymous
+      identifier generated on your device (we never sign you in to it, so it is not tied
+      to your name, email or any account), the product you bought, the purchase time and
+      status, and routine technical details such as your device's IP address, country and
+      app version. It is used only to confirm and renew tips and is not used for
+      advertising or tracking. Tips do not unlock anything, so no one is treated
+      differently for having tipped.</li>
     </ul>
 
     <h2>What we don't collect</h2>
@@ -121,8 +136,11 @@
       <li><strong>Cloudflare</strong> (content delivery for card data; storage of
       encrypted shared lists, in the EU) —
       <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</a></li>
-      <li><strong>Apple</strong> (App Attest device integrity; iCloud backup of your
-      collection, in your own account) —
+      <li><strong>RevenueCat</strong> (loads the available tip amounts and confirms and renews
+      optional tip purchases, under an anonymous identifier) —
+      <a href="https://www.revenuecat.com/privacy/">RevenueCat privacy policy</a></li>
+      <li><strong>Apple</strong> (App Attest device integrity; in-app purchase payments
+      for tips; iCloud backup of your collection, in your own account) —
       <a href="https://www.apple.com/legal/privacy/">Apple privacy policy</a></li>
     </ul>
     <p>If you open a card's marketplace listing (eBay, TCGplayer), that page loads in an
