@@ -1,8 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Grid of the user's wanted cards, resolved from the offline catalog by id. Reached only via
+/// List of the user's wanted cards, resolved from the offline catalog by id. Reached only via
 /// `WantedRoute`. Sort/search/group + per-card priority/target/notes signals.
+///
+/// A list, not a grid: a grid cannot carry swipe actions, and clearing a card off the wishlist is
+/// the thing people do here most. The rows follow the tin's: swipe left to Remove (reveal then
+/// tap — never a full swipe, because a wishlist entry carries a priority, target price and notes
+/// that a stray swipe would lose), swipe right to Edit.
 struct WantedCardsView: View {
     let store: CatalogStore
     let wants: WantsModel
@@ -23,9 +28,6 @@ struct WantedCardsView: View {
     @State private var shareLink: (url: URL, included: Int)?
     @State private var sharing: SharePayload?
 
-    // `.top` so a tile that carries the "In a set you collect" caption doesn't force a blank
-    // reserved line onto every tile that doesn't — see the note in `SetsListView`.
-    private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Bundles every store-backed read the screen needs. `fileprivate` so `WishlistCatalog`
@@ -76,7 +78,8 @@ struct WantedCardsView: View {
                     Text("Tap the heart on any card to add it here.")
                 }
             } else {
-                ScrollView { content(r, displayedCards) }
+                List { content(r, displayedCards) }
+                    .listStyle(.plain)
             }
         }
         .searchable(text: $search, prompt: "Search wishlist")
@@ -103,12 +106,16 @@ struct WantedCardsView: View {
     }
 
     @ViewBuilder private func content(_ r: Resolved, _ cards: [CardRecord]) -> some View {
-        header(r)
+        // Its own section with no separator, like Movers' header: it is a summary, not a row.
+        Section {
+            header(r)
+                .listRowSeparator(.hidden)
+        }
         if groupBySet {
             let grouped = groupedBySet(cards, setsById: r.setsById)
             ForEach(grouped, id: \.setId) { section in
                 Section {
-                    grid(section.cards, rawUsd: r.rawUsd)
+                    rows(section.cards, rawUsd: r.rawUsd)
                 } header: { sectionHeader(section.name) }
             }
         } else if sort == .priority && priorityFilter == nil {
@@ -118,19 +125,17 @@ struct WantedCardsView: View {
                 let group = cards.filter { priority($0.id) == p }
                 if !group.isEmpty {
                     Section {
-                        grid(group, rawUsd: r.rawUsd)
+                        rows(group, rawUsd: r.rawUsd)
                     } header: { sectionHeader("\(p.label) priority") }
                 }
             }
         } else {
-            grid(cards, rawUsd: r.rawUsd)
+            Section { rows(cards, rawUsd: r.rawUsd) }
         }
     }
 
     private func sectionHeader(_ text: String) -> some View {
-        Text(text).font(.headline)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal).padding(.top, 8)
+        Text(text).font(.headline).textCase(nil)
     }
 
     private func header(_ r: Resolved) -> some View {
@@ -158,32 +163,49 @@ struct WantedCardsView: View {
             if let asOf = try? store.priceAsOf() { AsOfLabel(date: asOf) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal).padding(.top, 8)
     }
 
-    private func grid(_ cards: [CardRecord], rawUsd: [String: Double]) -> some View {
-        LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(cards) { card in
-                NavigationLink(value: CardID(raw: card.id)) {
-                    WishlistTile(card: card, priceUsd: rawUsd[card.id], entry: wants.entry(card.id),
-                                 inCollectedSet: goals?.isCollecting(card.setId) ?? false)
-                }
-                .buttonStyle(.plain)
-                // The tile used to vanish and its neighbours jump into the gap. It now shrinks
-                // away and they slide in. The removal haptic comes from `WantsModel.onToggled`.
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
-                .contextMenu {
-                    Button { editing = card } label: {
-                        Label("Edit wishlist details", systemImage: "slider.horizontal.3")
-                    }
-                    Button(role: .destructive) {
-                        withAnimation(reduceMotion ? nil : .snappy) { wants.toggle(card.id) }
-                    } label: {
-                        Label("Remove from Wishlist", systemImage: "heart.slash")
-                    }
+    @ViewBuilder private func rows(_ cards: [CardRecord], rawUsd: [String: Double]) -> some View {
+        ForEach(cards) { card in
+            NavigationLink(value: CardID(raw: card.id)) {
+                WishlistRow(card: card, priceUsd: rawUsd[card.id], entry: wants.entry(card.id),
+                            inCollectedSet: goals?.isCollecting(card.setId) ?? false)
+            }
+            // Pin the separator to the row's leading edge. By default it follows the thumbnail, so
+            // it starts at a different x depending on whether the card art has loaded yet.
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            // Reveal-then-tap IS the confirmation, and no full swipe, so it can't fire by
+            // accident — the same rule the tin's rows follow. Removal animates the row out
+            // (Reduce Motion: it just goes); the haptic comes from `WantsModel.onToggled`, so it
+            // is the same thud-and-tick as every other heart in the app.
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) { remove(card) } label: {
+                    Label("Remove", systemImage: "heart.slash")
                 }
             }
-        }.padding()
+            .swipeActions(edge: .leading) {
+                Button { editing = card } label: {
+                    Label("Edit", systemImage: "slider.horizontal.3")
+                }
+                .tint(.accentColor)
+            }
+            .contextMenu {
+                Button { editing = card } label: {
+                    Label("Edit wishlist details", systemImage: "slider.horizontal.3")
+                }
+                Button(role: .destructive) { remove(card) } label: {
+                    Label("Remove from Wishlist", systemImage: "heart.slash")
+                }
+            }
+            .accessibilityAction(named: "Edit details") { editing = card }
+            .accessibilityAction(named: "Remove from wishlist") { remove(card) }
+        }
+    }
+
+    /// One door for every way of clearing a card, so the swipe, the long-press menu and VoiceOver
+    /// animate identically.
+    private func remove(_ card: CardRecord) {
+        withAnimation(reduceMotion ? nil : .snappy) { wants.toggle(card.id) }
     }
 
     private func groupedBySet(_ cards: [CardRecord], setsById: [String: SetRecord]) -> [(setId: String, name: String, cards: [CardRecord])] {
@@ -314,8 +336,9 @@ fileprivate final class WishlistCatalog {
     }
 }
 
-/// One wishlist card tile: art + name + price, with priority/notes/on-sale signals.
-private struct WishlistTile: View {
+/// One wishlist card row: art, name and price, with priority/notes/on-sale signals. Laid out like
+/// the Movers and tin rows (44 pt art, name over detail, value trailing).
+private struct WishlistRow: View {
     let card: CardRecord
     let priceUsd: Double?
     let entry: WantEntry?
@@ -326,21 +349,24 @@ private struct WishlistTile: View {
     private var onSale: Bool { WishlistGrid.isOnSale(card, entry: entry, price: priceUsd) }
 
     var body: some View {
-        VStack(spacing: 4) {
-            CardImageView(card: card, quality: "low")
-                .overlay(alignment: .topLeading) { priorityDot }
-                .overlay(alignment: .topTrailing) { noteGlyph }
-            Text(card.name).font(.caption).lineLimit(1)
-            // Shown only when it applies. The grid top-aligns its cells, so a tile without this
-            // caption is simply shorter — it no longer has to carry a blank line to keep its
-            // neighbours in step.
-            if inCollectedSet {
-                Text("In a set you collect")
-                    .font(.caption2).foregroundStyle(.tertiary)
-                    .lineLimit(1)
+        HStack(spacing: 12) {
+            CardImageView(card: card, quality: "low").frame(width: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(card.name).lineLimit(1)
+                    priorityDot
+                    noteGlyph
+                }
+                if inCollectedSet {
+                    Text("In a set you collect")
+                        .font(.caption2).foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
             }
+            Spacer(minLength: 8)
             priceLabel
         }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var priorityDot: some View {
@@ -354,7 +380,6 @@ private struct WishlistTile: View {
             Image(systemName: p == .grail ? "star.fill" : "circle.fill")
                 .font(.caption2)
                 .foregroundStyle(dotTint(p))
-                .padding(4)
                 .accessibilityLabel("\(p.label) priority")
         }
     }
@@ -371,7 +396,7 @@ private struct WishlistTile: View {
         if let n = entry?.notes, !n.isEmpty {
             Image(systemName: "note.text")
                 .font(.caption2).foregroundStyle(.secondary)
-                .padding(4).accessibilityLabel("Has notes")
+                .accessibilityLabel("Has notes")
         }
     }
 
@@ -381,7 +406,7 @@ private struct WishlistTile: View {
                 if onSale { Image(systemName: "target").font(.caption2) }
                 Text(usd, format: .currency(code: "USD"))
             }
-            .font(.caption2).monospacedDigit()
+            .font(.subheadline).monospacedDigit()
             .foregroundStyle(onSale ? Color.statusPositive : Color.primary)
         }
     }
