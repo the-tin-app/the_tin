@@ -23,12 +23,12 @@ settings:
     # (READY_FOR_SALE / READY_FOR_DISTRIBUTION), not from this comment.
     #
     # 1.0.4 was approved on 2026-08-18 and 1.0.5 (build 45) on 2026-08-21 — the commit Apple
-    # approved went to main as #189. 1.0.6 was set on 2026-10-04, from a machine with no App Store
-    # Connect credentials, so this bump is NOT verified against appStoreVersions:
-    #   - Confirm 1.0.5 is READY_FOR_SALE (closed) and create a 1.0.6 appStoreVersion record before
-    #     the first upload, or export fails the way build 30 did.
-    #   - Build numbers have run 37 → 44 → 45; the first 1.0.6 upload should be 46 or later.
-    MARKETING_VERSION: 1.0.6
+    # approved went to main as #189. 1.0.6 was READY_FOR_DISTRIBUTION (closed) when checked via
+    # appStoreVersions on 2026-12-08, so 1.0.7 was set then for the first CI TestFlight upload.
+    #   - Create the 1.0.7 appStoreVersion record before the first upload; the TestFlight
+    #     workflow's preflight (ios/scripts/testflight-preflight.py) fails until it exists.
+    #   - The preflight picks the build number (highest in App Store Connect or tag, plus one).
+    MARKETING_VERSION: 1.0.7
     CURRENT_PROJECT_VERSION: 1
 packages:
   GRDB:
