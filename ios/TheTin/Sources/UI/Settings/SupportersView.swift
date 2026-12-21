@@ -36,14 +36,6 @@ struct SupportersView: View {
                      ? "Sponsors can choose to have their name shown here. Anyone who'd rather stay anonymous simply isn't listed."
                      : "Listed with permission. Sponsors who'd rather stay anonymous aren't shown here.")
             }
-
-            if FundingModel.isLive {
-                Section {
-                    Link("Sponsor The Tin on GitHub", destination: AppConfig.supportURL)
-                } footer: {
-                    Text("Sponsorship covers running costs. It never unlocks features — The Tin is free either way.")
-                }
-            }
         }
         .navigationTitle("Supporters")
         .navigationBarTitleDisplayMode(.inline)
