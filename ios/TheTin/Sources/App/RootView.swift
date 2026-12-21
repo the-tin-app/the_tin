@@ -29,6 +29,10 @@ struct RootView: View {
                 MainTabView(store: store, collection: collection, wants: model.wants, model: model)
                     .restoreBackupPrompt(model.backup)
                     .environment(model.supportPrompt)
+                    .environment(\.refreshCatalog) { [model] in
+                        let result = await model.refreshNow()
+                        RefreshHaptic.forResult(result, isOffline: model.network.isOffline)?.play()
+                    }
             }
         }
     }
@@ -87,6 +91,7 @@ private struct MainTabView: View {
             NavigationStack(path: $discoverPath) {
                 DiscoverView(store: store, collection: collection, wants: model.wants,
                              goals: model.setGoals, signals: model.discoverSignals)
+                    .catalogRefreshable()
                     // Install day is when someone is most likely on home Wi-Fi — the right moment
                     // to mention the scanner. A dismissible banner, never a modal: stacking a
                     // second large download behind the catalog's would make first run worse.
@@ -106,6 +111,7 @@ private struct MainTabView: View {
             if !collectingMode {
                 NavigationStack {
                     MoversView(model: collection, store: store, wants: model.wants)
+                        .catalogRefreshable()
                         .statusBanners(model: model, store: store)
                 }
                 .appToasts(model: model, pack: pack)
@@ -169,6 +175,7 @@ private struct MainTabView: View {
                                // The gear belongs to CollectionView's own toolbar. Applying it
                                // here as a second `.toolbar` is what lost it on iPadOS 18.
                                onOpenSettings: { showingSettings = true })
+                    .catalogRefreshable()
                     .sheet(isPresented: $showingSettings) { SettingsView(app: model, pack: pack) }
                     .statusBanners(model: model, store: store)
             }
@@ -194,6 +201,7 @@ private struct MainTabView: View {
             .tag(Tab.scan)
         }
         .environment(\.hidesPrices, collectingMode)
+        .modifier(TabFeel(selection: selection, hasUndo: collection.undoable != nil))
         .task {
             if searchModel == nil { searchModel = SearchModel(store: store) }
             consumeCardRoute()
@@ -340,6 +348,30 @@ private extension View {
     }
 }
 
+/// The haptics for the tab shell, split out of `MainTabView.body` — more modifiers on that chain
+/// and the type checker gives up on the whole body (same reason as `LiveShareSync`).
+///
+/// They live on the shell, once. `appToasts` is applied to all five tab stacks, so a trigger there
+/// would fire up to five times per toast.
+private struct TabFeel<Selection: Hashable>: ViewModifier {
+    let selection: Selection
+    let hasUndo: Bool
+
+    func body(content: Content) -> some View {
+        content
+            // A tick on switching tabs, like the system's own pickers. Deliberately `.selection`,
+            // the lightest pattern: tabs are switched constantly and this must never become a buzz.
+            .sensoryFeedback(.selection, trigger: selection)
+            // No haptic for confirmation toasts: both callers ("On your wishlist", "On your trade
+            // list") follow an action that already has its own — the heart, the save's success —
+            // and a second buzz beside it is noise. A delete raising Undo has no other, so it gets
+            // a firmer thud.
+            .sensoryFeedback(trigger: hasUndo) { _, new in
+                new ? .impact(weight: .medium) : nil
+            }
+    }
+}
+
 /// Anchors the honesty banners — and, on The Tin, the support bar — under a tab's navigation bar.
 /// Must live INSIDE the `NavigationStack`: a TabView-level `safeAreaInset` lets the child nav bars
 /// draw over it (it was covering the Discover section headers).
@@ -401,11 +433,19 @@ private struct AppToasts: ViewModifier {
                         ConfirmToast(confirmation: confirmation) {
                             model.openPinned(confirmation.route)
                         }
+                        .transition(toastTransition)
                     }
                     if let collection = model.collection, let undoable = collection.undoable {
-                        UndoToast(undoable: undoable) {
+                        UndoToast(undoable: undoable.offer) {
                             Task { await collection.undoLastDelete() }
                         }
+                        .transition(toastTransition)
+                    }
+                    if let wants = model.wants, let undoable = wants.undoable {
+                        UndoToast(undoable: undoable.offer) {
+                            withAnimation(reduceMotion ? nil : .snappy) { wants.undoRemoval() }
+                        }
+                            .transition(toastTransition)
                     }
                     if let progress = model.catalogDownloadProgress {
                         UpdateToast(label: "Updating card data…", progress: progress)
@@ -422,6 +462,19 @@ private struct AppToasts: ViewModifier {
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25),
                        value: model.catalogDownloadProgress == nil)
+            // Confirmation and undo toasts used to pop in and out: nothing animated them, so a
+            // delete's "Undo" appeared with no motion to say where it came from. They rise from the
+            // tab bar they sit above; Reduce Motion gets a plain fade.
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.confirmation?.id)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.collection?.undoable != nil)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.wants?.undoable?.id)
+    }
+
+    private var toastTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
 }
 
@@ -512,11 +565,27 @@ private struct UpdateToast: View {
     }
 }
 
+/// What the undo toast needs from an offer, so the tin's deletes and the wishlist's removals share
+/// one toast — and one look — without the toast knowing about either model.
+private struct UndoOffer: Equatable {
+    let id: UUID
+    let message: String
+    let expiresAt: Date
+}
+
+private extension CollectionModel.UndoableDelete {
+    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt) }
+}
+
+private extension WantsModel.UndoableRemoval {
+    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt) }
+}
+
 /// Six seconds to change your mind. Same material vocabulary as `UpdateToast` so the bottom of
 /// the screen has one voice; auto-dismisses, because an undo you have to dismiss is a dialog.
 private struct UndoToast: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let undoable: CollectionModel.UndoableDelete
+    let undoable: UndoOffer
     let onUndo: () -> Void
     /// Share of the undo window still left, 1 → 0. Drives the countdown bar.
     @State private var remaining: CGFloat = 1

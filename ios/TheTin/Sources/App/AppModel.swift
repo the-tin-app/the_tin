@@ -657,6 +657,9 @@ final class AppModel {
         wants.onWriteError = { [weak collection] message in
             collection?.writeError = .init(message: message)
         }
+        wants.onToggled = { nowWanted in
+            WishlistHaptic.forFlip(from: !nowWanted, to: nowWanted)?.play()
+        }
         wants.onWishlistAdd = { [weak self] in
             self?.confirm("On your wishlist", route: .wishlist)
         }
@@ -700,9 +703,34 @@ final class AppModel {
         await backgroundRefresh()
     }
 
+    /// What a catalog check came to, for the pull-to-refresh feedback.
+    enum RefreshResult: Equatable { case updated, upToDate, failed }
+
+    /// The one refresh in flight, if any. A pull while a background refresh (or a second pull) is
+    /// already running joins it instead of starting a second download of the same artifact.
+    private var refreshTask: Task<RefreshResult, Never>?
+
+    /// A user-asked-for check, on pull-to-refresh. Unlike `refreshIfStale` it ignores the hourly
+    /// throttle — a pull that silently does nothing 59 minutes out of 60 reads as broken — and it
+    /// reports what happened so the caller can say so.
+    ///
+    /// The work runs in an unstructured `Task` on purpose: SwiftUI cancels a `.refreshable` body
+    /// whenever the screen re-renders mid-pull, and a cancelled catalog download would be
+    /// abandoned half-written. Cancelling the caller only stops the wait.
+    func refreshNow() async -> RefreshResult {
+        guard phase == .ready else { return .failed }
+        if let refreshTask { return await refreshTask.value }
+        let task = Task { await self.backgroundRefresh() }
+        refreshTask = task
+        let result = await task.value
+        refreshTask = nil
+        return result
+    }
+
     /// New catalog versions, applied quietly behind a ready UI.
-    private func backgroundRefresh() async {
-        guard store != nil else { return }
+    @discardableResult
+    private func backgroundRefresh() async -> RefreshResult {
+        guard store != nil else { return .failed }
         lastRefreshCheck = now()
         defer { catalogDownloadProgress = nil }
         // Whole-percent granularity (caps SwiftUI invalidations) + monotonic (progress hops to
@@ -712,8 +740,13 @@ final class AppModel {
             let current = self.catalogDownloadProgress ?? -0.01
             if Int(fraction * 100) > Int(current * 100) { self.catalogDownloadProgress = fraction }
         }
-        _ = try? await ensureLatestWithFailover(onProgress: onProgress)
+        let outcome = try? await ensureLatestWithFailover(onProgress: onProgress)
         catalogState = updater.installedState()
+        switch outcome {
+        case .installed?:      return .updated
+        case .alreadyCurrent?: return .upToDate
+        case nil:              return .failed
+        }
     }
 
     // MARK: Background tasks (BGTaskScheduler entry points — see BackgroundRefresh.swift)

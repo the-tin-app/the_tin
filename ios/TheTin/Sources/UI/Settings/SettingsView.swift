@@ -637,11 +637,8 @@ struct SettingsView: View {
                 }
             }
             .padding(.vertical, 2)
-            if FundingModel.isLive {
-                // Label and destination must always name the same platform — a button naming one
-                // and opening another reads as a scam. Both live in this one commit for that reason.
-                Link("Sponsor The Tin on GitHub", destination: AppConfig.supportURL)
-            }
+            // No external sponsorship link: tips go through the in-app tip jar below, and App
+            // Review can read a payment link beside it as steering around in-app purchase.
             // Only when a tip store exists and its offering loaded — a row that opens onto "tips
             // aren't available" is worse than no row. Quiet by design: one line, Settings only.
             if app.tipJar.isAvailable {

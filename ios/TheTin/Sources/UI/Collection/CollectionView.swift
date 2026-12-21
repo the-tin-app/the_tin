@@ -1245,7 +1245,7 @@ struct CollectionView: View {
             Text("^[\(v.totalCards) card](inflect: true)")
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
                 .monospacedDigit()
-                .contentTransition(.numericText())
+                .animatedNumber(Double(v.totalCards))
             Text("in your tin").font(.footnote).foregroundStyle(.secondary)
             if model.sealedValue.boxes > 0 {
                 Text("plus ^[\(model.sealedValue.boxes) sealed box](inflect: true)")
@@ -1268,7 +1268,7 @@ struct CollectionView: View {
                 Text(total, format: WidgetShared.tinCurrency(total))
                     .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .animatedNumber(total)
                 Image(systemName: "chevron.right")
                     .font(.body.weight(.semibold)).foregroundStyle(.tertiary)
             }
@@ -1669,6 +1669,7 @@ struct TinRiffleRow: View {
                     Text(value, format: .currency(code: "USD").precision(.fractionLength(0)))
                         .font(.system(.subheadline, design: .rounded).weight(.bold))
                         .monospacedDigit()
+                        .animatedNumber(value)
                 }
             }
             riffle

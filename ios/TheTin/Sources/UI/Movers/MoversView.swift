@@ -132,7 +132,7 @@ struct MoversView: View {
                     Text(hasWindowData(summary) ? signed(summary.totalImpact) : "—")
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .animatedNumber(summary.totalImpact)
                         .foregroundStyle(hasWindowData(summary) ? tint(summary.totalImpact) : .secondary)
                     Text(hasWindowData(summary) ? period.label : "no \(period.short) data yet")
                         .font(.subheadline).foregroundStyle(.secondary)

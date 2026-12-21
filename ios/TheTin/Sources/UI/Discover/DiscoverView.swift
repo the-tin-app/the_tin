@@ -301,7 +301,7 @@ struct DiscoverTile: View {
             }
             .frame(width: 120)
         }
-        .buttonStyle(.plain)
+        .pressableTile()
         .cardQuickActions(card: card, wants: wants, collection: collection, store: store)
         .overlay(alignment: .topTrailing) {
             if let wants {
@@ -309,6 +309,7 @@ struct DiscoverTile: View {
                     wants.toggle(card.id)
                 } label: {
                     Image(systemName: wants.isWanted(card.id) ? "heart.fill" : "heart")
+                        .wishlistHeartFeel(isWanted: wants.isWanted(card.id))
                         .padding(6)
                         .background(.thinMaterial, in: Circle())
                         // Visual stays a small badge; the hit target meets the 44 pt floor.

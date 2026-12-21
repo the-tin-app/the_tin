@@ -346,6 +346,9 @@ struct EntryFormView: View {
                 // to what it was before this field existed.
                 centering: centering)
             guard await onSave(entry) else { return }
+            // Fired here, not via `.sensoryFeedback`: this view is torn down by the next line, and
+            // a trigger on a dismissing view never plays.
+            Haptics.success()
             dismiss()
             if forTrade, !wasForTrade {
                 app?.confirmAfterDismiss("On your trade list", route: .trade)

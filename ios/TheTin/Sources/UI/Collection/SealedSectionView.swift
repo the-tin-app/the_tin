@@ -24,6 +24,7 @@ struct SealedSectionHeader: View {
                     Text(value.total, format: .currency(code: "USD").precision(.fractionLength(0)))
                         .font(.system(.subheadline, design: .rounded).weight(.bold))
                         .monospacedDigit()
+                        .animatedNumber(value.total)
                 }
             }
             // Coverage stated whenever it's partial, for the same reason the card total states

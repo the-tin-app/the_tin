@@ -98,6 +98,23 @@ final class WantsModelTests: XCTestCase {
         XCTAssertEqual(announced, 1, "un-hearting should not announce")
     }
 
+    /// The wishlist haptic is driven from `toggle`, once, for every path — tile heart, stream
+    /// double-tap, long-press menu, wishlist-grid remove. It must report BOTH directions, and stay
+    /// silent for bulk operations (a buzz per card would be a rattle).
+    func testToggleReportsBothDirectionsAndBulkStaysSilent() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        var flips: [Bool] = []
+        model.onToggled = { flips.append($0) }
+
+        model.toggle("sv1-25")
+        model.toggle("sv1-25")
+        XCTAssertEqual(flips, [true, false])
+
+        model.addMany(["sv1-26", "sv1-27"])
+        model.removeMany(["sv1-26"])
+        XCTAssertEqual(flips, [true, false], "bulk adds and removes must not buzz per card")
+    }
+
     /// Bulk add ("everything I'm missing from this set") deliberately does NOT announce: the
     /// screen that offers it already reports what it did, and one toast after 60 cards is noise.
     func testBulkAddStaysSilent() {
@@ -105,6 +122,94 @@ final class WantsModelTests: XCTestCase {
         var announced = 0
         model.onWishlistAdd = { announced += 1 }
         model.addMany(["sv1-25", "sv1-26", "sv1-27"])
+        XCTAssertEqual(announced, 0)
+    }
+
+    // MARK: Undo
+
+    /// The reason undo exists: removing a card throws away its priority, target and notes, and a
+    /// fresh heart starts blank. The restore must be the SAME entry, and must reach the repo.
+    func testUndoRestoresTheWholeEntryAndPersistsIt() async {
+        let repo = InMemoryWantsRepository()
+        let model = WantsModel(repo: repo, uid: "u1")
+        model.toggle("c1")
+        model.update("c1") { $0.priority = .grail; $0.targetUsd = 25; $0.notes = "alt art" }
+        let original = model.entry("c1")
+
+        model.removeOfferingUndo("c1", named: "Charizard V")
+        XCTAssertFalse(model.isWanted("c1"))
+        XCTAssertEqual(model.undoable?.message, "Removed Charizard V from your wishlist")
+
+        model.undoRemoval()
+        XCTAssertEqual(model.entry("c1"), original)
+        XCTAssertNil(model.undoable, "taking the undo clears the offer")
+        let persisted = await eventually { repo.stored["c1"] == original }
+        XCTAssertTrue(persisted, "the restore must reach the repo, not just the screen")
+    }
+
+    /// Deleting two cards in a row replaces the first offer, as the tin's deletes do — the toast
+    /// only ever speaks for the latest, so Undo must only ever restore the latest.
+    func testNewerRemovalReplacesTheOlderOffer() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        model.addMany(["c1", "c2"])
+        model.removeOfferingUndo("c1", named: "One")
+        model.removeOfferingUndo("c2", named: "Two")
+        model.undoRemoval()
+        XCTAssertTrue(model.isWanted("c2"))
+        XCTAssertFalse(model.isWanted("c1"), "the older removal is no longer on offer")
+    }
+
+    /// If the card was hearted again since, that newer entry stands: overwriting it could throw
+    /// away an edit made after the removal.
+    func testUndoDoesNotClobberACardHeartedAgainSince() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        model.toggle("c1")
+        model.update("c1") { $0.priority = .grail }
+        model.removeOfferingUndo("c1", named: "One")
+        model.toggle("c1")
+        model.update("c1") { $0.priority = .low }
+        model.undoRemoval()
+        XCTAssertEqual(model.entry("c1")?.priority, .low)
+        XCTAssertNil(model.undoable)
+    }
+
+    func testOfferLapsesAfterTheWindow() async {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1",
+                               undoWindow: .milliseconds(30))
+        model.toggle("c1")
+        model.removeOfferingUndo("c1", named: "One")
+        XCTAssertNotNil(model.undoable)
+        let lapsed = await eventually { model.undoable == nil }
+        XCTAssertTrue(lapsed)
+        model.undoRemoval()   // nothing on offer → nothing happens
+        XCTAssertFalse(model.isWanted("c1"))
+    }
+
+    /// Only the deliberate removal offers undo. A heart tapped elsewhere is one tap to redo and
+    /// nothing was on screen to lose.
+    func testPlainToggleOffersNoUndo() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        model.toggle("c1")
+        model.toggle("c1")
+        XCTAssertNil(model.undoable)
+        model.removeOfferingUndo("ghost", named: "Nobody")   // not wanted → no offer, no crash
+        XCTAssertNil(model.undoable)
+    }
+
+    /// Removing buzzes as a remove and the restore as an add (so the wishlist always feels like
+    /// what just happened) — but a restore is not a new wish, so it must not raise the
+    /// "On your wishlist" toast on top of the Undo the user just pressed.
+    func testRestoreFeelsLikeAnAddButDoesNotAnnounceIt() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        model.toggle("c1")
+        var flips: [Bool] = []
+        var announced = 0
+        model.onToggled = { flips.append($0) }
+        model.onWishlistAdd = { announced += 1 }
+
+        model.removeOfferingUndo("c1", named: "One")
+        model.undoRemoval()
+        XCTAssertEqual(flips, [false, true])
         XCTAssertEqual(announced, 0)
     }
 

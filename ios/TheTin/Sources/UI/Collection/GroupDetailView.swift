@@ -483,12 +483,12 @@ struct GroupDetailView: View {
                 Text("^[\(value.totalCards) card](inflect: true)")
                     .font(.system(.title, design: .rounded).weight(.bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .animatedNumber(Double(value.totalCards))
             } else {
                 Text(value.total, format: .currency(code: "USD"))
                     .font(.system(.title, design: .rounded).weight(.bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .animatedNumber(value.total)
                 Text("Priced \(value.pricedCards) of \(value.totalCards) \(value.totalCards == 1 ? "card" : "cards")")
                     .font(.footnote).foregroundStyle(.secondary)
                 if let asOf = try? store.priceAsOf() { AsOfLabel(date: asOf) }
