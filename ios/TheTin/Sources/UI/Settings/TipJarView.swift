@@ -43,7 +43,7 @@ struct TipJarView: View {
                     switch banner {
                     case .thanks:
                         Label("Thank you — that genuinely helps.", systemImage: "heart.fill")
-                            .foregroundStyle(.pink)
+                            .foregroundStyle(Color.statusWishlist)
                     case .failed:
                         Text("That didn't go through, and you haven't been charged. Try again in a moment.")
                             .foregroundStyle(.secondary)
