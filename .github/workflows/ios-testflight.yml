@@ -115,6 +115,22 @@ jobs:
             2>&1 | tee build/test.log \
             | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
 
+      # The runner's launch wrapper (tin-signing.sh) unlocks this keychain once, when the runner
+      # starts. A keychain's unlock state belongs to the launchd session that did the unlocking, so
+      # if that state is ever lost (a runner reload, a re-lock) codesign fails with
+      # errSecInternalComponent (-2070) deep inside the archive. Repeat the wrapper's three steps in
+      # the job's own session so the archive does not depend on how the runner was started.
+      - name: Unlock signing keychain
+        run: |
+          KC="$HOME/Library/Keychains/tin-signing.keychain-db"
+          { test -f "$KC" && test -r "$HOME/.tin/keychain-pass"; } \
+            || { echo "signing keychain or its password file missing for runner user (see tin-signing.sh)"; exit 1; }
+          security unlock-keychain -p "$(cat "$HOME/.tin/keychain-pass")" "$KC"
+          existing=$(security list-keychains -d user | tr -d ' "' | grep -v -x "$KC" || true)
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$KC" $existing
+          security default-keychain -d user -s "$KC"
+
       - name: Archive and upload
         run: scripts/deploy-testflight.sh "${{ steps.pre.outputs.build }}"
 
