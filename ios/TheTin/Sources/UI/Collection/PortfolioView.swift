@@ -51,6 +51,7 @@ struct PortfolioView: View {
             VStack(alignment: .leading, spacing: 16) { content }
                 .padding()
         }
+        .supportMoment(.portfolioValue, when: (series?.cardsWithHistory ?? 0) > 0)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: model.entries) {
@@ -95,6 +96,7 @@ struct PortfolioView: View {
                     Text("The chart covers cards only — sealed products have no price history.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                SupportNote(moment: .portfolioValue)
             }
         } else {
             ProgressView("Building portfolio history…").frame(maxWidth: .infinity)
@@ -146,7 +148,7 @@ struct PortfolioView: View {
                 Text(now, format: .currency(code: "USD").precision(.fractionLength(now < 1000 ? 2 : 0)))
                     .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .animatedNumber(now)
                 Text(signed(delta) + (start > 0 ? String(format: " (%+.1f%%)", delta / start * 100) : ""))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()

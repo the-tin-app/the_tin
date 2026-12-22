@@ -28,6 +28,9 @@ final class AppModel {
     /// handful of thumbs-downs; a failed `wants.json` decode silently emptied the whole wishlist and
     /// the next write persisted the emptiness.
     private(set) var discoverSignals: DiscoverSignalsModel? = DiscoverSignalsModel()
+    /// The want list's and trade list's living share links (`LiveShare`). Created eagerly: it is
+    /// a Keychain read and nothing more until the user creates a link.
+    let liveShares = LiveShareModel()
     private(set) var catalogState: CatalogState?
     /// Which remote served the most recent catalog operation (nil until the first update runs).
     private(set) var activeSource: CatalogSource?
@@ -68,9 +71,10 @@ final class AppModel {
         }
     }
 
-    /// Which pinned row a confirmation points at. These are the two rows under the dividers that
-    /// a state change can send a card to.
-    enum PinnedRoute: Equatable { case wishlist, trade }
+    /// A row in the Tin a confirmation or a link points at: the two pinned rows under the
+    /// dividers that a state change can send a card to, or a divider itself (card detail's "in
+    /// <divider>", #197). `divider("")` is No divider, which lives at the top of Everything.
+    enum PinnedRoute: Equatable { case wishlist, trade, divider(String) }
 
     /// A short-lived "that worked — here's where it went" toast with one navigation action.
     ///
@@ -211,6 +215,57 @@ final class AppModel {
         tradeRouteToken += 1
     }
 
+    /// Someone's shared WANT list, opened in the app: what they're hunting, marked against what
+    /// you own and what's on your trade list — the "can I help them?" read. Same token pattern.
+    private(set) var wantListRouteToken = 0
+    private(set) var pendingWantList: ShareList.Payload?
+
+    func openWantList(_ payload: ShareList.Payload) {
+        pendingWantList = payload
+        wantListRouteToken += 1
+    }
+
+    /// Routes a decoded shared list: a trade list becomes the other side of a trade, a want list
+    /// opens its own screen. One place, so snapshot and living links can't route differently.
+    func openSharedList(_ payload: ShareList.Payload) {
+        switch payload.k {
+        case .trade: openTradeOffer(payload)
+        case .want: openWantList(payload)
+        }
+    }
+
+    /// Fetches a living link's ciphertext (`LiveShare.fetch`). Injectable for tests. nil = 404.
+    @ObservationIgnored var fetchLiveShare: (String) async throws -> Data? = { try await LiveShare.fetch(id: $0) }
+    /// The in-flight living-link open, exposed so tests can await it.
+    @ObservationIgnored private(set) var liveLinkTask: Task<Void, Never>?
+
+    /// A living link: fetch, decrypt here (the key never leaves the device, same as in a
+    /// browser), and route. Anything that goes wrong — revoked, expired, offline, a key cut short
+    /// when pasted — goes to the web page instead, which explains each of those properly; leaving
+    /// the user on whatever screen they were on would say nothing at all.
+    private func openLiveLink(_ url: URL) {
+        guard let parsed = LiveShare.parse(url) else {
+            DeepLinkDiag.record("live link", "malformed, handed to browser")
+            openInBrowser(url)
+            return
+        }
+        let (id, key) = parsed
+        liveLinkTask?.cancel()
+        liveLinkTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard let blob = try await self.fetchLiveShare(id) else {
+                    self.openInBrowser(url)   // revoked or expired: the page says so
+                    return
+                }
+                self.openSharedList(try LiveShare.openPayload(blob, id: id, key: key))
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.openInBrowser(url)
+            }
+        }
+    }
+
     /// A universal link the app owns but has nothing to do with, to be handed back to the browser.
     ///
     /// The open itself belongs to the view layer — this model deliberately imports no UIKit, so
@@ -223,7 +278,8 @@ final class AppModel {
         externalURLToken += 1
     }
 
-    /// Parse a universal link. `/c/<id>` opens a card and `/l?d=…` opens a shared trade list;
+    /// Parse a universal link. `/c/<id>` opens a card; `/l?d=…` (snapshot) and `/l/<id>#<key>`
+    /// (living) open a shared trade or want list;
     /// anything else is ignored so the web pages (home/privacy/support) keep opening in the
     /// browser.
     ///
@@ -253,6 +309,12 @@ final class AppModel {
             return
         }
         let parts = url.pathComponents   // e.g. ["/", "c", "base1-4"]
+        // A LIVING link, `/l/<id>#<key>` (see `LiveShare`): the list isn't in the URL, so it has
+        // to be fetched before we know whether it's a trade or a want list.
+        if parts.count >= 3, parts[1] == "l" {
+            openLiveLink(url)
+            return
+        }
         if parts.count >= 2, parts[1] == "l" {
             // Only a TRADE payload opens a trade. A `.want` link is what somebody is looking FOR,
             // and seeding it as "what they'll give you" would invert the whole screen.
@@ -264,16 +326,13 @@ final class AppModel {
             // whatever screen they were on. Found on device 2026-08-01, one day after the
             // association file went live; before that the link opened Safari and worked.
             //
-            // So a want link is handed BACK to the browser explicitly. The web page renders it
-            // properly and that remains the right destination — it just has to be asked for now.
+            // That was solved by handing a want link back to the browser. Since 2026-12 a want
+            // list has its own screen (`SharedWantListView`), so it opens HERE like a trade list,
+            // and the browser bounce is gone.
             guard let d = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                     .queryItems?.first(where: { $0.name == "d" })?.value,
                   let payload = try? ShareList.decode(d) else { return }
-            if payload.k == .trade {
-                openTradeOffer(payload)
-            } else {
-                openInBrowser(url)
-            }
+            openSharedList(payload)
             return
         }
         guard parts.count >= 3, parts[1] == "c", !parts[2].isEmpty else { return }
@@ -441,6 +500,13 @@ final class AppModel {
         FundingModel.display(from: catalogState?.funding)
     }
 
+    /// The in-app tip jar. Empty-handed (store nil) unless a RevenueCat key is configured.
+    let tipJar = TipJarModel(store: AppConfig.makeTipStore())
+    /// Schedules the occasional tip note (`SupportNote`). Lazy because it wraps `tipJar`.
+    @ObservationIgnored lazy var supportPrompt = SupportPromptModel(
+        tipJar: tipJar,
+        cardCount: { [weak self] in self?.collection?.entries.reduce(0) { $0 + $1.qty } ?? 0 })
+
     /// Sponsors who asked to be listed, from the same cached state (so the screen still renders
     /// offline). Empty until the served manifest carries names — which is the honest day-one state.
     var supporters: [Supporter] {
@@ -591,6 +657,9 @@ final class AppModel {
         wants.onWriteError = { [weak collection] message in
             collection?.writeError = .init(message: message)
         }
+        wants.onToggled = { nowWanted in
+            WishlistHaptic.forFlip(from: !nowWanted, to: nowWanted)?.play()
+        }
         wants.onWishlistAdd = { [weak self] in
             self?.confirm("On your wishlist", route: .wishlist)
         }
@@ -634,9 +703,34 @@ final class AppModel {
         await backgroundRefresh()
     }
 
+    /// What a catalog check came to, for the pull-to-refresh feedback.
+    enum RefreshResult: Equatable { case updated, upToDate, failed }
+
+    /// The one refresh in flight, if any. A pull while a background refresh (or a second pull) is
+    /// already running joins it instead of starting a second download of the same artifact.
+    private var refreshTask: Task<RefreshResult, Never>?
+
+    /// A user-asked-for check, on pull-to-refresh. Unlike `refreshIfStale` it ignores the hourly
+    /// throttle — a pull that silently does nothing 59 minutes out of 60 reads as broken — and it
+    /// reports what happened so the caller can say so.
+    ///
+    /// The work runs in an unstructured `Task` on purpose: SwiftUI cancels a `.refreshable` body
+    /// whenever the screen re-renders mid-pull, and a cancelled catalog download would be
+    /// abandoned half-written. Cancelling the caller only stops the wait.
+    func refreshNow() async -> RefreshResult {
+        guard phase == .ready else { return .failed }
+        if let refreshTask { return await refreshTask.value }
+        let task = Task { await self.backgroundRefresh() }
+        refreshTask = task
+        let result = await task.value
+        refreshTask = nil
+        return result
+    }
+
     /// New catalog versions, applied quietly behind a ready UI.
-    private func backgroundRefresh() async {
-        guard store != nil else { return }
+    @discardableResult
+    private func backgroundRefresh() async -> RefreshResult {
+        guard store != nil else { return .failed }
         lastRefreshCheck = now()
         defer { catalogDownloadProgress = nil }
         // Whole-percent granularity (caps SwiftUI invalidations) + monotonic (progress hops to
@@ -646,8 +740,13 @@ final class AppModel {
             let current = self.catalogDownloadProgress ?? -0.01
             if Int(fraction * 100) > Int(current * 100) { self.catalogDownloadProgress = fraction }
         }
-        _ = try? await ensureLatestWithFailover(onProgress: onProgress)
+        let outcome = try? await ensureLatestWithFailover(onProgress: onProgress)
         catalogState = updater.installedState()
+        switch outcome {
+        case .installed?:      return .updated
+        case .alreadyCurrent?: return .upToDate
+        case nil:              return .failed
+        }
     }
 
     // MARK: Background tasks (BGTaskScheduler entry points — see BackgroundRefresh.swift)

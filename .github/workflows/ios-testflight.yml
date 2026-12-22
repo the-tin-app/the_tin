@@ -1,17 +1,27 @@
-# Uploads a TestFlight build of the branch it is run from (staging, or a staging-X.Y.Z train)
-# and tags the commit vX.Y.Z-buildN. Manual only: Actions → "iOS TestFlight" → Run workflow.
+# Uploads a TestFlight build of staging (or a staging-X.Y.Z train) and tags the commit
+# vX.Y.Z-buildN. Runs:
+#   - automatically on every push to staging / staging-* that changes ios/ (a merged PR), and
+#   - by hand: Actions → "iOS TestFlight" → Run workflow (optionally with a build number).
+# Uploads never overlap: one runs at a time, and while it runs only the NEWEST waiting push is
+# kept (GitHub drops older pending runs in the same concurrency group), so a burst of merges
+# produces one build of the latest staging, not one per merge.
 #
 # Runs ONLY on the maintainer's Mac mini (self-hosted, `tin-mac`), as the `runner-tin` user,
 # whose login keychain holds the Apple Distribution certificate, with the two App Store
 # profiles installed and the ASC key at ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8.
-# So no signing secrets live in GitHub. Only workflow_dispatch triggers it, which only people
-# with write access can use; fork PRs can never start it.
+# So no signing secrets live in GitHub. Only pushes to staging branches and manual runs
+# trigger it, both of which need write access; fork PRs can never start it.
 #
 # Environment `testflight` (deployment branches: staging, staging-*; required reviewer) holds
 # two plain variables: ASC_KEY_ID and ASC_ISSUER_ID.
 name: iOS TestFlight
 
 on:
+  push:
+    branches: [staging, 'staging-*']
+    paths:
+      - 'ios/**'
+      - '!ios/TheTin/Tests/**'   # a test-only change ships nothing new to testers
   workflow_dispatch:
     inputs:
       build:
@@ -56,7 +66,12 @@ jobs:
         id: pre
         env:
           BUILD_INPUT: ${{ inputs.build }}
-        run: python3 scripts/testflight-preflight.py "$BUILD_INPUT"
+        run: |
+          # Floor = highest build number already tagged, so back-to-back uploads can't reuse a
+          # number while App Store Connect is still registering the previous build.
+          export BUILD_FLOOR=$(git ls-remote --tags origin 'refs/tags/v*-build*' \
+            | sed -E 's/.*-build([0-9]+)$/\1/' | grep -E '^[0-9]+$' | sort -n | tail -1)
+          python3 scripts/testflight-preflight.py "$BUILD_INPUT"
 
       - name: Tag must be free
         env:
@@ -65,6 +80,14 @@ jobs:
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
             echo "Tag $TAG already exists"; exit 1
           fi
+
+      # checkout runs `git clean -ffdx`, which removes the gitignored Firebase plist, so the runner
+      # user's copy (staged in ~/.tin by tin-signing.sh) is put back before every build.
+      - name: Firebase config
+        run: |
+          test -f "$HOME/.tin/GoogleService-Info.plist" \
+            || { echo "Firebase plist missing for runner user (see tin-signing.sh)"; exit 1; }
+          install -m 600 "$HOME/.tin/GoogleService-Info.plist" TheTin/GoogleService-Info.plist
 
       # Same recovery as ios.yml: a cancelled run can leave ios/.spm half-written.
       - name: Resolve Swift packages
@@ -91,6 +114,22 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
             2>&1 | tee build/test.log \
             | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
+
+      # The runner's launch wrapper (tin-signing.sh) unlocks this keychain once, when the runner
+      # starts. A keychain's unlock state belongs to the launchd session that did the unlocking, so
+      # if that state is ever lost (a runner reload, a re-lock) codesign fails with
+      # errSecInternalComponent (-2070) deep inside the archive. Repeat the wrapper's three steps in
+      # the job's own session so the archive does not depend on how the runner was started.
+      - name: Unlock signing keychain
+        run: |
+          KC="$HOME/Library/Keychains/tin-signing.keychain-db"
+          { test -f "$KC" && test -r "$HOME/.tin/keychain-pass"; } \
+            || { echo "signing keychain or its password file missing for runner user (see tin-signing.sh)"; exit 1; }
+          security unlock-keychain -p "$(cat "$HOME/.tin/keychain-pass")" "$KC"
+          existing=$(security list-keychains -d user | tr -d ' "' | grep -v -x "$KC" || true)
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$KC" $existing
+          security default-keychain -d user -s "$KC"
 
       - name: Archive and upload
         run: scripts/deploy-testflight.sh "${{ steps.pre.outputs.build }}"

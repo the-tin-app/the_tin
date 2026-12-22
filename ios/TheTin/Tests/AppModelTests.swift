@@ -253,6 +253,42 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.catalogState?.version, 2)
     }
 
+    /// Pull-to-refresh is a person asking, so unlike the foreground catch-up it must NOT be
+    /// throttled — a pull that silently did nothing 59 minutes out of 60 would read as broken —
+    /// and it must say what it found, because the haptic depends on it.
+    func testPullToRefreshIgnoresTheThrottleAndReportsTheOutcome() async throws {
+        let remote = try stubRemoteWithFixture(version: 1)
+        var nowValue = Date()
+        let model = AppModel(remote: remote, primarySource: .selfHosted, paths: tempPaths(),
+                             makeRepository: { _ in InMemoryCollectionRepository() },
+                             skipFirebase: true, now: { nowValue })
+        await model.start()
+        for _ in 0..<200 where model.lastRefreshCheck == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+
+        // v2 is out and the launch check was seconds ago: refreshIfStale would skip it.
+        let v2 = try stubRemoteWithFixture(version: 2)
+        remote.manifest = v2.manifest
+        remote.files = v2.files
+        nowValue += 60
+        let installed = await model.refreshNow()
+        XCTAssertEqual(installed, .updated)
+        XCTAssertEqual(model.catalogState?.version, 2)
+
+        // Nothing newer: a clean "up to date", not a failure.
+        let current = await model.refreshNow()
+        XCTAssertEqual(current, .upToDate)
+
+        // A newer manifest whose artifact can't be fetched is a failure the caller can warn about.
+        let v3 = try stubRemoteWithFixture(version: 3)
+        remote.manifest = v3.manifest
+        remote.files = [:]
+        let failed = await model.refreshNow()
+        XCTAssertEqual(failed, .failed)
+        XCTAssertEqual(model.catalogState?.version, 2, "a failed refresh must leave the installed catalog alone")
+    }
+
     // MARK: - Funding
 
     /// Fixed clock so `updatedAt` timestamps below are deterministically "fresh" (well under the

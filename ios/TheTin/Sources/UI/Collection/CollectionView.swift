@@ -248,7 +248,8 @@ final class CollectionModel {
     /// is atomic and a stale compute can never overwrite a newer snapshot. Snapshotting
     /// `v`/`entries`/`prices`/etc. synchronously on @MainActor before creating the task (and
     /// cancelling the old one first) is what makes that guarantee hold from the very first line.
-    private func publishWidgetSnapshot() {
+    /// Also called when collecting mode changes, which moves no data but changes what the widget shows.
+    func publishWidgetSnapshot() {
         guard widgetWriter != nil else { return }
         widgetSnapshotTask?.cancel()
         let v = tinValue
@@ -286,7 +287,8 @@ final class CollectionModel {
                     delta7d: delta7d,
                     sparkline: sparkline,
                     asOf: asOf,
-                    updatedAt: Date()))
+                    updatedAt: Date(),
+                    hidesPrices: CollectingMode.isOn ? true : nil))
             }
         }
     }
@@ -700,6 +702,26 @@ final class CollectionModel {
         catch { return false }
     }
 
+    /// Files a whole tray in one place (#199 — "I have to one-by-one put them in a divider").
+    /// A `.newGroup` destination is created ONCE and every draft lands in it; routing each draft
+    /// through `commitScan` would mint a divider per card. Returns the ids actually filed, so the
+    /// caller removes only those from the tray and a partial failure keeps the rest for a retry.
+    func commitScans(_ drafts: [ScanDraft], to destination: RouteDestination) async -> Set<String> {
+        let resolved: RouteDestination
+        if case .newGroup(let name) = destination {
+            let id = await createGroup(name: name)
+            guard !id.isEmpty else { return [] }
+            resolved = .group(id)
+        } else {
+            resolved = destination
+        }
+        var filed = Set<String>()
+        for draft in drafts {
+            if await commitScan(draft, to: resolved) { filed.insert(draft.id) }
+        }
+        return filed
+    }
+
     /// Copies a measured draft's scan plate into the entry's own photo store, so the picture the
     /// ratios were placed on survives filing.
     ///
@@ -732,6 +754,9 @@ final class CardSearchIndex {
     /// cardId → record, including misses (a `nil` value is a cached "not in this catalog", so a
     /// missing card isn't re-queried on every pass). Double-optional subscript is deliberate.
     private var cards: [String: CardRecord?] = [:]
+    /// setId → release date ("yyyy-MM-dd"), misses cached the same way. Set-order sorting asks
+    /// for it inside a comparator, which runs n log n times.
+    private var releaseDates: [String: String?] = [:]
 
     /// The catalog record for a card, cached. `CollectionView.riffleCards` spreads up to seven
     /// cards per divider and re-ran this query for every one of them on every body pass — ~280
@@ -741,6 +766,13 @@ final class CardSearchIndex {
         let record = try? store.card(id: cardId)
         cards[cardId] = record
         return record
+    }
+
+    func releaseDate(setId: String, store: CatalogStore) -> String? {
+        if let cached = releaseDates[setId] { return cached }
+        let date = (try? store.set(id: setId))?.releaseDate
+        releaseDates[setId] = date
+        return date
     }
 
     func name(for entry: CollectionEntry, store: CatalogStore) -> String {
@@ -777,6 +809,7 @@ final class CardSearchIndex {
         haystacks.removeAll()
         names.removeAll()
         cards.removeAll()
+        releaseDates.removeAll()
     }
 }
 
@@ -886,6 +919,7 @@ struct CollectionView: View {
     @State private var editingEntry: CollectionEntry?
     @State private var editingSealed: SealedEntry?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.hidesPrices) private var hidesPrices
     @State private var searchIndex = CardSearchIndex()
 
     /// How many cards a riffle row spreads before collapsing into "+N".
@@ -894,7 +928,6 @@ struct CollectionView: View {
     var body: some View {
         List {
             if searchText.isEmpty {
-                fundingRow
                 if model.catalogUnavailable { catalogNotice.tinRow() }
                 if model.isAwaitingFirstLoad {
                     // NOT `emptyTin`: until the stream delivers we don't know the tin is empty,
@@ -920,8 +953,10 @@ struct CollectionView: View {
                     sealedSection
                     if let wants, !wants.wanted.isEmpty {
                         wishlistLink(wants).tinRow()
-                        TipView(WatchingTip()).tinRow()
-                        watchingLink(wants).tinRow()
+                        if !hidesPrices {
+                            TipView(WatchingTip()).tinRow()
+                            watchingLink(wants).tinRow()
+                        }
                     }
                 } else {
                     header.tinRow()
@@ -940,7 +975,8 @@ struct CollectionView: View {
                     // Gated on having something hearted, unlike the always-shown Wishlist row
                     // above: with nothing hearted the screen has nothing to say, and a row that
                     // opens an empty screen is the same broken promise the trade row avoids below.
-                    if let wants, !wants.wanted.isEmpty {
+                    // Not in collecting mode: Watching is price drops and trends, nothing else.
+                    if let wants, !wants.wanted.isEmpty, !hidesPrices {
                         TipView(WatchingTip()).tinRow()
                         watchingLink(wants).tinRow()
                     }
@@ -1098,10 +1134,13 @@ struct CollectionView: View {
                 GroupDetailView(model: model, group: group, store: store, onGetStarted: onGetStarted)
             }
         }
+        // The three screens below keep their numbers in collecting mode (#198): a target price is
+        // meaningless without the market beside it, and trading is a conversation about value.
         .navigationDestination(for: WantedRoute.self) { route in
             if let wants {
                 WantedView(store: store, wants: wants, collection: model, goals: goals,
                            initialScope: route.scope)
+                    .keepsPrices()
             }
         }
         .navigationDestination(for: WatchingRoute.self) { _ in
@@ -1110,12 +1149,16 @@ struct CollectionView: View {
             }
         }
         .navigationDestination(for: TradeRoute.self) { _ in
-            TradeListView(model: model, store: store)
+            TradeListView(model: model, store: store).keepsPrices()
+        }
+        .navigationDestination(for: SharedWantListRoute.self) { route in
+            SharedWantListView(payload: route.payload, store: store, collection: model)
         }
         .navigationDestination(for: TradeSessionRoute.self) { route in
             TradeSessionView(model: model, store: store, wants: wants, staging: staging,
                              backup: backup, offer: route.offer, pack: pack,
                              onExecuted: onExecutedTrade)
+                .keepsPrices()
         }
         .navigationDestination(for: TinAllCardsRoute.self) { _ in
             GroupDetailView(model: model, group: nil, store: store, onGetStarted: onGetStarted)
@@ -1190,7 +1233,29 @@ struct CollectionView: View {
     }
 
     /// Only rendered once there's a card to total — `emptyTin` owns the first-run screen.
-    private var header: some View {
+    @ViewBuilder private var header: some View {
+        if hidesPrices { countHeader } else { valueHeader }
+    }
+
+    /// Collecting mode's header: what you have, not what it's worth — and no Portfolio link,
+    /// which is a value chart.
+    private var countHeader: some View {
+        let v = model.tinValue
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("^[\(v.totalCards) card](inflect: true)")
+                .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                .monospacedDigit()
+                .animatedNumber(Double(v.totalCards))
+            Text("in your tin").font(.footnote).foregroundStyle(.secondary)
+            if model.sealedValue.boxes > 0 {
+                Text("plus ^[\(model.sealedValue.boxes) sealed box](inflect: true)")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.bottom, 6)
+    }
+
+    private var valueHeader: some View {
         let v = model.tinValue
         // Sealed is added to the DISPLAYED total but deliberately not folded into `tinValue`
         // itself: forty-odd consumers of that number (GroupStats, the widget, per-divider totals,
@@ -1203,7 +1268,7 @@ struct CollectionView: View {
                 Text(total, format: WidgetShared.tinCurrency(total))
                     .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .animatedNumber(total)
                 Image(systemName: "chevron.right")
                     .font(.body.weight(.semibold)).foregroundStyle(.tertiary)
             }
@@ -1368,25 +1433,6 @@ struct CollectionView: View {
     /// Honest degraded state when the catalog store can't be read: without it, names fall
     /// back to raw card ids and prices just vanish, which reads as data loss. Same visual
     /// pattern as PortfolioView's history notice.
-    /// The support strip, as the first ROW of the tin rather than chrome pinned above it.
-    ///
-    /// It used to ride on `safeAreaInset(edge: .top)`, which cements it to the top of the screen:
-    /// scroll the tin and it stays, permanently occupying the line above your collection's value.
-    /// That is the wrong weight for an ask that nothing in the app depends on — it should be
-    /// visible when you arrive and gone the moment you're doing something else. As a list row it
-    /// scrolls away with everything above the fold and comes back when you scroll home.
-    ///
-    /// Only when `searchText.isEmpty`: mid-search the list is results, and a donation ask is not
-    /// one of them.
-    @ViewBuilder private var fundingRow: some View {
-        if let funding = app?.funding {
-            FundingBar(funding: funding)
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
-        }
-    }
-
     private var catalogNotice: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Couldn't read the card catalog", systemImage: "exclamationmark.triangle")
@@ -1464,7 +1510,7 @@ struct CollectionView: View {
             }
         } else {
             ForEach(matches) { entry in
-                NavigationLink(value: CardID(raw: entry.cardId)) {
+                NavigationLink(value: CardID(raw: entry.cardId, highlight: CardHighlight(entry: entry))) {
                     CollectionEntryRow(
                         card: try? store.card(id: entry.cardId),
                         entry: entry,
@@ -1586,6 +1632,7 @@ struct TinRiffleRow: View {
     let cards: [CardRecord]   // distinct, newest first
     let count: Int
     let value: Double
+    @Environment(\.hidesPrices) private var hidesPrices
 
     private var overflow: Int { max(0, count - cards.count) }
 
@@ -1595,7 +1642,8 @@ struct TinRiffleRow: View {
             tray
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), \(count) \(count == 1 ? "card" : "cards"), \(value.formatted(.currency(code: "USD").precision(.fractionLength(0))))")
+        .accessibilityLabel("\(name), \(count) \(count == 1 ? "card" : "cards")"
+                            + (hidesPrices ? "" : ", \(value.formatted(.currency(code: "USD").precision(.fractionLength(0))))"))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -1617,9 +1665,12 @@ struct TinRiffleRow: View {
                 Spacer()
                 Text("\(count) \(count == 1 ? "card" : "cards")")
                     .font(.caption2).foregroundStyle(.secondary)
-                Text(value, format: .currency(code: "USD").precision(.fractionLength(0)))
-                    .font(.system(.subheadline, design: .rounded).weight(.bold))
-                    .monospacedDigit()
+                if !hidesPrices {
+                    Text(value, format: .currency(code: "USD").precision(.fractionLength(0)))
+                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                        .monospacedDigit()
+                        .animatedNumber(value)
+                }
             }
             riffle
         }
