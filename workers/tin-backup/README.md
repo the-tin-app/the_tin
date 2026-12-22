@@ -1,0 +1,31 @@
+# tin-backup
+
+Cloudflare Worker on `backupthetin.reyes.ai`. Serves the catalog tiers and scanner pack
+from R2 behind Firebase App Check, and hosts encrypted share lists under `/share/<id>`.
+
+## Share-list abuse limits
+
+All in `src/shareLimits.ts`; numbers are constants there and in `wrangler.jsonc`.
+
+| Control | Value | Where |
+|---|---|---|
+| App Check on PUT | required (DELETE needs only the write secret, so revoking works when attestation is down) | `guardUpload` |
+| Object size cap | 256 KiB | `SHARE_MAX_BYTES`, enforced while streaming |
+| Writes per client IP | 20 / min | `SHARE_WRITE_IP_LIMITER` |
+| Writes per share id | 6 / min | `SHARE_WRITE_ID_LIMITER` |
+| Reads per client IP | 120 / min | `SHARE_READ_IP_LIMITER` |
+| Expiry after last upload | 90 days | `SHARE_TTL_DAYS` + R2 lifecycle rule |
+
+Rate limits are per Cloudflare location and approximate (that is how the binding works),
+so they bound cost rather than meter it exactly. Over the limit returns `429` with
+`Retry-After: 60`.
+
+### One-time setup: the expiry rule
+
+Every upload replaces the object, which restarts its age, so lists still being edited
+never expire. Run once against the share bucket (EU jurisdiction):
+
+    npx wrangler r2 bucket lifecycle add tin-shares share-expiry share/ --expire-days 90 -J eu
+
+Keep `--expire-days` equal to `SHARE_TTL_DAYS`. R2 can take up to a day to delete an
+expired object, so the Worker also hides anything older than the TTL on read.
