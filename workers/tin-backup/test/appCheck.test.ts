@@ -4,7 +4,7 @@ import type { Env } from "../src/index";
 
 const PROJECT = "123456789012";
 const APP = "1:123456789012:ios:abcdef";
-const env = { BUCKET: {} as any, FIREBASE_PROJECT_NUMBER: PROJECT, FIREBASE_APP_ID: APP } satisfies Env;
+const env = { BUCKET: {} as any, SHARES: {} as any, FIREBASE_PROJECT_NUMBER: PROJECT, FIREBASE_APP_ID: APP } satisfies Env;
 
 let keyPair: CryptoKeyPair;
 let jwks: { keys: unknown[] };

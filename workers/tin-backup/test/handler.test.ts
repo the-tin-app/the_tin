@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import handler, { handle, type Env } from "../src/index";
 
-const env = { BUCKET: {} as any, FIREBASE_PROJECT_NUMBER: "1", FIREBASE_APP_ID: "app" } satisfies Env;
+const env = { BUCKET: {} as any, SHARES: {} as any, FIREBASE_PROJECT_NUMBER: "1", FIREBASE_APP_ID: "app" } satisfies Env;
 const yes = async () => true;
 const no = async () => false;
 

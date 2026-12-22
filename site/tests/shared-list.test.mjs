@@ -97,5 +97,9 @@ assert.ok(
   components.some((c) => c["/"] === "/l" && c["?"]?.d),
   "AASA routes /l?d=… to the app, or shared trade links only ever open the browser",
 );
+assert.ok(
+  components.some((c) => c["/"] === "/l/*"),
+  "AASA routes living links /l/<id> to the app",
+);
 
 console.log("shared-list: all assertions passed");

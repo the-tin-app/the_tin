@@ -1,7 +1,12 @@
 import { verifyAppCheckToken } from "./appCheck";
+import { handleShare } from "./share";
+import type { LimitEnv } from "./shareLimits";
 
-export interface Env {
+export interface Env extends LimitEnv {
   BUCKET: R2Bucket;
+  /// Living share links — a separate, EU-jurisdiction bucket (SYNC.md, "Residency"), so the
+  /// catalog bucket stays read-only from this Worker and user data never sits beside it.
+  SHARES: R2Bucket;
   FIREBASE_PROJECT_NUMBER: string;
   FIREBASE_APP_ID: string;
 }
@@ -25,6 +30,10 @@ export async function handle(
   env: Env,
   verify: (token: string, env: Env) => Promise<boolean> = verifyAppCheckToken,
 ): Promise<Response> {
+  // Routed before the catalog's GET-only and App-Check-on-everything rules: a share's GET is
+  // public by design, and its writes carry their own proof. See share.ts.
+  if (new URL(req.url).pathname.startsWith("/share/")) return handleShare(req, env, verify);
+
   if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
 
   const token = req.headers.get("X-Firebase-AppCheck");
