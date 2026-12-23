@@ -28,6 +28,11 @@ struct RootView: View {
             if let store = model.store, let collection = model.collection {
                 MainTabView(store: store, collection: collection, wants: model.wants, model: model)
                     .restoreBackupPrompt(model.backup)
+                    .environment(model.supportPrompt)
+                    .environment(\.refreshCatalog) { [model] in
+                        let result = await model.refreshNow()
+                        RefreshHaptic.forResult(result, isOffline: model.network.isOffline)?.play()
+                    }
             }
         }
     }
@@ -73,15 +78,20 @@ private struct MainTabView: View {
     @State private var discoverPath = NavigationPath()
     @State private var consumedCardToken = 0
     @State private var consumedTradeToken = 0
+    @State private var consumedWantListToken = 0
     @State private var consumedIntentToken = 0
     @State private var consumedImportToken = 0
     @State private var consumedPinnedToken = 0
+    /// #198. Drives `\.hidesPrices` for the whole app, and drops the Movers tab — a screen that is
+    /// nothing but price movement has nothing to show in collecting mode.
+    @AppStorage(CollectingMode.storageKey) private var collectingMode = false
 
     var body: some View {
         TabView(selection: $selection) {
             NavigationStack(path: $discoverPath) {
                 DiscoverView(store: store, collection: collection, wants: model.wants,
                              goals: model.setGoals, signals: model.discoverSignals)
+                    .catalogRefreshable()
                     // Install day is when someone is most likely on home Wi-Fi — the right moment
                     // to mention the scanner. A dismissible banner, never a modal: stacking a
                     // second large download behind the catalog's would make first run worse.
@@ -96,13 +106,18 @@ private struct MainTabView: View {
             .tabItem { Label("Discover", systemImage: "sparkles") }
             .tag(Tab.discover)
 
-            NavigationStack {
-                MoversView(model: collection, store: store, wants: model.wants)
-                    .statusBanners(model: model, store: store)
+            // Settings — the only place the mode is switched — opens from the Tin tab, so the
+            // selection is never Movers at the moment this tab disappears.
+            if !collectingMode {
+                NavigationStack {
+                    MoversView(model: collection, store: store, wants: model.wants)
+                        .catalogRefreshable()
+                        .statusBanners(model: model, store: store)
+                }
+                .appToasts(model: model, pack: pack)
+                .tabItem { Label("Movers", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(Tab.movers)
             }
-            .appToasts(model: model, pack: pack)
-            .tabItem { Label("Movers", systemImage: "chart.line.uptrend.xyaxis") }
-            .tag(Tab.movers)
 
             NavigationStack {
                 Group {
@@ -160,6 +175,7 @@ private struct MainTabView: View {
                                // The gear belongs to CollectionView's own toolbar. Applying it
                                // here as a second `.toolbar` is what lost it on iPadOS 18.
                                onOpenSettings: { showingSettings = true })
+                    .catalogRefreshable()
                     .sheet(isPresented: $showingSettings) { SettingsView(app: model, pack: pack) }
                     .statusBanners(model: model, store: store)
             }
@@ -184,12 +200,20 @@ private struct MainTabView: View {
             .tabItem { Label("Scan", systemImage: "camera.viewfinder") }
             .tag(Tab.scan)
         }
+        .environment(\.hidesPrices, collectingMode)
+        .modifier(TabFeel(selection: selection, hasUndo: collection.undoable != nil))
         .task {
             if searchModel == nil { searchModel = SearchModel(store: store) }
             consumeCardRoute()
+            consumeTradeRoute()      // a shared list opened the app from cold
+            consumeWantListRoute()
             consumeIntentRoute()   // …same for a cold launch from Siri or the Action button
             await pack.refresh()   // learn the pack's state once, for Settings and the prompt
         }
+        // Living share links: see `LiveShareSync` (split out — one more modifier on this chain
+        // and the type checker gives up on the whole body).
+        .modifier(LiveShareSync(model: model, wants: wants, collection: collection, store: store,
+                                onWantListRoute: consumeWantListRoute))
         .onChange(of: model.importRouteToken) { consumeImportRoute() }
         .onChange(of: model.cardRouteToken) { consumeCardRoute() }
         .onChange(of: model.tradeRouteToken) { consumeTradeRoute() }
@@ -280,6 +304,14 @@ private struct MainTabView: View {
         tinPath.append(TradeSessionRoute(offer: offer))
     }
 
+    private func consumeWantListRoute() {
+        guard model.wantListRouteToken > consumedWantListToken,
+              let list = model.pendingWantList else { return }
+        consumedWantListToken = model.wantListRouteToken
+        selection = .tin
+        tinPath.append(SharedWantListRoute(payload: list))
+    }
+
     /// The confirmation toast's "View": land on the pinned row the card just moved to.
     private func consumePinnedRoute() {
         guard model.pinnedRouteToken > consumedPinnedToken,
@@ -289,16 +321,18 @@ private struct MainTabView: View {
         switch route {
         case .trade: tinPath.append(TradeRoute())
         case .wishlist: tinPath.append(WantedRoute())
+        case .divider(let id) where id.isEmpty: tinPath.append(TinAllCardsRoute())
+        case .divider(let id): tinPath.append(id)
         }
     }
 }
 
-/// Anchors the offline banner + always-on support bar directly under a tab's navigation bar.
+/// Anchors the offline banner directly under a tab's navigation bar.
 /// Must live INSIDE the NavigationStack: a TabView-level `safeAreaInset` lets the child nav bars
 /// draw over it (it was covering the Discover section headers).
 private extension View {
-    /// The one honesty banner above a tab's content. The support bar is NOT here — it scrolls
-    /// with the tin's own list (see `CollectionView.fundingRow`).
+    /// The one honesty banner above a tab's content. There is no support bar anywhere in the
+    /// chrome: the only tip notes are `SupportNote`s inside the four screens that earn one.
     func statusBanners(model: AppModel, store: CatalogStore) -> some View {
         modifier(StatusBanners(model: model, store: store))
     }
@@ -311,6 +345,30 @@ private extension View {
     func appToasts(model: AppModel, pack: ScannerPackModel,
                    showsScannerToast: Bool = true) -> some View {
         modifier(AppToasts(model: model, pack: pack, showsScannerToast: showsScannerToast))
+    }
+}
+
+/// The haptics for the tab shell, split out of `MainTabView.body` — more modifiers on that chain
+/// and the type checker gives up on the whole body (same reason as `LiveShareSync`).
+///
+/// They live on the shell, once. `appToasts` is applied to all five tab stacks, so a trigger there
+/// would fire up to five times per toast.
+private struct TabFeel<Selection: Hashable>: ViewModifier {
+    let selection: Selection
+    let hasUndo: Bool
+
+    func body(content: Content) -> some View {
+        content
+            // A tick on switching tabs, like the system's own pickers. Deliberately `.selection`,
+            // the lightest pattern: tabs are switched constantly and this must never become a buzz.
+            .sensoryFeedback(.selection, trigger: selection)
+            // No haptic for confirmation toasts: both callers ("On your wishlist", "On your trade
+            // list") follow an action that already has its own — the heart, the save's success —
+            // and a second buzz beside it is noise. A delete raising Undo has no other, so it gets
+            // a firmer thud.
+            .sensoryFeedback(trigger: hasUndo) { _, new in
+                new ? .impact(weight: .medium) : nil
+            }
     }
 }
 
@@ -375,11 +433,19 @@ private struct AppToasts: ViewModifier {
                         ConfirmToast(confirmation: confirmation) {
                             model.openPinned(confirmation.route)
                         }
+                        .transition(toastTransition)
                     }
                     if let collection = model.collection, let undoable = collection.undoable {
-                        UndoToast(undoable: undoable) {
+                        UndoToast(undoable: undoable.offer) {
                             Task { await collection.undoLastDelete() }
                         }
+                        .transition(toastTransition)
+                    }
+                    if let wants = model.wants, let undoable = wants.undoable {
+                        UndoToast(undoable: undoable.offer) {
+                            withAnimation(reduceMotion ? nil : .snappy) { wants.undoRemoval() }
+                        }
+                            .transition(toastTransition)
                     }
                     if let progress = model.catalogDownloadProgress {
                         UpdateToast(label: "Updating card data…", progress: progress)
@@ -396,6 +462,19 @@ private struct AppToasts: ViewModifier {
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25),
                        value: model.catalogDownloadProgress == nil)
+            // Confirmation and undo toasts used to pop in and out: nothing animated them, so a
+            // delete's "Undo" appeared with no motion to say where it came from. They rise from the
+            // tab bar they sit above; Reduce Motion gets a plain fade.
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.confirmation?.id)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.collection?.undoable != nil)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3),
+                       value: model.wants?.undoable?.id)
+    }
+
+    private var toastTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
 }
 
@@ -486,11 +565,27 @@ private struct UpdateToast: View {
     }
 }
 
+/// What the undo toast needs from an offer, so the tin's deletes and the wishlist's removals share
+/// one toast — and one look — without the toast knowing about either model.
+private struct UndoOffer: Equatable {
+    let id: UUID
+    let message: String
+    let expiresAt: Date
+}
+
+private extension CollectionModel.UndoableDelete {
+    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt) }
+}
+
+private extension WantsModel.UndoableRemoval {
+    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt) }
+}
+
 /// Six seconds to change your mind. Same material vocabulary as `UpdateToast` so the bottom of
 /// the screen has one voice; auto-dismisses, because an undo you have to dismiss is a dialog.
 private struct UndoToast: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let undoable: CollectionModel.UndoableDelete
+    let undoable: UndoOffer
     let onUndo: () -> Void
     /// Share of the undo window still left, 1 → 0. Drives the countdown bar.
     @State private var remaining: CGFloat = 1
@@ -664,5 +759,35 @@ private extension View {
     @ViewBuilder
     func restoreBackupPrompt(_ backup: BackupService?) -> some View {
         if let backup { modifier(RestoreBackupPrompt(backup: backup)) } else { self }
+    }
+}
+
+/// Keeps the user's living share links current, and routes an opened shared want list.
+///
+/// Living share links follow the list from wherever it was edited — card detail, a scan, an
+/// import — not only from the list screen. Debounced inside LiveShareModel, and a no-op unless
+/// the user has a live link for that list.
+///
+/// No sync on foreground or at launch: the lists start EMPTY until their streams deliver, and
+/// uploading that would blank a live link for everyone holding it. The first delivery is itself a
+/// change, so it lands here — and that sync also does the 60-day refresh.
+private struct LiveShareSync: ViewModifier {
+    let model: AppModel
+    let wants: WantsModel?
+    let collection: CollectionModel
+    let store: CatalogStore
+    let onWantListRoute: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: wants?.entries) {
+                guard let wants else { return }
+                model.liveShares.listChanged(.want) { ShareItems.wants(wants, store: store) }
+            }
+            .onChange(of: collection.tradeEntries) {
+                guard collection.hasLoadedEntries else { return }
+                model.liveShares.listChanged(.trade) { ShareItems.trades(collection, store: store) }
+            }
+            .onChange(of: model.wantListRouteToken) { onWantListRoute() }
     }
 }

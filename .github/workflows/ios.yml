@@ -56,6 +56,17 @@ jobs:
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodebuild -version
 
+      # checkout runs `git clean -ffdx`, which removes the gitignored Firebase plist. On the Mac mini the
+      # runner user's copy (staged in ~/.tin by tin-signing.sh) is put back, as ios-testflight.yml does;
+      # without it the build fails with "Could not get GOOGLE_APP_ID". Hosted runners (and fork PRs,
+      # which always run there) have no such file and don't get one.
+      - name: Firebase config
+        if: runner.environment == 'self-hosted'
+        run: |
+          test -f "$HOME/.tin/GoogleService-Info.plist" \
+            || { echo "Firebase plist missing for runner user (see tin-signing.sh)"; exit 1; }
+          install -m 600 "$HOME/.tin/GoogleService-Info.plist" TheTin/GoogleService-Info.plist
+
       - name: Generate project
         run: xcodegen generate
 

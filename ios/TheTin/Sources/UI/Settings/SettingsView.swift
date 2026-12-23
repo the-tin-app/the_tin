@@ -17,6 +17,11 @@ struct SettingsView: View {
     @State private var confirmingPackRewind = false
     #endif
     @State private var confirmingPackDelete = false
+    /// Settings → Testing. `.appStore` until StoreKit says otherwise, so the section fails closed.
+    @State private var channel: TestingTools.Channel = .appStore
+    @AppStorage(TestingTools.unlockedKey) private var testingUnlocked = false
+    @State private var versionTaps = 0
+    @State private var confirmingFirstRunReset = false
     @State private var confirmingPackCellular = false
     @State private var restoreCandidate: BackupSnapshot?
     @State private var confirmingRestore = false
@@ -50,6 +55,7 @@ struct SettingsView: View {
         printoutSection
         labelsSection
         storageSection
+        testingSection
         #if DEBUG
         debugSection
         #endif
@@ -75,6 +81,9 @@ struct SettingsView: View {
                 }
             }
             .task {
+                channel = await TestingTools.channel()
+                // Unstructured so a slow offerings fetch never holds up the rest of this block.
+                Task { await app.tipJar.load() }
                 await model.refresh()
                 // Without this, Settings reports whatever the pack looked like at cold launch:
                 // `pack.refresh()` ran once in RootView's `.task` and nowhere else, so a pack
@@ -204,6 +213,7 @@ struct SettingsView: View {
     // MARK: App
 
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
+    @AppStorage(CollectingMode.storageKey) private var collectingMode = false
 
     /// The one place price lives.
     ///
@@ -240,6 +250,17 @@ struct SettingsView: View {
             Picker("Appearance", selection: $appearance) {
                 ForEach(Appearance.allCases, id: \.self) { Text($0.label) }
             }
+            // #198. In this section rather than its own: `sections` is already at the
+            // type-checker's limit. The subtitle carries what a footer would have.
+            Toggle(isOn: $collectingMode) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Collecting mode")
+                    Text("Hide card values and price changes. Trades, your wishlist and printed reports keep their numbers.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            // The widget lives in another process and only learns the mode from its snapshot.
+            .onChange(of: collectingMode) { app.collection?.publishWidgetSnapshot() }
             // The app had no route to help of any kind — no FAQ, no contact, nothing explaining
             // dividers, catalog tiers or the scanner pack, in a product whose own vocabulary has
             // to be learned. The page already exists; nothing in the app pointed at it.
@@ -251,6 +272,14 @@ struct SettingsView: View {
                 }
             }
             LabeledContent("Version", value: Self.appVersion)
+                // TestFlight only: five taps reveal Settings → Testing (see `TestingTools`).
+                // Inert on the App Store, where `channel` is never `.testFlight`.
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard channel == .testFlight, !testingUnlocked else { return }
+                    versionTaps += 1
+                    if versionTaps >= TestingTools.unlockTaps { testingUnlocked = true }
+                }
         }
     }
 
@@ -608,10 +637,12 @@ struct SettingsView: View {
                 }
             }
             .padding(.vertical, 2)
-            if FundingModel.isLive {
-                // Label and destination must always name the same platform — a button naming one
-                // and opening another reads as a scam. Both live in this one commit for that reason.
-                Link("Sponsor The Tin on GitHub", destination: AppConfig.supportURL)
+            // No external sponsorship link: tips go through the in-app tip jar below, and App
+            // Review can read a payment link beside it as steering around in-app purchase.
+            // Only when a tip store exists and its offering loaded — a row that opens onto "tips
+            // aren't available" is worse than no row. Quiet by design: one line, Settings only.
+            if app.tipJar.isAvailable {
+                NavigationLink("Leave a tip") { TipJarView(model: app.tipJar) }
             }
             // Shown once the served list has names. Data-driven on purpose: the first listed
             // sponsor makes this appear with no app update, and until then nobody is sent to a
@@ -769,6 +800,48 @@ struct SettingsView: View {
             LabeledContent("Cached images", value: model.sizeText)
             Button("Clear image cache", role: .destructive) { confirmingClear = true }
         }
+    }
+
+    // MARK: Testing
+
+    /// Xcode and (unlocked) TestFlight builds only, never the App Store — see `TestingTools` for
+    /// why this is a runtime gate rather than `#if DEBUG`.
+    @ViewBuilder private var testingSection: some View {
+        if TestingTools.isVisible(channel: channel, unlocked: testingUnlocked) {
+            Section {
+                LabeledContent("Days used", value: "\(UserDefaults.standard.integer(forKey: SupportAsk.activeDaysKey)) of \(SupportAsk.minActiveDays)")
+                LabeledContent("Cards in tin", value: "\(app.collection?.entries.reduce(0) { $0 + $1.qty } ?? 0) of \(SupportAsk.minCards)")
+                LabeledContent("Next tip note", value: supportNextNoteText)
+                Button("Show support ask") {
+                    TestingTools.showSupportAsk()
+                    dismiss()
+                }
+                Button("Reset to first launch", role: .destructive) { confirmingFirstRunReset = true }
+                    .confirmationDialog("Reset prompts and tips to first launch?",
+                                        isPresented: $confirmingFirstRunReset, titleVisibility: .visible) {
+                        Button("Reset", role: .destructive) {
+                            TestingTools.resetToFirstLaunch()
+                            dismiss()
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Your tin, wishlist, backups and settings stay. Swipe the app away and reopen it to finish: tips come back on the next launch.")
+                    }
+                if channel == .testFlight {
+                    Button("Hide testing tools") { testingUnlocked = false; versionTaps = 0 }
+                }
+            } header: {
+                Text("Testing")
+            } footer: {
+                Text("A tip note first appears after \(SupportAsk.minCards) cards and \(SupportAsk.minActiveDays) days of use, then at most every \(Int(SupportPromptModel.cooldown / 86_400)) days (\(Int(SupportPromptModel.dismissedCooldown / 86_400)) after ✕, \(Int(SupportPromptModel.tippedCooldown / 86_400)) after a tip). \"Show support ask\" lets the next one appear now: file a scan, or open Portfolio, Watching or My Cards movers. \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
+            }
+        }
+    }
+
+    /// When the cooldown lets the next tip note appear, for the Testing section.
+    private var supportNextNoteText: String {
+        let next = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: SupportPromptModel.nextEligibleKey))
+        return next <= Date() ? "No cooldown" : next.formatted(date: .abbreviated, time: .shortened)
     }
 
     // MARK: Debug

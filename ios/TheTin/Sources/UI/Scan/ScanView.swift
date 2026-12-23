@@ -130,14 +130,6 @@ struct ScanView: View {
                 .sheet(item: lookedUpBinding) { lookUpSheet($0) }
             }.padding()
         }
-        // A capture you needed feels different from a capture you didn't: the celebratory
-        // `.success` is now spent on a wishlist hit, and a routine card gets a light tick. Only
-        // fires on a capture — the old form buzzed on removals too, because any count change
-        // tripped it.
-        .sensoryFeedback(trigger: staging.drafts.count) { old, new in
-            guard new > old else { return nil }
-            return latestKnowledge?.wanted == true ? .success : .impact(weight: .light)
-        }
         .sheet(isPresented: $model.isReviewPresented) {
             NavigationStack {
                 StagingReviewView(staging: staging, collection: collection, store: store, wants: wants)
@@ -281,9 +273,11 @@ struct ScanView: View {
     @ViewBuilder private func lookUpSheet(_ id: CardID) -> some View {
         if let card = try? store.card(id: id.raw) {
             NavigationStack {
+                // No divider links over the camera: the jump lands on the Tin tab, behind this sheet.
                 CardDetailView(model: CardDetailModel(store: store, card: card,
                                                       history: CatalogPriceHistory(store: store)),
-                               store: store, collection: collection, wants: wants)
+                               store: store, collection: collection, wants: wants,
+                               linksDividers: false)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Done") { Task { await model.clearLookedUpCard() } }
@@ -313,14 +307,15 @@ private struct ConfidenceRing: View {
     }
 }
 
-/// Bottom tray: live count + running value + a Review button. The count-triggered
-/// `.sensoryFeedback` in `ScanView` is the "✓ captured" haptic in the rapid scan loop.
+/// Bottom tray: live count + running value + a Review button. The "✓ captured" haptic of the
+/// rapid scan loop is `ScanModel.onCaptured`, wired up in `ScanTabContainer`.
 private struct StagingTray: View {
     let staging: ScanStagingStore
     let store: CatalogStore
     /// What the tin already knows about the newest capture; nil when the tray is empty.
     let knowledge: ScanKnowledge?
     let onReview: () -> Void
+    @Environment(\.hidesPrices) private var hidesPrices
     private var latestCard: CardRecord? {
         guard let id = staging.drafts.first?.cardId else { return nil }
         return try? store.card(id: id)
@@ -344,11 +339,17 @@ private struct StagingTray: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("^[\(staging.drafts.count) card](inflect: true) staged").font(.subheadline.bold())
+                    .monospacedDigit()
+                    .animatedNumber(Double(staging.drafts.count))
                 // The condition this total is priced at lives in the settings chip at the top of
                 // the screen, which is always visible — repeating it here was one more line in
                 // the viewfinder saying something already on screen.
-                Text(staging.totalUsd, format: .currency(code: "USD"))
-                    .font(.caption).foregroundStyle(.secondary)
+                if !hidesPrices {
+                    Text(staging.totalUsd, format: .currency(code: "USD"))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .animatedNumber(staging.totalUsd)
+                }
                 // Only when there's something to say — a card you neither own nor want stays quiet
                 // so the line means something when it does appear.
                 if let caption = knowledge?.caption {
@@ -371,7 +372,8 @@ private struct StagingTray: View {
     }
 
     private var trayAccessibilityLabel: String {
-        let base = "\(staging.drafts.count) \(staging.drafts.count == 1 ? "card" : "cards") staged, \(staging.totalUsd.formatted(.currency(code: "USD")))"
+        let base = "\(staging.drafts.count) \(staging.drafts.count == 1 ? "card" : "cards") staged"
+            + (hidesPrices ? "" : ", \(staging.totalUsd.formatted(.currency(code: "USD")))")
         guard let caption = knowledge?.caption else { return base }
         return base + ". Latest: " + caption
     }

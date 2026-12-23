@@ -11,9 +11,10 @@
 #   ASC_KEY_ID    key id, e.g. ABCDE12345          [required]
 #   ASC_KEY_PATH  path to AuthKey_<KEY_ID>.p8      [default ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8]
 #
-# Signing is automatic: xcodebuild uses the ASC API key + -allowProvisioningUpdates to
-# create/download the distribution cert and an "iOS App Store" profile for ai.reyes.thetin
-# on first run.
+# Signing is MANUAL for Release (project.yml, scripts/ExportOptions.plist): the machine needs
+# the "Apple Distribution" certificate in its keychain and the profiles "The Tin App Store" and
+# "The Tin Widgets App Store" installed. CI runs this from .github/workflows/ios-testflight.yml
+# on the Mac mini runner, after scripts/testflight-preflight.py picks the build number.
 set -euo pipefail
 
 SCHEME="TheTin"
