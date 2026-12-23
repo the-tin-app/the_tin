@@ -1,7 +1,8 @@
 # tin-backup
 
 Cloudflare Worker on `backupthetin.reyes.ai`. Serves the catalog tiers and scanner pack
-from R2 behind Firebase App Check, and hosts encrypted share lists under `/share/<id>`.
+from R2 behind Firebase App Check, and hosts encrypted share lists under `/share/<id>`, and (once configured) the push price-alert
+token registry under `/push/*` — see `ALERTS.md` at the repo root.
 
 ## Share-list abuse limits
 
