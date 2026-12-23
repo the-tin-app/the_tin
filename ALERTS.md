@@ -1,8 +1,9 @@
 # Cloud features on Cloudflare — plan, and push price alerts
 
-**Status:** plan + first slice of code, 2026-12-23. The server half of push price alerts is
-built and tested on `feat/push-price-alerts`; nothing is deployed, no Cloudflare resource or
-Apple credential exists yet, and the iOS client is not started. This file lives at the repo root
+**Status:** plan + code, 2026-12-23. Push price alerts are built and tested end to end on
+`feat/push-price-alerts` (Worker, nightly trigger, iOS client with an opt-in toggle); nothing is
+deployed, no Cloudflare resource or Apple credential exists yet, and the iOS push entitlement is
+deliberately NOT switched on (see "Turning it on" below). This file lives at the repo root
 beside `SYNC.md` and `SHARING.md` because `docs/` is gitignored by project policy.
 
 Principles carried over from `SYNC.md` / `SHARING.md`, and kept: **no accounts**, **opt-in**,
@@ -52,7 +53,7 @@ never learns what anyone is watching, and the push body contains nothing.
 | APNs token auth (ES256 JWT) and send | `src/apns.ts` | built, tested against a throwaway key |
 | Token registry | **Workers KV**, namespace `PUSH_TOKENS`, key `t/<sha256(token)>` | not created |
 | Trigger | nightly step 8, `functions/scripts/push-fanout.ts` | built, 4 tests |
-| Registration + wake handling + local notification | iOS | **not started** |
+| Opt-in toggle, registration, wake handling, target check, local notification | iOS (`PushRegistration.swift`, `PriceAlerts.swift`, `LocalNotifier.swift`, `AppDelegate.swift`) | built, 26 tests |
 
 **KV, not D1 or Durable Objects.** The registry is a set of independent tiny rows with a TTL;
 no joins, no counters, no coordination. KV gives per-key expiry for free (180 days, renewed on
@@ -76,15 +77,56 @@ Step 8 of `functions/scripts/nightly-entrypoint.sh`, after the tiers are publish
 environment, and a failure only raises the existing ntfy warning; it can never fail the catalog.
 The container's env file needs the two new variables when Tomas is ready.
 
+### Why alerts were removed once, and what is different now
+
+The first alert system was deleted on 2026-08-01 (`74207f3`). Its reasons, and the answer here:
+
+1. **It only ran when the app opened**, so alerts arrived while you were already looking. Now a
+   silent push wakes the app after the nightly publish, with foreground and background-task
+   checks as fallbacks. Still best-effort, which the Settings copy says.
+2. **`price_history` is weekly**, so percentage "movers" reported movement the data cannot
+   corroborate. There are **no movers** in this build, only a card crossing the target the person
+   set, which needs two nightly prices. A test pins that the copy promises no speed.
+3. **Our price is an aggregate market price, not a listing you can buy.** The alert says "Market
+   price $X. Your target was $Y."
+
+If any of those no longer feels right, that is a product call; the code is small to remove.
+
+### iOS client
+
+- **Settings → App → Price alerts** toggle, off by default. Turning it on is what asks for
+  notification permission; refusal leaves it off with a pointer to iOS Settings.
+- On a token, the app `PUT`s it to `/push/register`; turning off sends `DELETE` (retried next
+  foreground if the network failed). Registration renews at most once a day.
+- A silent push, a foreground, or a background task all end in the same place: the catalog install
+  funnel in `AppModel`, which now runs `PriceAlertsService`. It diffs wishlist prices against the
+  last snapshot and posts a **local** notification for each card that crossed its target, edge
+  triggered, skipping cards whose quoted printing changed, and never announcing a crossing that
+  happened while alerts were off.
+- A wake waits at most 24 seconds for the download; if it isn't done, the existing
+  background-processing task is scheduled and iOS finishes it when it likes.
+
+### Turning it on (the one step left in the app)
+
+The shipping app has **no `aps-environment` entitlement and no `remote-notification` background
+mode**, on purpose: Release builds sign manually with the "The Tin App Store" profile, and an
+entitlement the profile lacks fails the archive. So today a build with this branch registers for
+remote notifications, iOS refuses, and the toggle reports "This build can't receive price
+alerts." Once Push Notifications is enabled on the App ID **and the two App Store provisioning
+profiles are regenerated** (app and widget are separate IDs; only the app needs push), add to
+`ios/project.yml`: `remote-notification` under `UIBackgroundModes`, and
+`aps-environment: production` to `TheTin/TheTin.entitlements` (debug builds get development from
+the profile). That change plus a real-device test is the last step before release.
+
 ### APNs setup (Tomas)
 
 1. Developer portal → Keys → create a key with **Apple Push Notifications service (APNs)**.
    Download the `.p8` once. Note its **Key ID** and the account **Team ID**.
 2. Enable **Push Notifications** on the App ID `ai.reyes.thetin`.
-3. iOS (later): add the push entitlement and `UIBackgroundModes: remote-notification` in
-   `project.yml`. Debug builds get `aps-environment` development, so the client must send
-   `env: "sandbox"` for TestFlight-from-Xcode and debug builds and `"production"` for the App
-   Store and TestFlight; the Worker sends each token to the matching APNs host.
+3. Regenerate the app's App Store provisioning profile (and update the signing setup on the Mac
+   mini), then add the entitlement and background mode as described above. The client sends
+   `env: "sandbox"` from debug builds and `"production"` from TestFlight and the App Store; the
+   Worker sends each token to the matching APNs host.
 
 One key serves both hosts. Token-based auth means no yearly certificate renewal.
 
@@ -156,15 +198,17 @@ exists) and a richer renderer; same fragment-key rule, same "no longer shared" r
   is no `tsc` in the repo's Worker setup, so a strict type-check was not run.
 - **KV `list` consistency.** KV is eventually consistent; a token registered in the last minute
   may miss that night's fan-out. Harmless for a daily push.
-- **iOS** was not touched; nothing about wake-up behaviour on real devices is tested.
+- **Real devices.** Nothing about silent-push delivery, wake-up timing or the permission flow was
+  run on a phone; the iOS tests use fakes for the notification centre and the network. The Team ID
+  `GXP2X83CRN` is in `project.yml`; the Key ID and key are not available to me.
 
 ## What Tomas needs to provide
 
-1. APNs auth key (`.p8`), Key ID, Team ID, and Push enabled on the App ID.
+1. APNs auth key (`.p8`) and its Key ID (the Team ID is `GXP2X83CRN`, from `project.yml`), Push enabled on the App ID `ai.reyes.thetin`, and the regenerated App Store provisioning profile.
 2. `npx wrangler kv namespace create PUSH_TOKENS`, then uncomment the `kv_namespaces` block in
    `workers/tin-backup/wrangler.jsonc` with the printed id.
 3. `wrangler secret put APNS_KEY_P8` (paste the PEM), `wrangler secret put PUSH_TRIGGER_SECRET`
    (a long random string), and `APNS_KEY_ID` / `APNS_TEAM_ID` as vars.
 4. `PUSH_FANOUT_URL` and the same `PUSH_TRIGGER_SECRET` in the nightly container's environment.
-5. Decisions: silent-push best-effort is acceptable (above); privacy policy and App Privacy
-   label wording; paid Workers plan before launch.
+5. Decided 2026-12-23: best-effort silent push is acceptable. Still open: privacy policy and App
+   Privacy label wording, and the paid Workers plan before launch.
