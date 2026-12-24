@@ -5,6 +5,20 @@ import SwiftUI
 ///
 /// Same transport and guarantee as wishlist and trade links (SHARING.md): encrypted on the phone,
 /// key in the link's fragment, revocable by "Stop sharing", expires 90 days after its last update.
+/// The switch for the whole-tin view link. Off in shipping builds until the site's `/l/` page that
+/// renders a `collection` link is live (SETUP.md): today's live page reads any link that isn't a
+/// trade list as a wanted list, so a shared tin would arrive as "240 cards wanted". Debug builds
+/// can preview it with the `viewerPreview` default.
+enum TinViewLinkFeature {
+    static var available: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "viewerPreview")
+        #else
+        false
+        #endif
+    }
+}
+
 struct CollectionShareSection: View {
     let shares: LiveShareModel
     let collection: CollectionModel

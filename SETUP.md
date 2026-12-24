@@ -9,6 +9,7 @@ the app hides them (sync, price alerts) or explains they aren't available yet (P
 | **Card pages** (Publish a card's record) | Worker update + one lifecycle rule | — | No: Publish says "isn't available yet" |
 | **Sync** | Worker update + `tin-sync` bucket | — | Yes: `SyncFeature.available` is off |
 | **Price alerts** | Worker update + `PUSH_TOKENS` namespace + 2 secrets | Push key + new profile | Yes: `PushAlertsFeature.available` is off |
+| **Whole-tin view link** | Website update only (from main) | — | Yes: `TinViewLinkFeature.available` is off |
 
 Do the steps in order. Some steps can only be done by **Tomas** (his accounts, his approval, or
 because the repo is public). The others can be done by **Claude** once Tomas says go.
@@ -85,8 +86,11 @@ a Worker deploy that names a bucket or namespace that doesn't exist fails.
    `ios/TheTin/TheTin.entitlements` — add `aps-environment` = `production`.
    **Only after Part 1.3**, or the TestFlight archive fails to sign.
 5. Turn the switches on for release builds: `SyncFeature.available`
-   (`ios/TheTin/Sources/Sync/SyncService.swift`) and `PushAlertsFeature.available`
-   (`ios/TheTin/Sources/Services/PushRegistration.swift`).
+   (`ios/TheTin/Sources/Sync/SyncService.swift`), `PushAlertsFeature.available`
+   (`ios/TheTin/Sources/Services/PushRegistration.swift`) and `TinViewLinkFeature.available`
+   (`ios/TheTin/Sources/UI/Settings/CollectionShareSection.swift`). The last one, the whole-tin
+   view link, needs no Cloudflare or Apple setup, only the website from Part 4: the live `/l/`
+   page shows any link that isn't a trade list as a wanted list.
 6. The privacy policy edits in Part 8, once Tomas has signed off the wording.
 
 Any feature can be left out: skip its lines and its switch stays off.

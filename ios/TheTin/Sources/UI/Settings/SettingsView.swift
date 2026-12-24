@@ -723,7 +723,7 @@ struct SettingsView: View {
                 Button("Restore from backup…") { Task { await prepareManualRestore(backup) } }
             }
         }
-        if let collection = app.collection, let store = app.store {
+        if TinViewLinkFeature.available, let collection = app.collection, let store = app.store {
             CollectionShareSection(shares: app.liveShares, collection: collection, store: store)
         }
         if let sync = app.sync { SyncSettingsSection(sync: sync) }
