@@ -77,6 +77,17 @@ struct StagingReviewView: View {
         .navigationTitle("Review scans")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    NavigationLink {
+                        ShowModeView(staging: staging, collection: collection, store: store)
+                    } label: { Label("Show mode — price this stack", systemImage: "dollarsign.circle") }
+                    NavigationLink {
+                        OpeningLogView(staging: staging, collection: collection, store: store)
+                    } label: { Label("These came from a box I opened", systemImage: "shippingbox.and.arrow.backward") }
+                } label: { Label("More", systemImage: "ellipsis.circle") }
+                .disabled(staging.drafts.isEmpty)
+            }
             // #199: a stack of scans usually goes behind ONE divider, and filing them one row at a
             // time was the whole complaint. Only with 2+ drafts — for one, the row's own "File
             // in…" is the same thing. Dialog anchored on the button for the reason "Clear all"

@@ -13,15 +13,26 @@ struct PriceHistoryChart: View {
     @State private var selectedDate: Date?
 
     enum TimeRange: String, CaseIterable, Identifiable {
-        case m1 = "1M", m3 = "3M", m6 = "6M", all = "All"
+        case m1 = "1M", m3 = "3M", m6 = "6M", m9 = "9M", y1 = "1Y", all = "All"
         var id: String { rawValue }
         var days: Int? {
             switch self {
             case .m1: return 30
             case .m3: return 90
             case .m6: return 180
+            case .m9: return 273
+            case .y1: return 365
             case .all: return nil
             }
+        }
+
+        /// The ranges a series can actually fill: a window the history doesn't reach back to is
+        /// not offered, rather than drawn as a shorter one under a longer label. Two weeks of slack,
+        /// because the history is weekly. "All" is always offered.
+        static func offered(earliest: Date?, latest: Date?) -> [TimeRange] {
+            guard let earliest, let latest else { return [.all] }
+            let span = latest.timeIntervalSince(earliest) / 86_400 + 14
+            return allCases.filter { $0.days.map { Double($0) <= span } ?? true }
         }
     }
 
@@ -70,7 +81,8 @@ struct PriceHistoryChart: View {
         VStack(alignment: .leading, spacing: 8) {
             if showsRangePicker {
                 Picker("Range", selection: $range) {
-                    ForEach(TimeRange.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(TimeRange.offered(earliest: series.first?.points.first?.date,
+                                              latest: anchorDate)) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
             }

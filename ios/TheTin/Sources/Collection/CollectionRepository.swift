@@ -5,6 +5,8 @@ protocol CollectionRepository {
     func entriesStream() -> AsyncStream<[CollectionEntry]>
     @discardableResult func createGroup(name: String) async throws -> String
     func renameGroup(id: String, name: String) async throws
+    /// Overwrite a divider's settings (rule, default place) — everything but its cards.
+    func updateGroup(_ group: CardGroup) async throws
     /// `keepingEntries` moves the group's entries to "No divider" (groupId "") instead of
     /// cascading the delete to them. One transaction either way.
     func deleteGroup(id: String, keepingEntries: Bool) async throws
@@ -37,6 +39,15 @@ protocol CollectionRepository {
     /// compile until each has said what it means to do with sealed.
     func replaceAll(groups: [CardGroup], entries: [CollectionEntry],
                     sealed: [SealedEntry]) async throws
+
+    /// Where cards physically live (COPIES.md). Its own stream, like sealed. `replaceAll` leaves
+    /// places alone — undo and restore rewrite cards, not the furniture they sit in.
+    func placesStream() -> AsyncStream<[Place]>
+    /// Insert or update by id.
+    func savePlace(_ place: Place) async throws
+    /// Deletes the place and clears it from every entry that pointed at it, in one write.
+    func deletePlace(id: String) async throws
+    func replacePlaces(_ places: [Place]) async throws
 }
 
 /// Fully functional fake for tests and previews.
@@ -45,6 +56,8 @@ final class InMemoryCollectionRepository: CollectionRepository {
     private(set) var groups: [CardGroup] = []
     private(set) var entries: [CollectionEntry] = []
     private(set) var sealed: [SealedEntry] = []
+    private(set) var places: [Place] = []
+    private var placeContinuations: [UUID: AsyncStream<[Place]>.Continuation] = [:]
     private var groupContinuations: [UUID: AsyncStream<[CardGroup]>.Continuation] = [:]
     private var entryContinuations: [UUID: AsyncStream<[CollectionEntry]>.Continuation] = [:]
     private var sealedContinuations: [UUID: AsyncStream<[SealedEntry]>.Continuation] = [:]
@@ -92,6 +105,36 @@ final class InMemoryCollectionRepository: CollectionRepository {
         for c in groupContinuations.values { c.yield(groups) }
         for c in entryContinuations.values { c.yield(entries) }
         for c in sealedContinuations.values { c.yield(sealed) }
+        for c in placeContinuations.values { c.yield(places) }
+    }
+
+    nonisolated func placesStream() -> AsyncStream<[Place]> {
+        AsyncStream { continuation in
+            Task { @MainActor in
+                let key = UUID()
+                self.placeContinuations[key] = continuation
+                continuation.onTermination = { _ in
+                    Task { @MainActor in self.placeContinuations[key] = nil }
+                }
+                continuation.yield(self.places)
+            }
+        }
+    }
+
+    func savePlace(_ place: Place) async throws {
+        if let i = places.firstIndex(where: { $0.id == place.id }) { places[i] = place } else { places.append(place) }
+        notify()
+    }
+
+    func deletePlace(id: String) async throws {
+        places.removeAll { $0.id == id }
+        for i in entries.indices where entries[i].place?.placeId == id { entries[i].place = nil }
+        notify()
+    }
+
+    func replacePlaces(_ places: [Place]) async throws {
+        self.places = places
+        notify()
     }
 
     func createGroup(name: String) async throws -> String {
@@ -105,6 +148,12 @@ final class InMemoryCollectionRepository: CollectionRepository {
     func renameGroup(id: String, name: String) async throws {
         guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
         groups[i].name = name
+        notify()
+    }
+
+    func updateGroup(_ group: CardGroup) async throws {
+        guard let i = groups.firstIndex(where: { $0.id == group.id }) else { return }
+        groups[i] = group
         notify()
     }
 

@@ -28,7 +28,7 @@ settings:
     #   - Create the 1.0.7 appStoreVersion record before the first upload; the TestFlight
     #     workflow's preflight (ios/scripts/testflight-preflight.py) fails until it exists.
     #   - The preflight picks the build number (highest in App Store Connect or tag, plus one).
-    MARKETING_VERSION: 1.0.7
+    MARKETING_VERSION: 1.0.8
     CURRENT_PROJECT_VERSION: 1
 packages:
   GRDB:
@@ -179,7 +179,7 @@ targets:
         # Opportunistic background catalog refresh (wishlist price alerts spec 2026-07-14).
         # "fetch" backs the BGAppRefreshTask manifest check; "processing" backs the
         # BGProcessingTask tiered download. Best-effort — iOS schedules these when it likes.
-        UIBackgroundModes: [fetch, processing]
+        UIBackgroundModes: [fetch, processing, remote-notification]
         BGTaskSchedulerPermittedIdentifiers:
           - ai.reyes.thetin.catalog-refresh
           - ai.reyes.thetin.catalog-download

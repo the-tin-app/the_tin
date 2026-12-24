@@ -1,0 +1,110 @@
+import SwiftUI
+
+struct DividerSettingsRequest: Identifiable {
+    /// nil = a new smart divider.
+    var group: CardGroup?
+    var id: String { group?.id ?? "new-smart" }
+}
+
+/// A divider's settings: a smart divider's rule, or an ordinary divider's default place.
+struct DividerSettingsSheet: View {
+    let model: CollectionModel
+    let store: CatalogStore
+    let group: CardGroup?
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var rule = DividerRule()
+    @State private var minValueText = ""
+    @State private var defaultPlaceId = ""
+    @State private var populated = false
+
+    private var isSmart: Bool { group?.isSmart ?? true }
+
+    var body: some View {
+        Form {
+            TextField("Name", text: $name)
+            if isSmart {
+                Section {
+                    TextField("Worth at least (USD)", text: $minValueText).keyboardType(.decimalPad)
+                    optionalPicker("Rarity", values: rarities, selection: $rule.rarity)
+                    optionalPicker("Type", values: types, selection: $rule.type)
+                    Toggle("Graded only", isOn: flag(\.gradedOnly))
+                    Picker("Grader", selection: $rule.grader) {
+                        Text("Any").tag(String?.none)
+                        ForEach(GradingCompany.allCases) { Text($0.label).tag(String?.some($0.rawValue)) }
+                    }
+                    if !model.places.isEmpty {
+                        Picker("Kept in", selection: $rule.placeId) {
+                            Text("Anywhere").tag(String?.none)
+                            ForEach(model.places) { Text($0.name).tag(String?.some($0.id)) }
+                        }
+                    }
+                    Toggle("For trade only", isOn: flag(\.forTradeOnly))
+                    Toggle("Away for grading only", isOn: flag(\.awayForGradingOnly))
+                } header: { Text("Shows every card that matches") } footer: {
+                    Text("A smart divider fills itself and never moves a card — a card can be in it and behind an ordinary divider at once.")
+                }
+            } else if !model.places.isEmpty {
+                Section {
+                    Picker("New cards go in", selection: $defaultPlaceId) {
+                        Text("Nowhere in particular").tag("")
+                        ForEach(model.places) { Text($0.name).tag($0.id) }
+                    }
+                } footer: {
+                    Text("Cards you add behind this divider are recorded as kept there. Cards already here don't change.")
+                }
+            }
+        }
+        .navigationTitle(group == nil ? "New smart divider" : "Divider settings")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { save() }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (isSmart && built.isEmpty))
+            }
+        }
+        .onAppear {
+            guard !populated else { return }
+            populated = true
+            name = group?.name ?? ""
+            rule = group?.rule ?? DividerRule()
+            minValueText = rule.minValueUsd.map { String($0) } ?? ""
+            defaultPlaceId = group?.defaultPlaceId ?? ""
+        }
+    }
+
+    private var built: DividerRule {
+        var r = rule
+        r.minValueUsd = EntryFormView.parseAmount(minValueText)
+        return r
+    }
+
+    private func flag(_ key: WritableKeyPath<DividerRule, Bool?>) -> Binding<Bool> {
+        Binding(get: { rule[keyPath: key] == true }, set: { rule[keyPath: key] = $0 ? true : nil })
+    }
+
+    private func optionalPicker(_ title: String, values: [String], selection: Binding<String?>) -> some View {
+        Picker(title, selection: selection) {
+            Text("Any").tag(String?.none)
+            ForEach(values, id: \.self) { Text($0).tag(String?.some($0)) }
+        }
+    }
+
+    private var tinCards: [CardRecord] { (try? store.cards(ids: Array(Set(model.entries.map(\.cardId))))) ?? [] }
+    private var rarities: [String] { Array(Set(tinCards.compactMap(\.rarity))).sorted() }
+    private var types: [String] { Array(Set(tinCards.flatMap(\.types))).sorted() }
+
+    private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        Task {
+            if var g = group {
+                g.name = trimmed
+                if g.isSmart { g.rule = built } else { g.defaultPlaceId = defaultPlaceId.isEmpty ? nil : defaultPlaceId }
+                await model.saveGroup(g)
+            } else {
+                _ = await model.createSmartGroup(name: trimmed, rule: built)
+            }
+            dismiss()
+        }
+    }
+}

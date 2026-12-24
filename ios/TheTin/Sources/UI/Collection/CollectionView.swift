@@ -13,6 +13,8 @@ final class CollectionModel {
     var photoStore: PhotoStore = .live()
     var stagingPlatesDir: URL = ScanStagingPaths.default().platesDir
     private(set) var groups: [CardGroup] = []
+    /// Where cards physically live — binders, the display case, storage (COPIES.md §1).
+    private(set) var places: [Place] = []
     /// The cards you own. **Sold copies are filtered out of this**, which is what gives roughly
     /// forty consumers — GroupStats, Movers, PortfolioHistory, ScanKnowledge, set completion, the
     /// widget, every grid badge — the right answer without knowing the feature exists.
@@ -97,7 +99,11 @@ final class CollectionModel {
         guard streamTasks.isEmpty else { return }
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.groupsStream() else { return }
-            for await groups in stream { self?.groups = groups }
+            for await groups in stream { self?.groups = groups; self?.recomputeSmartMembers() }
+        })
+        streamTasks.append(Task { [weak self] in
+            guard let stream = self?.repository.placesStream() else { return }
+            for await places in stream { self?.places = places.sorted { $0.sortOrder < $1.sortOrder } }
         })
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.entriesStream() else { return }
@@ -183,6 +189,7 @@ final class CollectionModel {
         var byGroup: [String: [CollectionEntry]] = [:]
         for entry in entries { byGroup[entry.groupId, default: []].append(entry) }
         valuesByGroup = byGroup.mapValues { totalValue($0) }
+        recomputeSmartMembers()
         tinValue = totalValue(entries)
         let forTrade = entries.filter(\.isForTrade)
         tradeEntries = GroupStats.sortedByValueDescending(
@@ -200,7 +207,37 @@ final class CollectionModel {
     }
 
     func entries(in groupId: String) -> [CollectionEntry] {
-        entries.filter { $0.groupId == groupId }
+        if let smart = smartMembers[groupId] { return smart }
+        return entries.filter { $0.groupId == groupId }
+    }
+
+    /// Dividers a card can be filed behind. Smart dividers pick their own members.
+    var fileableGroups: [CardGroup] { groups.filter { !$0.isSmart } }
+    private func isSmart(_ groupId: String) -> Bool { groups.contains { $0.id == groupId && $0.isSmart } }
+
+    /// Members of each smart divider, recomputed with the values (they can depend on price).
+    private(set) var smartMembers: [String: [CollectionEntry]] = [:]
+
+    private func recomputeSmartMembers() {
+        guard groups.contains(where: \.isSmart) else { smartMembers = [:]; return }
+        let ids = Array(Set(entries.map(\.cardId)))
+        let cards = Dictionary(((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        smartMembers = SmartDividers.members(groups: groups, entries: entries, cards: cards,
+                                             value: { [self] in entryValue($0) })
+        for (id, members) in smartMembers { valuesByGroup[id] = totalValue(members) }
+    }
+
+    func saveGroup(_ group: CardGroup) async {
+        await write("save the divider") { try await repository.updateGroup(group) }
+    }
+
+    func createSmartGroup(name: String, rule: DividerRule) async -> String {
+        let id = await createGroup(name: name)
+        guard !id.isEmpty, var g = groups.first(where: { $0.id == id }) ?? Optional(CardGroup(
+            id: id, name: name, sortOrder: (groups.map(\.sortOrder).max() ?? 0) + 1, createdAt: Date())) else { return id }
+        g.rule = rule
+        await saveGroup(g)
+        return id
     }
 
     var allOwnedEntries: [CollectionEntry] { entries.sorted { $0.addedAt > $1.addedAt } }
@@ -321,6 +358,8 @@ final class CollectionModel {
         let message: String
         let groups: [CardGroup]
         let entries: [CollectionEntry]
+        /// Rows the change CREATED (a stack split into pocket-sized copies), removed on undo.
+        var mintedIds: [String] = []
         /// When this offer lapses. Stamped by `offerUndo`, and carried on the offer rather than
         /// left to the toast so the countdown bar stays HONEST: SwiftUI can tear the toast down
         /// and rebuild it mid-window (the entries stream re-evaluates that subtree right after a
@@ -377,8 +416,10 @@ final class CollectionModel {
         undoable = nil
 
         var restoredGroups = groups
-        for group in undone.groups where !restoredGroups.contains(where: { $0.id == group.id }) {
-            restoredGroups.append(group)
+        for group in undone.groups {
+            // Replace when it still exists: filing a divider into a binder can change its settings.
+            if let i = restoredGroups.firstIndex(where: { $0.id == group.id }) { restoredGroups[i] = group }
+            else { restoredGroups.append(group) }
         }
         // The snapshot carries the original sortOrder, so a restored divider lands back in its
         // old position rather than at the end.
@@ -387,7 +428,8 @@ final class CollectionModel {
         // `allEntries`, NOT `entries`: this hands `replaceAll` the complete file. Built from the
         // sold-filtered list it would rewrite the collection without a single sold row in it —
         // pressing Undo would silently delete your entire sale history.
-        var restoredEntries = allEntries
+        let minted = Set(undone.mintedIds)
+        var restoredEntries = allEntries.filter { !minted.contains($0.id) }
         for entry in undone.entries {
             // Overwrite rather than append when the row still exists: deleting a divider "keeping
             // its cards" leaves them behind with groupId "", and this is what files them back.
@@ -423,7 +465,13 @@ final class CollectionModel {
         let group = groups.first { $0.id == id }
         // Snapshot BEFORE the write: with `keepingEntries` these rows survive with groupId "",
         // and the pre-delete copies are what remember which divider they belonged to.
-        let affected = entries.filter { $0.groupId == id }
+        var affected = entries.filter { $0.groupId == id }
+        if !keepingEntries {
+            // Sold rows behind it go too, so check every row, not just the owned ones.
+            let removing = allEntries.filter { $0.groupId == id }
+            guard let off = await takeDownRecords(removing) else { return }
+            affected = affected.map { e in off.first { $0.id == e.id } ?? e }
+        }
         let ok = await write("delete the divider") {
             try await repository.deleteGroup(id: id, keepingEntries: keepingEntries)
         }
@@ -441,13 +489,26 @@ final class CollectionModel {
 
     @discardableResult
     func saveEntry(_ entry: CollectionEntry) async -> Bool {
+        var entry = entry
+        let previous = allEntries.first { $0.id == entry.id }
+        // Nothing is filed behind a smart divider; it picks its own members.
+        if isSmart(entry.groupId) { entry.groupId = previous?.groupId ?? "" }
+        // A new card filed behind a divider that names a place goes there (opt-in per divider).
+        if previous == nil, entry.place == nil,
+           let placeId = groups.first(where: { $0.id == entry.groupId })?.defaultPlaceId,
+           places.contains(where: { $0.id == placeId }) {
+            entry.place = PlaceRef(placeId: placeId)
+        }
         // `allEntries`: a sold row edited from the Gone section is not in `entries`, and looking
         // there would send an existing id down the *add* path — minting a duplicate of a row that
         // already exists rather than updating it.
-        if allEntries.contains(where: { $0.id == entry.id }) {
-            await write("save the card") { try await repository.updateEntry(entry) }
+        if let old = allEntries.first(where: { $0.id == entry.id }) {
+            // The one save every edit passes through, so it's where a move or a condition change
+            // becomes a dated event in the copy's history (COPIES.md, Tomas 2026-12-23).
+            let entry = CopyHistory.recordingChanges(from: old, to: entry)
+            return await write("save the card") { try await repository.updateEntry(entry) }
         } else {
-            await write("save the card") { try await addOrIncrement(entry) }
+            return await write("save the card") { try await addOrIncrement(entry) }
         }
     }
 
@@ -482,7 +543,206 @@ final class CollectionModel {
         await saveEntry(bumped)
     }
 
+    // MARK: Copy IDs and publishing (COPIES.md §4)
+
+    var copyPublisher = CopyPublisher()
+
+    /// Give each of these copies an ID (and its record link) in one write. Returns them as saved;
+    /// an empty array if the write failed, so no label is printed with an ID the tin doesn't hold.
+    func issueCopyIDs(_ copies: [CollectionEntry]) async -> [CollectionEntry] {
+        guard !copies.isEmpty else { return [] }
+        let issued = copies.map { CopyPublishing.issueID($0) }
+        let ok = await write("save the copy IDs") { try await repository.applyEntryEdits(updated: issued, deletedIds: []) }
+        return ok ? issued : []
+    }
+
+    enum PublishFailure: Error { case network }
+
+    /// The public record for one copy: name, set and the box it was pulled from, looked up now.
+    private func publishInputs(_ e: CollectionEntry) -> (name: String?, set: String?, pulledFrom: String?) {
+        let card = try? store.card(id: e.cardId)
+        let set = card.flatMap { try? store.set(id: $0.setId) }?.name
+        let box = e.openedFrom.flatMap { id in allSealed.first { $0.id == id } }.flatMap { sealedProduct($0)?.name }
+        return (card?.name, set, box)
+    }
+
+    /// The record exactly as publishing this copy would upload it — for the preview the owner sees
+    /// first. Built from the same inputs as `publishCopy`, so the preview can't drift from it.
+    func previewRecord(_ entry: CollectionEntry) -> CopyRecord? {
+        let inputs = publishInputs(entry)
+        return try? CopyPublishing.record(for: CopyPublishing.issueID(entry), cardName: inputs.name,
+                                          setName: inputs.set, pulledFrom: inputs.pulledFrom)
+    }
+
+    /// Publish (or bring up to date) one copy's record. Saves the entry only after the upload
+    /// succeeded, so the switch never says "published" for a record that isn't there.
+    @discardableResult
+    func publishCopy(_ entry: CollectionEntry) async -> Bool {
+        let inputs = publishInputs(entry)
+        let published: CollectionEntry
+        do {
+            published = try await copyPublisher.publish(entry, cardName: inputs.name, setName: inputs.set,
+                                                        pulledFrom: inputs.pulledFrom)
+        } catch {
+            writeError = WriteError(message: Self.publishFailureMessage(error))
+            return false
+        }
+        guard published != entry else { return true }
+        return await write("save the card") { try await repository.updateEntry(published) }
+    }
+
+    /// Before published copies leave the tin, take their records down. Once a row is deleted its
+    /// write secret goes with it, and the label would keep showing the record for up to 400 days
+    /// with no way left to stop it. Returns the rows as unpublished (and saved that way, so an
+    /// undo or a failed delete never claims a record that isn't there), or nil — after saying why
+    /// — if a take-down failed, in which case the caller removes nothing.
+    func takeDownRecords(_ rows: [CollectionEntry]) async -> [CollectionEntry]? {
+        var out: [CollectionEntry] = []
+        var changed: [CollectionEntry] = []
+        for e in rows {
+            guard e.copyLink?.isPublished == true else { out.append(e); continue }
+            guard let off = try? await copyPublisher.unpublish(e) else {
+                writeError = WriteError(message: "Couldn't take the public record of \(cardName(e.cardId)) down, so nothing was removed. Check your connection and try again.")
+                return nil
+            }
+            out.append(off); changed.append(off)
+        }
+        if !changed.isEmpty {
+            _ = await write("save the card") { try await repository.applyEntryEdits(updated: changed, deletedIds: []) }
+        }
+        return out
+    }
+
+    /// Keep every published record alive, sold cards included (Tomas, 2026-12-23: "Leave it up").
+    /// The server forgets a record 400 days after its last upload; this re-uploads any older than
+    /// `CopyPublishing.refreshAfter` (300 days). Runs on launch and on every foreground; cheap —
+    /// `publish` returns without a network call for anything recent and unchanged.
+    func refreshDuePublishedCopies(now: Date = Date()) async {
+        let due = allEntries.filter {
+            guard let at = $0.copyLink?.publishedAt else { return false }
+            return now.timeIntervalSince(at) >= CopyPublishing.refreshAfter
+        }
+        for e in due { await refreshPublishedCopy(id: e.id) }
+    }
+
+    /// Why Publish didn't work, in words that point at the right fix. A server without the
+    /// `/copy` route (every Worker before this feature) answers 404 or 405 — that is not the
+    /// owner's connection, and saying so would send them chasing the wrong thing.
+    static func publishFailureMessage(_ error: Error) -> String {
+        switch error as? LiveShareTransportError {
+        case .status(404)?, .status(405)?:
+            return "Publishing isn't available yet — The Tin's server hasn't been updated for it. Nothing was published; your card is unchanged."
+        case .noAppCheck?, .status(401)?:
+            return "Couldn't confirm this is the real The Tin app, so nothing was published. Try again in a minute."
+        default:
+            return "Couldn't publish this card's record — check your connection and try again. Nothing was changed."
+        }
+    }
+
+    @discardableResult
+    func unpublishCopy(_ entry: CollectionEntry) async -> Bool {
+        guard let off = try? await copyPublisher.unpublish(entry) else {
+            writeError = WriteError(message: "Couldn't take this card's record down — check your connection and try again. It is still published.")
+            return false
+        }
+        return await write("save the card") { try await repository.updateEntry(off) }
+    }
+
+    /// After an edit to a published copy: re-upload if what it says changed (or it's old).
+    /// Quiet on failure — the next edit or launch tries again, and the old record stays up.
+    func refreshPublishedCopy(id: String) async {
+        // A sold card stays published: publishing was the owner's choice, and the record says
+        // nothing about the sale. They can unpublish it from the Gone list's edit screen.
+        guard let e = allEntries.first(where: { $0.id == id }), e.copyLink?.isPublished == true else { return }
+        let inputs = publishInputs(e)
+        guard let updated = try? await copyPublisher.publish(e, cardName: inputs.name, setName: inputs.set,
+                                                             pulledFrom: inputs.pulledFrom), updated != e else { return }
+        _ = await write("save the card") { try await repository.updateEntry(updated) }
+    }
+
+    // MARK: Filing into binders (BinderFiling.swift)
+
+    /// Write a filing in one go and offer it back. The undo restores every changed row as it was
+    /// and removes the copies split off stacks, so the tin is exactly as before.
+    @discardableResult
+    func applyFiling(_ r: FilingResult, message: String, groupsBefore: [CardGroup] = []) async -> Bool {
+        guard !r.isEmpty else { return true }
+        let ok = await write("file the cards") { try await repository.applyEntryEdits(updated: r.changed, deletedIds: []) }
+        guard ok else { return false }
+        offerUndo(UndoableDelete(message: message, groups: groupsBefore, entries: r.originals, mintedIds: r.minted))
+        return true
+    }
+
+    /// The plan for "Put these cards in a binder…": the divider's cards in `options.order`.
+    func binderFillPlan(divider groupId: String, binder: Place, options: BinderFill.Options) -> BinderFill.Plan {
+        let cards = entries(in: groupId)
+        let ids = Array(Set(cards.map(\.cardId)))
+        let records = Dictionary(((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var dates: [String: String?] = [:]
+        let dex = options.order == .dex
+            ? ((try? store.dexIds(forCards: ids)) ?? [:]).compactMapValues { $0.min() } : [:]
+        let sorted = TinSorting.sorted(cards, by: options.order, card: { records[$0] },
+                                       setDate: { id in
+                                           if let d = dates[id] { return d }
+                                           let d = (try? self.store.set(id: id))?.releaseDate
+                                           dates[id] = d
+                                           return d
+                                       },
+                                       value: entryValue, dex: { dex[$0] })
+        return BinderFill.plan(sorted, into: binder, all: allEntries, options: options)
+    }
+
+    /// Carry out a fill plan, and optionally make the binder the divider's home for new cards.
+    @discardableResult
+    func fillBinder(_ plan: BinderFill.Plan, binder: Place, divider: CardGroup?, makeHome: Bool) async -> Bool {
+        var before: [CardGroup] = []
+        if makeHome, var g = divider, !g.isSmart, g.defaultPlaceId != binder.id {
+            before = [g]
+            g.defaultPlaceId = binder.id
+            await saveGroup(g)
+        }
+        let n = plan.cardCount
+        return await applyFiling(plan.result, message: "Filed \(n) \(n == 1 ? "card" : "cards") in \(binder.name)",
+                                 groupsBefore: before)
+    }
+
+    // MARK: Places
+
+    func place(_ id: String?) -> Place? { id.flatMap { id in places.first { $0.id == id } } }
+
+    /// Owned copies filed at a place, in page/pocket order.
+    func entries(atPlace id: String) -> [CollectionEntry] {
+        entries.filter { $0.place?.placeId == id }.sorted {
+            ($0.place?.page ?? .max, $0.place?.pocket ?? .max) < ($1.place?.page ?? .max, $1.place?.pocket ?? .max)
+        }
+    }
+
+    @discardableResult
+    func savePlace(_ place: Place) async -> Bool {
+        await write("save the place") { try await repository.savePlace(place) }
+    }
+
+    func createPlace(name: String, kind: PlaceKind, shape: BinderShape?) async -> Place? {
+        let p = Place(id: UUID().uuidString, name: name, kind: kind, shape: kind == .binder ? (shape ?? .default) : nil,
+                      sortOrder: (places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date())
+        return await savePlace(p) ? p : nil
+    }
+
+    /// Cards there keep everything else; they just no longer say where they are.
+    func deletePlace(id: String) async {
+        await write("delete the place") { try await repository.deletePlace(id: id) }
+    }
+
+    /// Put one copy in a pocket (or a place without a pocket). Through `saveEntry`, so the move is
+    /// recorded in the copy's history.
+    func file(_ entry: CollectionEntry, at ref: PlaceRef?) async {
+        var moved = entry
+        moved.place = ref
+        await saveEntry(moved)
+    }
+
     func moveEntry(_ entry: CollectionEntry, toGroup groupId: String) async {
+        guard !isSmart(groupId) else { return }
         var moved = entry
         moved.groupId = groupId
         await saveEntry(moved)
@@ -493,6 +753,7 @@ final class CollectionModel {
     /// exactly as a single add does (`CollectionEntry.isSameCopy`), so bulk refiling can't
     /// re-create the duplicate rows that rule exists to prevent.
     func moveEntries(ids: Set<String>, toGroup groupId: String) async {
+        guard !isSmart(groupId) else { return }
         let moving = entries.filter { ids.contains($0.id) && $0.groupId != groupId }
         guard !moving.isEmpty else { return }
         // Rows already behind the destination divider, plus each arrival as it lands — so two
@@ -588,9 +849,10 @@ final class CollectionModel {
     func deleteEntry(id: String) async {
         // Sold rows are deletable too (from the Gone section), so look in the full list — else
         // the write lands but the undo offer never appears.
-        let removed = allEntries.first { $0.id == id }
+        guard let found = allEntries.first(where: { $0.id == id }) else { return }
+        guard let removed = await takeDownRecords([found])?.first else { return }
         let ok = await write("remove the card") { try await repository.deleteEntry(id: id) }
-        guard ok, let removed else { return }
+        guard ok else { return }
         offerUndo(UndoableDelete(message: "Removed \(cardName(removed.cardId))",
                                  groups: [], entries: [removed]))
     }
@@ -604,6 +866,29 @@ final class CollectionModel {
     /// Sealed has no condition/grade/printing to compare, so "the same product twice" is just a
     /// quantity — which the form already asks for directly.
     @discardableResult
+    /// Log a box opening: each pull is filed as pulled from that box with its share of the box's
+    /// price, then the box is marked opened. Returns the drafts filed, so the tray keeps the rest.
+    func logOpening(of box: SealedEntry, pulls: [ScanDraft], at date: Date = Date()) async -> Set<String> {
+        let (remaining, opened) = OpeningLog.open(box, at: date)
+        let count = pulls.reduce(0) { $0 + $1.qty }
+        let shares = OpeningLog.shares(boxCost: OpeningLog.boxCost(box), pulls: count)
+        var filed = Set<String>()
+        var next = 0
+        for d in pulls {
+            let paid = shares.map { Array($0[next..<(next + d.qty)]).reduce(0, +) }
+            next += d.qty
+            var draft = d
+            draft.acquiredVia = .pulled
+            if await commitScan(draft, to: .tin, pricePaid: paid, acquiredAt: date, openedFrom: opened.id) {
+                filed.insert(d.id)
+            }
+        }
+        guard !filed.isEmpty else { return [] }
+        if let remaining { _ = await saveSealed(remaining) }
+        _ = await saveSealed(opened)
+        return filed
+    }
+
     func saveSealed(_ entry: SealedEntry) async -> Bool {
         if allSealed.contains(where: { $0.id == entry.id }) {
             return await write("save the sealed product") { try await repository.updateSealed(entry) }
@@ -677,7 +962,9 @@ final class CollectionModel {
 
     /// Commit a scanned draft into the owned collection. Returns false on write failure so the
     /// caller can keep the draft in staging and let the user retry. `.tin` = ungrouped (groupId "").
-    func commitScan(_ draft: ScanDraft, to destination: RouteDestination) async -> Bool {
+    func commitScan(_ draft: ScanDraft, to destination: RouteDestination,
+                    pricePaid: Double? = nil, acquiredAt: Date? = nil, acquiredFrom: String? = nil,
+                    openedFrom: String? = nil) async -> Bool {
         let groupId: String
         switch destination {
         case .group(let id): groupId = id
@@ -688,13 +975,14 @@ final class CollectionModel {
             groupId = id
         }
         let entryId = UUID().uuidString
-        let entry = CollectionEntry(id: entryId, cardId: draft.cardId, groupId: groupId,
+        var entry = CollectionEntry(id: entryId, cardId: draft.cardId, groupId: groupId,
                                     qty: draft.qty, condition: draft.condition.rawValue, grade: nil,
-                                    pricePaid: nil, acquiredAt: nil, acquiredFrom: nil, addedAt: Date(),
+                                    pricePaid: pricePaid, acquiredAt: acquiredAt, acquiredFrom: acquiredFrom, addedAt: Date(),
                                     variant: draft.variant.rawValue,
                                     acquiredVia: draft.acquiredVia?.rawValue,
                                     photos: adoptedPlate(draft, entryId: entryId),
                                     centering: draft.centering)
+        entry.openedFrom = openedFrom
         // Same merge rule as every other add path, but this one keeps its own error handling:
         // the review screen re-presents the failure and keeps the draft, so `write`'s global
         // alert would double up on it.
@@ -881,7 +1169,7 @@ struct CollectionView: View {
     /// Where a scanned label goes. Routed through the host (and so through `AppModel.openCard`)
     /// rather than pushed straight onto the path, so scanning a sticker in-app and scanning the
     /// SAME sticker with the system Camera cannot end up behaving differently.
-    var onOpenLabel: ((String, CardHighlight?) -> Void)? = nil
+    var onOpenLabel: ((LabelPayload) -> Void)? = nil
     /// Opens the settings sheet, which the host owns.
     ///
     /// The gear used to be a SECOND `.toolbar` applied by `RootView` over this view. On iPadOS 18
@@ -903,6 +1191,11 @@ struct CollectionView: View {
     @State private var showingLabelScanner = false
     @State private var labelScanError: String?
     @State private var showingReport = false
+    @State private var showingPlaces = false
+    @State private var showingStories = false
+    @State private var dividerSettings: DividerSettingsRequest?
+    @State private var binderFill: BinderFillRequest?
+    @State private var showingGrading = false
     @State private var deletingGroup: CardGroup?
     /// Second-stage confirmation for the one action that destroys cards rather than just a
     /// divider. Set only from the first alert's destructive button.
@@ -1027,6 +1320,14 @@ struct CollectionView: View {
                             Label("Settings", systemImage: "gearshape")
                         }
                     }
+                    Button { showingPlaces = true }
+                        label: { Label("Places", systemImage: "books.vertical") }
+                    Button { dividerSettings = DividerSettingsRequest(group: nil) }
+                        label: { Label("New smart divider", systemImage: "wand.and.stars") }
+                    Button { showingGrading = true }
+                        label: { Label("Grading tracker", systemImage: "shippingbox") }
+                    Button { showingStories = true }
+                        label: { Label("Card stories", systemImage: "book") }
                     Button { showingReport = true }
                         label: { Label("Collection report (PDF)", systemImage: "doc.text") }
                         .disabled(model.entries.isEmpty)
@@ -1154,12 +1455,24 @@ struct CollectionView: View {
         .navigationDestination(for: SharedWantListRoute.self) { route in
             SharedWantListView(payload: route.payload, store: store, collection: model)
         }
+        .navigationDestination(for: TradeMatchRoute.self) { route in
+            TradeMatchView(route: route, store: store, collection: model, wants: wants).keepsPrices()
+        }
         .navigationDestination(for: TradeSessionRoute.self) { route in
             TradeSessionView(model: model, store: store, wants: wants, staging: staging,
-                             backup: backup, offer: route.offer, pack: pack,
+                             backup: backup, offer: route.offer, seedYours: route.yours, pack: pack,
                              onExecuted: onExecutedTrade)
                 .keepsPrices()
         }
+        .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store) }
+        .navigationDestination(isPresented: $showingStories) { YearRecapView(model: model, store: store) }
+        .sheet(item: $binderFill) { req in
+            BinderFillSheet(model: model, store: store, group: req.group)
+        }
+        .sheet(item: $dividerSettings) { req in
+            NavigationStack { DividerSettingsSheet(model: model, store: store, group: req.group) }
+        }
+        .navigationDestination(isPresented: $showingGrading) { GradingTrackerView(model: model, store: store) }
         .navigationDestination(for: TinAllCardsRoute.self) { _ in
             GroupDetailView(model: model, group: nil, store: store, onGetStarted: onGetStarted)
         }
@@ -1227,8 +1540,7 @@ struct CollectionView: View {
             return false
         }
         showingLabelScanner = false
-        onOpenLabel?(payload.cardId,
-                     CardHighlight(printing: payload.printing, condition: payload.condition))
+        onOpenLabel?(payload)
         return true
     }
 
@@ -1372,6 +1684,11 @@ struct CollectionView: View {
             .contextMenu {
                 Button { renameGroupName = group.name; renamingGroupId = group.id }
                     label: { Label("Rename", systemImage: "pencil") }
+                Button { dividerSettings = DividerSettingsRequest(group: group) }
+                    label: { Label(group.isSmart ? "Edit rule…" : "Divider settings…", systemImage: "slider.horizontal.3") }
+                Button { binderFill = BinderFillRequest(group: group) }
+                    label: { Label("Put these cards in a binder…", systemImage: "book.closed") }
+                    .disabled(model.entries(in: group.id).isEmpty)
                 NavigationLink(value: TinPagerRoute(groupId: group.id)) {
                     Label("Flip through cards", systemImage: "rectangle.stack")
                 }

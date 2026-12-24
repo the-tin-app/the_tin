@@ -10,6 +10,8 @@ enum TinSort: String, CaseIterable, Identifiable {
     /// Collector order: set by release date, then the printed number within it.
     case setOldest = "Set order, oldest first", setNewest = "Set order, newest first"
     case rarity = "Rarest first", hp = "Highest HP"
+    /// National Pokédex number, then set order: every Pikachu together, oldest print first.
+    case dex = "Pokédex number"
     var id: String { rawValue }
 }
 
@@ -91,7 +93,8 @@ enum TinSorting {
     ///   - value: the entry's current value, the same figure its row shows.
     static func sorted(_ entries: [CollectionEntry], by sort: TinSort,
                        card: (String) -> CardRecord?, setDate: (String) -> String?,
-                       value: (CollectionEntry) -> Double?) -> [CollectionEntry] {
+                       value: (CollectionEntry) -> Double?,
+                       dex: (String) -> Int? = { _ in nil }) -> [CollectionEntry] {
         func name(_ e: CollectionEntry) -> String { card(e.cardId)?.name ?? e.cardId }
         func byName(_ a: CollectionEntry, _ b: CollectionEntry) -> Bool {
             let order = name(a).localizedStandardCompare(name(b))
@@ -128,6 +131,18 @@ enum TinSorting {
             return entries.sorted {
                 let (ra, rb) = (rarityRank(card($0.cardId)?.rarity), rarityRank(card($1.cardId)?.rarity))
                 return ra == rb ? byName($0, $1) : ra > rb
+            }
+        case .dex:
+            // A card naming several Pokémon (Tag Teams) files under its lowest number. Trainers
+            // and Energy have none and go last, in set order — the back of a Dex binder.
+            let numbers = Dictionary(entries.map { ($0.id, dex($0.cardId)) }, uniquingKeysWith: { a, _ in a })
+            return entries.sorted {
+                switch (numbers[$0.id] ?? nil, numbers[$1.id] ?? nil) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return collectorOrder($0, $1, newestFirst: false)
+                }
             }
         case .hp:
             // Trainers and Energy have no HP; they sink rather than reading as "0 HP".

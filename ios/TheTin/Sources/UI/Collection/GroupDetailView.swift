@@ -397,7 +397,7 @@ struct GroupDetailView: View {
 
     @ViewBuilder private var destinationDialogActions: some View {
         Button("No divider") { move(to: "") }
-        ForEach(model.groups.filter { $0.id != group?.id }) { g in
+        ForEach(model.fileableGroups.filter { $0.id != group?.id }) { g in
             Button(g.name) { move(to: g.id) }
         }
         Button("New divider…") { showingNewDivider = true }
@@ -588,6 +588,13 @@ struct GroupDetailView: View {
                                     Task { await model.markUnsold(entry) }
                                 } label: { Label("Bring back", systemImage: "arrow.uturn.backward") }
                                     .tint(.blue)
+                                // A sold card's record stays up (Tomas: "Leave it up") until its
+                                // owner takes it down — and this is the only place a sold row can.
+                                if entry.copyLink?.isPublished == true {
+                                    Button {
+                                        Task { _ = await model.takeDownRecords([entry]) }
+                                    } label: { Label("Unpublish", systemImage: "eye.slash") }
+                                }
                             }
                             .swipeActions(allowsFullSwipe: false) {
                                 Button("Delete", role: .destructive) {
@@ -783,9 +790,13 @@ struct GroupDetailView: View {
     private func sortedAll(_ entries: [CollectionEntry]) -> [CollectionEntry] {
         // `model.entryValue`, the figure the row prints — an entry the catalog can't price
         // exactly says "no data" and sorts last, rather than sitting mid-list on a hidden estimate.
-        TinSorting.sorted(entries, by: sort, card: card,
-                          setDate: { searchIndex.releaseDate(setId: $0, store: store) },
-                          value: model.entryValue)
+        // One catalog query for the whole list, and only when this sort needs it.
+        let dex = sort == .dex
+            ? ((try? store.dexIds(forCards: Array(Set(entries.map(\.cardId))))) ?? [:]).compactMapValues { $0.min() }
+            : [:]
+        return TinSorting.sorted(entries, by: sort, card: card,
+                                 setDate: { searchIndex.releaseDate(setId: $0, store: store) },
+                                 value: model.entryValue, dex: { dex[$0] })
     }
 
     private func card(_ cardId: String) -> CardRecord? { searchIndex.card(id: cardId, store: store) }

@@ -80,6 +80,49 @@ expired, offline, key cut short — the link is handed to the browser, whose pag
 3. `npm run deploy` in `workers/tin-backup`; Pages deploys `site/` as usual.
 4. Optional: `SHARE_API` env var on Pages to point the page at a non-production Worker.
 
+## Trade match by link — built 2026-12-23 (`feat/trade-match`)
+
+A friend's **want** link and **trade** link, matched against your tin on your phone
+(`Collection/TradeMatch.swift`, `UI/Collection/TradeMatchView.swift`):
+
+- **They have, you want** — their trade list ∩ your wishlist.
+- **You have, they want** — their want list ∩ your unsold cards, trade-marked copies offered first.
+- **Start a trade with these** opens the trade screen with both sides seeded (their matched lines
+  at their stated condition, one copy of each of yours) and priced as usual.
+
+Reached from a shared want list ("Match with their trade list") or a trade opened from a link
+("Match with their want list"); the missing list is pasted on the match screen. **No new endpoint
+and nothing new on the server:** a living link is fetched and decrypted exactly as opening it
+already is, a snapshot link decodes from its own URL, and the match is never saved or sent.
+
+Not built (a product call): a single "match me" link that carries both lists (needs a new payload
+kind, which older apps would bounce to the browser, and a site update), and a short-lived
+rendezvous code so two phones at a table can swap links without pasting.
+
+## Read-only web viewer — built 2026-12-23 (`feat/web-viewer`)
+
+**Settings → Data → "Share a view-only link to your tin"** makes a third living link, kind
+`collection`: every unsold card, grouped by divider in the app's order, with quantity, condition
+and grade. The `/l/<id>#<key>` page renders it with divider headings ("A tin of 240 cards").
+
+- **Same transport, same guarantee.** Per-link key in the fragment, ciphertext on `tin-shares`,
+  revocable, 90-day expiry after the last update, kept current by the same debounced refresh as
+  the other two lists. No Worker change and no new endpoint.
+- **Deliberately not the sync key.** Rendering a sync snapshot would mean giving the browser the
+  sync root key: full read access to the space, every future edit included, revocable only by
+  re-keying every device. A separate living link can be stopped with one tap.
+- **No prices of any kind**, no purchase details, photos or sealed products. `ShareList` already
+  keeps a collection total out of every link; a link to the whole tin is where that matters most.
+- **Older apps** fail to decode the new kind and hand the link to the browser, which is where a
+  collection link should open anyway. The app itself also opens received tin links in the browser.
+- **Payload additions** are optional fields on `ShareList.Item`: `g` (grade label) and `b` (divider
+  name); want and trade links are byte-identical to before.
+
+Limits and open calls for Tomas: the 256 KiB share cap holds roughly 10–15k copies after gzip
+(estimate, not measured); a larger tin gets "too large" — raise the cap for this kind, or
+paginate. Whether market values should be an opt-in toggle is a product call (recommend: no).
+The privacy policy's sharing paragraph should mention that a whole tin can now be shared.
+
 ## Follow-ups (not built)
 
 - Rotate a link ("new link, old one stops working") as one action instead of stop + share.

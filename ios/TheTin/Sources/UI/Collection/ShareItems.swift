@@ -44,4 +44,35 @@ enum ShareItems {
             return trade(entry, card: card, setName: card.flatMap { setNames[$0.setId] })
         }
     }
+
+    /// The whole tin for the view-only web page: every unsold copy, divider by divider in the
+    /// app's own divider order, cards by name within one.
+    ///
+    /// **No prices, of any kind** — not paid, not market, not a total. `ShareList` already keeps a
+    /// collection total out of every link; a link to the whole tin is the one place that rule
+    /// matters most, since a stranger it reaches could otherwise read what the shelf is worth.
+    /// Sealed products and photos are left out too.
+    static func collection(_ model: CollectionModel, store: CatalogStore) -> [ShareList.Item] {
+        let sets = Dictionary(uniqueKeysWithValues: ((try? store.sets()) ?? []).map { ($0.id, $0.name) })
+        let live = model.entries.filter { !$0.isSold }
+        let cards = Dictionary(((try? store.cards(ids: Array(Set(live.map(\.cardId))))) ?? []).map { ($0.id, $0) },
+                               uniquingKeysWith: { a, _ in a })
+        let order = Dictionary(uniqueKeysWithValues: model.groups.map { ($0.id, ($0.sortOrder, $0.name)) })
+        func rank(_ e: CollectionEntry) -> (Int, String) {
+            order[e.groupId].map { ($0.0, $0.1) } ?? (Int.max, "")
+        }
+        return live
+            .sorted {
+                let (a, b) = (rank($0), rank($1))
+                if a != b { return a < b }
+                let (na, nb) = (cards[$0.cardId]?.name ?? $0.cardId, cards[$1.cardId]?.name ?? $1.cardId)
+                return (na, $0.id) < (nb, $1.id)
+            }
+            .map { e in
+                let card = cards[e.cardId]
+                return ShareList.Item(c: e.cardId, n: card?.name, s: card.flatMap { sets[$0.setId] },
+                                      q: e.qty, d: e.conditionValue?.rawValue ?? e.condition,
+                                      g: e.gradeValue?.label, b: order[e.groupId]?.1)
+            }
+    }
 }

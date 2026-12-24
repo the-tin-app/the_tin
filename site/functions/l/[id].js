@@ -24,7 +24,7 @@ export function renderShellHTML({ origin, api }) {
 <meta name="referrer" content="no-referrer">
 <meta property="og:type" content="website">
 <meta property="og:title" content="A card list shared from The Tin">
-<meta property="og:description" content="A live want or trade list from The Tin — a free, open-source Pokémon TCG collection tracker. Open it to see the cards.">
+<meta property="og:description" content="A live card list or collection from The Tin — a free, open-source Pokémon TCG collection tracker. Open it to see the cards.">
 <meta property="og:image" content="${esc(origin)}/assets/icon-512.png">
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#12213f">

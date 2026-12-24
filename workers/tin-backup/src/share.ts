@@ -1,5 +1,14 @@
 import type { Env } from "./index";
-import { guardDelete, guardRead, guardUpload, isExpired } from "./shareLimits";
+import { COPY_TTL_DAYS, SHARE_TTL_DAYS, guardDelete, guardRead, guardUpload, isExpired } from "./shareLimits";
+
+/// One living-object route. Share lists and published copy records are the same thing — an
+/// encrypted blob under a random id, owned by a write secret — differing only in where they are
+/// stored and how long an untouched one lives (the R2 lifecycle rule is per prefix).
+export interface LiveRoute { path: string; prefix: string; ttlDays: number }
+export const SHARE_ROUTE: LiveRoute = { path: "/share/", prefix: "share/", ttlDays: SHARE_TTL_DAYS };
+/// Published copy records (COPIES.md §4): a separate prefix so the 90-day share lifecycle rule
+/// never touches them. Readable only with the key printed in the label's QR fragment.
+export const COPY_ROUTE: LiveRoute = { path: "/copy/", prefix: "copy/", ttlDays: COPY_TTL_DAYS };
 
 /// Living share links: `/share/<id>` holds ONE encrypted want or trade list.
 ///
@@ -76,10 +85,11 @@ export async function handleShare(
   req: Request,
   env: Env,
   verify: (token: string, env: Env) => Promise<boolean>,
+  route: LiveRoute = SHARE_ROUTE,
 ): Promise<Response> {
-  const id = new URL(req.url).pathname.slice("/share/".length);
+  const id = new URL(req.url).pathname.slice(route.path.length);
   if (!ID.test(id)) return json(404, { error: "not_found" });
-  const key = `share/${id}`;
+  const key = `${route.prefix}${id}`;
 
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 
@@ -89,7 +99,7 @@ export async function handleShare(
     const ifNoneMatch = req.headers.get("if-none-match");
     const obj = await env.SHARES.get(key, ifNoneMatch ? { onlyIf: { etagDoesNotMatch: ifNoneMatch.replaceAll('"', "") } } : undefined);
     // Lifecycle deletion can lag up to a day past the TTL; don't serve in that gap.
-    if (!obj || isExpired(obj.uploaded)) return json(404, { error: "not_found" });
+    if (!obj || isExpired(obj.uploaded, Date.now(), route.ttlDays)) return json(404, { error: "not_found" });
     const headers = {
       ...CORS,
       "content-type": "application/octet-stream",

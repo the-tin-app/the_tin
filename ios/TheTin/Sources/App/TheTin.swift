@@ -27,6 +27,7 @@ enum Appearance: String, CaseIterable {
 
 @main
 struct TheTin: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
@@ -51,6 +52,16 @@ struct TheTin: App {
         // Siri / Shortcuts / the Action button. Installed here rather than in a view so a cold
         // launch straight from an intent has somewhere to deliver before any body runs.
         MainActor.assumeIsolated { IntentRouter.shared.install { model.openIntentRoute($0) } }
+        // Push price alerts. Installed here, not in a view: a silent push can launch the app in the
+        // background with no scene, and the delegate callbacks still need somewhere to land.
+        if !isTesting {
+            ForegroundBanner.shared.install()
+            MainActor.assumeIsolated {
+                PushHooks.shared.onToken = { token in Task { await model.pushAlerts.didReceiveDeviceToken(token) } }
+                PushHooks.shared.onRegistrationFailure = { model.pushAlerts.didFailToRegister($0) }
+                PushHooks.shared.onWake = { await model.handlePushWake() }
+            }
+        }
     }
 
     var body: some Scene {
@@ -86,6 +97,10 @@ struct TheTin: App {
             // foreground instead of waiting for the next cold launch.
             if scenePhase == .active {
                 Task { await model.refreshIfStale() }
+                // Published card records expire 400 days after their last upload; keep them up.
+                Task { await model.collection?.refreshDuePublishedCopies() }
+                Task { await model.sync?.syncNow() }
+                if !BackgroundRefresh.isTesting { Task { await model.pushAlerts.appDidBecomeActive() } }
                 // A day of use for the support row's timing. Skipped under XCTest like the tips.
                 if !BackgroundRefresh.isTesting { SupportAsk.recordActiveDay() }
             }

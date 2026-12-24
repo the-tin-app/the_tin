@@ -72,7 +72,16 @@ enum LabelSheet {
         entries.filter { !$0.isSold }.flatMap { entry -> [LabelItem] in
             let card = cards[entry.cardId]
             let setLine = card.map { "\(setNames[$0.setId] ?? $0.setId) · #\($0.number)" } ?? ""
-            let detail = [entry.variantValue?.label, entry.condition, entry.gradeValue?.label]
+            // A copy with an owner's ID says whose words the condition is — never worded like a
+            // grading company's cert (COPIES.md §4).
+            let condition = entry.copyId != nil && entry.grade == nil
+                ? entry.condition.map { "\($0) (owner's)" } : entry.condition
+            let grade = entry.gradeValue.map { g in
+                [entry.graderValue.map(\.label), entry.gradeLabel ?? String(g.rawValue.dropFirst(3))]
+                    .compactMap { $0 }.joined(separator: " ")
+            }
+            let detail = [entry.variantValue?.label, entry.grade == nil ? condition : nil, grade,
+                          entry.copyId.map { "ID \($0)" }]
                 .compactMap { $0 }.joined(separator: " · ")
             let item = LabelItem(id: entry.id, name: card?.name ?? entry.cardId,
                                  setLine: setLine, detail: detail,
@@ -110,9 +119,15 @@ enum LabelSheet {
     /// Correction level M: the standard trade-off, and the payload is short enough that it costs
     /// no extra version. Raise to Q only if a real print scans unreliably.
     static func qrImage(for url: URL, size: CGFloat) -> UIImage? {
+        qrImage(text: url.absoluteString, size: size, correction: "M")
+    }
+
+    /// Any text as a QR. The sync recovery page uses Q (25% recoverable): it is one code on a
+    /// whole page, so the extra modules cost nothing, and a page kept in a drawer gets creased.
+    static func qrImage(text: String, size: CGFloat, correction: String = "Q") -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(url.absoluteString.utf8)
-        filter.correctionLevel = "M"
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = correction
         guard let output = filter.outputImage, output.extent.width > 0 else { return nil }
         let scale = size / output.extent.width
         let scaled = output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))

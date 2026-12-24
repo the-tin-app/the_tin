@@ -198,7 +198,7 @@ private struct EntryCardPage: View {
                 if entry.groupId != "" {
                     Button("No divider") { Task { await model.moveEntry(entry, toGroup: "") } }
                 }
-                ForEach(model.groups.filter { $0.id != entry.groupId }) { g in
+                ForEach(model.fileableGroups.filter { $0.id != entry.groupId }) { g in
                     Button(g.name) { Task { await model.moveEntry(entry, toGroup: g.id) } }
                 }
             } label: { Label("Move to…", systemImage: "arrow.turn.up.right") }

@@ -63,13 +63,32 @@ struct EntryFormView: View {
     @State private var baseline: [String] = []
     @State private var confirmingDiscard = false
     @State private var confirmingRemove = false
+    // The physical copy (COPIES.md).
+    @State private var placeId: String = ""
+    @State private var inPocket = false
+    @State private var page = 1
+    @State private var pocket = 1
+    @State private var grader: GradingCompany = .psa
+    @State private var gradeLabel = ""
+    @State private var certNumber = ""
+    @State private var note = ""
+
+    private var collection: CollectionModel? { app?.collection }
+    private var places: [Place] { collection?.places ?? [] }
+    private var selectedPlace: Place? { places.first { $0.id == placeId } }
+    /// The copy as stored right now (publishing writes straight to the model, not through Save).
+    private var stored: CollectionEntry? { collection?.allEntries.first { $0.id == entryId } }
+    @State private var publishing = false
+    /// The record shown before publishing (or, once published, what the label shows).
+    @State private var previewing: PreviewedRecord?
 
     private var snapshot: [String] {
         [groupId, newGroupName, String(qty), condition.rawValue, variant.rawValue,
          grade.map(String.init(describing:)) ?? "", pricePaidText, gradingFeeText,
          hasAcquiredDate ? acquiredAt.description : "", acquiredFrom, String(forTrade),
          acquiredVia?.rawValue ?? "", photos.all.joined(separator: ","),
-         centering?.summary ?? ""]
+         centering?.summary ?? "", placeId, String(inPocket), String(page), String(pocket),
+         grader.rawValue, gradeLabel, certNumber, note]
     }
     private var isDirty: Bool { snapshot != baseline }
 
@@ -84,7 +103,7 @@ struct EntryFormView: View {
                 } else if !groups.isEmpty {
                     Picker("Divider", selection: $groupId) {
                         Text("No divider").tag("")
-                        ForEach(groups) { Text($0.name).tag($0.id) }
+                        ForEach(groups.filter { !$0.isSmart }) { Text($0.name).tag($0.id) }
                     }
                 }
                 Stepper("Quantity: \(qty)", value: $qty, in: 1...999)
@@ -131,6 +150,58 @@ struct EntryFormView: View {
                 // nothing to clear and the keyboard stays up (a Form gives no tap-outside).
                 TextField("Acquired from (shop, show, trade…)", text: $acquiredFrom)
                     .focused($fieldFocused)
+            }
+            if grade != nil {
+                Section {
+                    Picker("Graded by", selection: $grader) {
+                        ForEach(GradingCompany.allCases) { Text($0.label).tag($0) }
+                    }
+                    TextField("Grader's label (e.g. 9.5, Pristine 10)", text: $gradeLabel)
+                        .focused($fieldFocused)
+                    TextField("Cert number", text: $certNumber)
+                        .focused($fieldFocused)
+                } header: {
+                    Text("Slab")
+                } footer: {
+                    if grader != .psa {
+                        Text("Valued at the raw Near Mint price until the catalog has \(grader.label) prices, so this can undervalue the slab.")
+                    }
+                }
+            }
+            if !places.isEmpty {
+                Section {
+                    Picker("Where it is", selection: $placeId) {
+                        Text("Not recorded").tag("")
+                        ForEach(places) { Text($0.name).tag($0.id) }
+                    }
+                    if let place = selectedPlace, place.kind == .binder, qty == 1 {
+                        Toggle("In a specific pocket", isOn: $inPocket)
+                        if inPocket {
+                            Stepper("Page \(page)", value: $page, in: 1...500)
+                            Stepper("Pocket \(pocket) \(pocketPosition(place))", value: $pocket,
+                                    in: 1...max(1, (place.shape ?? .default).rows * (place.shape ?? .default).cols))
+                        }
+                    }
+                } footer: {
+                    if selectedPlace?.kind == .binder, qty > 1 {
+                        Text("A pocket holds one card. Split this stack to file each copy in its own pocket.")
+                    }
+                }
+            }
+            Section("Story") {
+                TextField("Where it came from, why it matters…", text: $note, axis: .vertical)
+                    .lineLimit(2...6)
+                    .focused($fieldFocused)
+                if let existing, qty == 1 {
+                    NavigationLink {
+                        CopyHistoryView(entryId: existing.id, cardName: card.name)
+                    } label: {
+                        Label("History", systemImage: "clock.arrow.circlepath")
+                    }
+                }
+            }
+            if let stored, stored.qty == 1, CopyPublishing.idsEnabled || stored.copyId != nil {
+                copyIDSection(stored)
             }
             Section {
                 Toggle("Available to trade", isOn: $forTrade)
@@ -267,6 +338,64 @@ struct EntryFormView: View {
         return c.rawValue
     }
 
+    /// The owner's ID for this card and whether its record is public (COPIES.md §4, Tomas
+    /// 2026-12-23: "Only if I publish it"). Acts immediately, like a switch in Settings — it is
+    /// not part of the form's Save, because it talks to the network.
+    @ViewBuilder private func copyIDSection(_ e: CollectionEntry) -> some View {
+        Section {
+            if let id = e.copyId {
+                LabeledContent("Copy ID", value: id)
+                Toggle(isOn: Binding(
+                    get: { e.copyLink?.isPublished == true },
+                    set: { on in
+                        // On goes through the preview first: nothing is uploaded until the owner
+                        // has seen the page and pressed Publish. Off takes it down at once.
+                        if on { previewing = collection?.previewRecord(e).map(PreviewedRecord.init) ; return }
+                        publishing = true
+                        Task {
+                            await collection?.unpublishCopy(e)
+                            publishing = false
+                        }
+                    })) {
+                    HStack {
+                        Text("Publish this card's record")
+                        if publishing { ProgressView() }
+                    }
+                }
+                .disabled(publishing)
+                if e.copyLink?.isPublished == true {
+                    Button("See the public page") { previewing = collection?.previewRecord(e).map(PreviewedRecord.init) }
+                }
+            } else {
+                Button("Give this card an ID") {
+                    Task { _ = await collection?.issueCopyIDs([e]) }
+                }
+            }
+        } header: {
+            Text("Copy ID")
+        } footer: {
+            Text(e.copyLink?.isPublished == true
+                 ? "Anyone who scans this card's label sees its name, set, printing, your condition, grade, grader, cert, when and how you got it, and its grading and condition history. Never where it's kept, what you paid, who from, or your notes. Turn off to take it down; the label goes back to the ordinary card page."
+                 : "Off: scanning this card's label shows the ordinary card page. Turn on to see the page first, then publish it for anyone holding the label. Labels you've already printed start showing it — no reprint.")
+        }
+        .sheet(item: $previewing) { p in
+            PublishPreviewSheet(record: p.record, alreadyPublished: e.copyLink?.isPublished == true) {
+                publishing = true
+                // Publish the copy as stored now, not the one this section was drawn with.
+                if let current = collection?.allEntries.first(where: { $0.id == e.id }) {
+                    await collection?.publishCopy(current)
+                }
+                publishing = false
+            }
+        }
+    }
+
+    /// "(row 2, col 1)" for the pocket stepper — people count pockets by where they sit.
+    private func pocketPosition(_ place: Place) -> String {
+        let cols = (place.shape ?? .default).cols
+        return "· row \((pocket - 1) / cols + 1), col \((pocket - 1) % cols + 1)"
+    }
+
     private func populate() {
         entryId = existing?.id ?? UUID().uuidString
         photos = existing?.photos ?? EntryPhotos()
@@ -285,6 +414,14 @@ struct EntryFormView: View {
             forTrade = existing.isForTrade
             wasForTrade = existing.isForTrade
             acquiredVia = existing.acquiredViaValue
+            placeId = existing.place?.placeId ?? ""
+            inPocket = existing.place?.pocket != nil
+            page = (existing.place?.page ?? 0) + 1
+            pocket = (existing.place?.pocket ?? 0) + 1
+            grader = existing.graderValue ?? .psa
+            gradeLabel = existing.gradeLabel ?? ""
+            certNumber = existing.certNumber ?? ""
+            note = existing.note ?? ""
         } else {
             // New entries default to the tin itself, matching the scanner — filing behind a
             // divider is a choice, never a requirement.
@@ -311,7 +448,12 @@ struct EntryFormView: View {
                 // is lost and Save can be retried.
                 guard !resolvedGroupId.isEmpty else { return }
             }
-            let entry = CollectionEntry(
+            // Start from the copy AS STORED NOW, not as it was when the form opened: the history
+            // screen pushed from this form writes events straight to the model, and a fresh
+            // `CollectionEntry` here would silently drop every field the form doesn't show —
+            // place, cert, copy ID, history, the published record link.
+            let base = collection?.allEntries.first { $0.id == entryId } ?? existing
+            var entry = CollectionEntry(
                 id: entryId,
                 cardId: card.id,
                 groupId: resolvedGroupId,
@@ -345,7 +487,30 @@ struct EntryFormView: View {
                 // Same nil-when-absent rule as `photos`: an unmeasured entry stays byte-identical
                 // to what it was before this field existed.
                 centering: centering)
+            if let base {
+                entry.copyId = base.copyId
+                entry.copyLink = base.copyLink
+                entry.events = base.events
+                entry.openedFrom = base.openedFrom
+            }
+            entry.place = placeId.isEmpty ? nil
+                : PlaceRef(placeId: placeId,
+                           page: inPocket && selectedPlace?.kind == .binder && qty == 1 ? page - 1 : nil,
+                           pocket: inPocket && selectedPlace?.kind == .binder && qty == 1 ? pocket - 1 : nil)
+            if grade != nil {
+                // nil for PSA, so a row that was never given a grader stays byte-identical.
+                entry.grader = grader == .psa ? nil : grader.rawValue
+                entry.gradeLabel = gradeLabel.isEmpty ? nil : gradeLabel
+                entry.certNumber = certNumber.isEmpty ? nil : certNumber
+            } else {
+                entry.certNumber = nil
+            }
+            let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry.note = trimmedNote.isEmpty ? nil : trimmedNote
             guard await onSave(entry) else { return }
+            if entry.copyLink?.isPublished == true, let collection {
+                Task { await collection.refreshPublishedCopy(id: entry.id) }
+            }
             // Fired here, not via `.sensoryFeedback`: this view is torn down by the next line, and
             // a trigger on a dismissing view never plays.
             Haptics.success()
@@ -368,4 +533,10 @@ struct EntryFormView: View {
         return (try? Double(t, format: .number))
             ?? Double(t.replacingOccurrences(of: ",", with: "."))
     }
+}
+
+/// `CopyRecord` for `.sheet(item:)`.
+struct PreviewedRecord: Identifiable {
+    let record: CopyRecord
+    var id: String { record.i }
 }

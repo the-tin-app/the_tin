@@ -430,7 +430,10 @@ struct CardDetailView: View {
                 // compute() returns nil (no PSA rows, no graded prices, or no baseline).
                 if let roi = gradingROI, !hidesPrices {
                     gradeItSection(roi)
+                    GraphExplainer(text: GradingTips.Graph.gradeIt)
                 }
+
+                gradingTipsSection
 
                 // Graded population by company — collapsed by default at the bottom; most people
                 // don't dig into grade distributions. PSA/CGC/Beckett/SGC share one section via a
@@ -454,6 +457,7 @@ struct CardDetailView: View {
                                 ForEach(selected.rows) { row in
                                     PopulationBar(grade: row.displayGrade, count: row.count, maxCount: maxCount)
                                 }
+                                GraphExplainer(text: GradingTips.Graph.population)
                                 if currentPrinting != nil {
                                     Text("Population counts are for the card overall — graders don't split printings here.")
                                         .font(.caption2).foregroundStyle(.tertiary)
@@ -817,6 +821,24 @@ struct CardDetailView: View {
         if !hidesPrices { priceHistory }
     }
 
+    /// Tips for grading this card, each labelled with what it rests on (COPIES.md §6).
+    @ViewBuilder private var gradingTipsSection: some View {
+        let tips = GradingTips.forCard(psa: model.population, year: model.year.flatMap(Int.init))
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(tips) { tip in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tip.basis.label.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(tip.text).font(.subheadline)
+                    }
+                }
+            }
+            .padding(.top, 6)
+        } label: {
+            Text("Grading tips").font(.headline)
+        }
+    }
+
     @ViewBuilder private var priceHistory: some View {
         switch model.historyState {
         case .loading:
@@ -830,6 +852,7 @@ struct CardDetailView: View {
                 }
                 Text("Weekly market price").font(.caption).foregroundStyle(.secondary)
                 PriceHistoryChart(series: series)
+                GraphExplainer(text: GradingTips.Graph.priceHistory)
                 if currentPrinting != nil {
                     Text("History is for the card overall — PPT has no per-printing history.")
                         .font(.caption2).foregroundStyle(.tertiary)

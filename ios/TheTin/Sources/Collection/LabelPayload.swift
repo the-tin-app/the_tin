@@ -30,6 +30,18 @@ struct LabelPayload: Equatable {
     /// The exact copy. nil, or an id this device doesn't know, means "this card, this printing,
     /// this condition" — never an error.
     let entryId: String?
+    /// `i`: the owner-issued copy ID (COPIES.md §4), when the copy has one.
+    var copyId: String? = nil
+    /// The published record's object id and key, from the fragment `#r=<id>.<key>`. Present on
+    /// every label of a copy that has an ID, published or not — publishing later makes the same
+    /// sticker show the record, with no reprint.
+    var record: (id: String, key: String)? = nil
+
+    static func == (a: LabelPayload, b: LabelPayload) -> Bool {
+        a.cardId == b.cardId && a.printing == b.printing && a.condition == b.condition
+            && a.entryId == b.entryId && a.copyId == b.copyId
+            && a.record?.id == b.record?.id && a.record?.key == b.record?.key
+    }
 
     /// The payload format this build writes. Bump only alongside rules 2–4 above.
     static let version = 1
@@ -49,7 +61,8 @@ struct LabelPayload: Equatable {
     /// A card id alone can NEVER get the page there: `image_base` is an opaque TCGdex asset path
     /// whose serie segment isn't in the id, and cards TCGdex lacks fall back to the TCGplayer CDN.
     static func url(cardId: String, printing: CardVariant?, condition: CardCondition?,
-                    entryId: String?, name: String? = nil, imageURL: String? = nil) -> URL {
+                    entryId: String?, name: String? = nil, imageURL: String? = nil,
+                    copyId: String? = nil, recordFragment: String? = nil) -> URL {
         var components = URLComponents()
         components.scheme = "https"
         components.host = host
@@ -64,6 +77,8 @@ struct LabelPayload: Equatable {
         if let printing { items.append(URLQueryItem(name: "p", value: printing.rawValue)) }
         if let condition { items.append(URLQueryItem(name: "c", value: condition.rawValue)) }
         if let entryId { items.append(URLQueryItem(name: "e", value: entryId)) }
+        // `i` is a NEW letter (rule 3). Before `n`/`img`: it identifies the copy, they decorate it.
+        if let copyId { items.append(URLQueryItem(name: "i", value: copyId)) }
         // LAST, and capped. Every character here costs QR modules, and this is the one parameter
         // nothing functional depends on — so it is the first thing to sacrifice if a code ever
         // scans unreliably, and it must never push the id or the copy's facts out of a short code.
@@ -74,6 +89,9 @@ struct LabelPayload: Equatable {
         // and the most droppable, so it sits where sacrificing it costs the least.
         if let imageURL, !imageURL.isEmpty { items.append(URLQueryItem(name: "img", value: imageURL)) }
         components.queryItems = items
+        // The record key goes in the FRAGMENT: browsers never send it, so the server (and every
+        // log) sees only the object id, and only a label holder can read a published record.
+        if let recordFragment { components.fragment = recordFragment }
         return components.url!
     }
 
@@ -87,7 +105,8 @@ struct LabelPayload: Equatable {
     static func url(for entry: CollectionEntry, name: String? = nil,
                     imageURL: String? = nil) -> URL {
         url(cardId: entry.cardId, printing: entry.variantValue,
-            condition: entry.conditionValue, entryId: entry.id, name: name, imageURL: imageURL)
+            condition: entry.conditionValue, entryId: entry.id, name: name, imageURL: imageURL,
+            copyId: entry.copyId, recordFragment: entry.copyId == nil ? nil : entry.copyLink?.fragment)
     }
 
     /// nil when this isn't a card link at all. A card link with nothing else on it is valid and
@@ -114,7 +133,9 @@ struct LabelPayload: Equatable {
         return LabelPayload(cardId: cardId,
                             printing: value("p").flatMap(CardVariant.init(rawValue:)),
                             condition: value("c").flatMap(CardCondition.init(rawValue:)),
-                            entryId: value("e"))
+                            entryId: value("e"),
+                            copyId: value("i").flatMap(CopyID.normalize),
+                            record: CopyLink.parse(fragment: url.fragment))
     }
 }
 

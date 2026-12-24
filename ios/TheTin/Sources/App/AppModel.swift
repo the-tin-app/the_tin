@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import os
 
 @MainActor @Observable
@@ -31,6 +32,14 @@ final class AppModel {
     /// The want list's and trade list's living share links (`LiveShare`). Created eagerly: it is
     /// a Keychain read and nothing more until the user creates a link.
     let liveShares = LiveShareModel()
+    /// Opt-in push price alerts (ALERTS.md): permission, token registration, opting out.
+    /// Constructed eagerly like `liveShares`; it does nothing until the person turns alerts on.
+    let pushAlerts = PushAlertsModel(
+        registerForRemote: { UIApplication.shared.registerForRemoteNotifications() },
+        unregisterForRemote: { UIApplication.shared.unregisterForRemoteNotifications() })
+    /// Checks wishlist targets after each catalog install. nil in tests and previews, so an
+    /// install under test never reads wants.json or writes a snapshot.
+    var priceAlerts: PriceAlertsService?
     private(set) var catalogState: CatalogState?
     /// Which remote served the most recent catalog operation (nil until the first update runs).
     private(set) var activeSource: CatalogSource?
@@ -152,6 +161,30 @@ final class AppModel {
         pinnedRouteToken += 1
     }
 
+    /// Someone else's published copy record, from a label just scanned or opened. RootView shows
+    /// it over the card page. nil = nothing to show (not published, or the copy is in my tin).
+    var presentedCopyRecord: PreviewedRecord?
+    /// Injectable for tests; production reads `/copy/<id>` on the Worker.
+    var copyRecordFetch: (String) async throws -> Data? = { try await CopyPublishing.fetch(id: $0) }
+
+    /// Every way into a printed label — the system Camera's universal link and both in-app
+    /// scanners — lands here: the card opens as it always has, and if the label carries a record
+    /// link for a copy that isn't mine, its owner's published record is fetched and shown on top.
+    /// Not published (404), offline, or a bad key: only the card page, exactly as before.
+    func openLabel(_ payload: LabelPayload) {
+        openCard(id: payload.cardId,
+                 highlight: CardHighlight(printing: payload.printing, condition: payload.condition))
+        guard let link = payload.record else { return }
+        // My own copy: its full history is already in the app, under the card.
+        if collection?.allEntries.contains(where: { $0.copyLink?.id == link.id }) == true { return }
+        let fetch = copyRecordFetch
+        Task { @MainActor in
+            if let record = await CopyPublishing.lookUp(payload, fetch: fetch) {
+                presentedCopyRecord = PreviewedRecord(record: record)
+            }
+        }
+    }
+
     func openCard(id: String, highlight: CardHighlight? = nil) {
         // Recorded HERE so every route in is captured, not just the deep-link one. A trail with a
         // preceding "handleDeepLink" line came from a universal link; one without came from an
@@ -231,6 +264,9 @@ final class AppModel {
         switch payload.k {
         case .trade: openTradeOffer(payload)
         case .want: openWantList(payload)
+        // Someone's whole tin is a web page (the viewer), not a screen in this app. A living link
+        // is handed back to the browser in `openLiveLink`; a snapshot of one is never made.
+        case .collection: break
         }
     }
 
@@ -258,7 +294,9 @@ final class AppModel {
                     self.openInBrowser(url)   // revoked or expired: the page says so
                     return
                 }
-                self.openSharedList(try LiveShare.openPayload(blob, id: id, key: key))
+                let payload = try LiveShare.openPayload(blob, id: id, key: key)
+                if payload.k == .collection { self.openInBrowser(url); return }
+                self.openSharedList(payload)
             } catch {
                 guard !Task.isCancelled else { return }
                 self.openInBrowser(url)
@@ -345,14 +383,15 @@ final class AppModel {
         // printed contract, and tightening the deep-link handler to match is a behaviour change
         // this feature has no business making.
         let payload = LabelPayload.parse(url)
-        let id = payload?.cardId ?? parts[2]
-        openCard(id: id,
-                 highlight: payload.flatMap { CardHighlight(printing: $0.printing,
-                                                            condition: $0.condition) })
+        if let payload { openLabel(payload); return }
+        openCard(id: parts[2])
     }
     /// iCloud backup of the local collection/wishlist. nil in catalog-only unit tests
     /// (`skipFirebase`) — every consumer must tolerate nil.
     private(set) var backup: BackupService?
+    /// Encrypted sync (SYNC.md). nil unless `SyncFeature.available` — a debug-only preview until
+    /// the `tin-sync` bucket exists. Every consumer must tolerate nil.
+    private(set) var sync: SyncService?
     let network = NetworkMonitor()
     /// Create-once local repository instances (see the guard in `start()`): `BackupService`
     /// subscribes to whichever instances exist on first entry, so `retry()` re-entering `start()`
@@ -392,11 +431,16 @@ final class AppModel {
     /// Exactly TWO sources, deliberately: a third is how that invariant gets broken.
     @MainActor static func makeDefault(skipFirebase: Bool) -> AppModel {
         let backup = backupRemote()
+        let model: AppModel
         if let selfHosted = selfHostedRemote() {
-            return AppModel(remote: selfHosted, fallback: backup,
-                            primarySource: .selfHosted, skipFirebase: skipFirebase)
+            model = AppModel(remote: selfHosted, fallback: backup,
+                             primarySource: .selfHosted, skipFirebase: skipFirebase)
+        } else {
+            model = AppModel(remote: backup, primarySource: .backup, skipFirebase: skipFirebase)
         }
-        return AppModel(remote: backup, primarySource: .backup, skipFirebase: skipFirebase)
+        // Not under test: an install there must not read wants.json or write a snapshot.
+        if !skipFirebase { model.priceAlerts = PriceAlertsService() }
+        return model
     }
 
     init(remote: CatalogRemote,
@@ -431,8 +475,32 @@ final class AppModel {
             // same funnel that installed — so no call path (foreground start, tier switch,
             // background refresh, BG tasks) can forget and serve a dead handle for the session.
             reopenStore()
+            // Wishlist price alerts ride the same funnel as every install, so the silent-push
+            // wake, the foreground catch-up and both background tasks all run the check.
+            await runPriceAlerts()
         }
         return outcome
+    }
+
+    private func runPriceAlerts() async {
+        guard let priceAlerts, let version = updater.installedState()?.version else { return }
+        await priceAlerts.runAfterInstall(version: version, dbPath: paths.databaseURL.path)
+    }
+
+    /// A silent push says "a new catalog is out". Install it and let the funnel check price
+    /// alerts. iOS gives a wake about 30 seconds, so the wait is bounded: a download that doesn't
+    /// finish is handed to the background-processing task instead. Best-effort by design.
+    func handlePushWake() async -> UIBackgroundFetchResult {
+        guard pushAlerts.isEnabled else { return .noData }
+        let result = await PushWake.race(timeout: .seconds(24)) { [self] () -> UIBackgroundFetchResult in
+            switch try? await ensureLatestWithFailover() {
+            case .installed?: return .newData
+            case .alreadyCurrent?: return .noData
+            case nil: return .failed
+            }
+        }
+        if result == nil { BackgroundRefresh.scheduleDownload(); return .newData }
+        return result!
     }
 
     private func updateFromPrimaryOrFallback(
@@ -550,6 +618,18 @@ final class AppModel {
                 backupService.start()
                 self.backup = backupService
                 Task { await backupService.offerRestoreIfEligible() }
+            }
+            if sync == nil, SyncFeature.available {
+                let goals = setGoals
+                let syncService = SyncService(local: { [repository, wantsRepository, uid] in
+                    RepositorySyncLocal(collection: repository, wants: wantsRepository, setGoals: goals, uid: uid)
+                })
+                syncService.observe(collection: repository, wants: wantsRepository, uid: uid)
+                // BackupService.start() already took the goals callback; chain rather than replace.
+                let previous = setGoals?.onChange
+                setGoals?.onChange = { [weak syncService] in previous?(); syncService?.changed() }
+                self.sync = syncService
+                Task { await syncService.syncNow() }
             }
 
             // Photos are keyed by entry id and nothing deletes them per-entry. One sweep per

@@ -156,9 +156,13 @@ describe("wrangler.jsonc", () => {
     const raw = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
     const cfg = JSON.parse(raw);
     const names = (cfg.ratelimits ?? []).map((r: any) => r.name).sort();
-    expect(names).toEqual(["SHARE_READ_IP_LIMITER", "SHARE_WRITE_ID_LIMITER", "SHARE_WRITE_IP_LIMITER"]);
+    expect(names).toEqual([
+      "PUSH_REGISTER_IP_LIMITER",
+      "SHARE_READ_IP_LIMITER", "SHARE_WRITE_ID_LIMITER", "SHARE_WRITE_IP_LIMITER",
+      "SYNC_READ_SPACE_LIMITER", "SYNC_WRITE_IP_LIMITER", "SYNC_WRITE_SPACE_LIMITER",
+    ]);
     for (const r of cfg.ratelimits) expect([10, 60]).toContain(r.simple.period);
-    expect(new Set(cfg.ratelimits.map((r: any) => r.namespace_id)).size).toBe(3);
+    expect(new Set(cfg.ratelimits.map((r: any) => r.namespace_id)).size).toBe(cfg.ratelimits.length);
   });
 
   it("README's lifecycle command matches SHARE_TTL_DAYS", () => {

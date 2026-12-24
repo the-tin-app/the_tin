@@ -33,7 +33,7 @@
 <main class="doc">
   <div class="container">
     <h1>Privacy Policy</h1>
-    <p class="doc-date">Effective December 21, 2026 · Applies to The Tin for iOS</p>
+    <p class="doc-date">Effective December 24, 2026 · Applies to The Tin for iOS</p>
 
     <div class="callout">
       <p><strong>The short version:</strong> The Tin has no account, no analytics, and no
@@ -41,9 +41,10 @@
       iCloud so a new phone can restore it — it never reaches our servers. What leaves
       your phone for us is an anonymous identifier used to deliver card data, and — if
       the app crashes — an anonymous crash report so we can fix it. If you choose to
-      share a wanted or trade list by link, an encrypted copy is stored with us so the
-      link stays up to date; we can't read it, and it is deleted when you stop sharing
-      or 90 days after your last change. If you leave an optional tip, Apple takes the
+      share a list or your whole tin by link, publish a card's record, or turn on sync, an
+      encrypted copy is stored with us; we can't read it, and you can delete it from the
+      app. If you turn on price alerts, we store your phone's notification address so
+      Apple can wake the app, and nothing about your cards. If you leave an optional tip, Apple takes the
       payment, and our tip provider, RevenueCat, records that a purchase happened under an
       anonymous identifier — never your name, email or card details. The app is open
       source, so all of this is verifiable, not just promised.</p>
@@ -69,7 +70,8 @@
       internet, our card-data server and its content delivery network (Cloudflare) see
       the IP address of incoming requests in routine operational logs. These logs are
       used only to keep the service running and are not used to identify or profile
-      anyone. To stop abuse of shared lists, the IP address of a request is also used as
+      anyone. To stop abuse of shared lists, card records, sync and price alerts, the IP
+      address of a request is also used as
       a short-lived counter for rate limiting; the counter lives in memory at Cloudflare
       for about a minute and is never stored or logged by us.</li>
       <li><strong>Shared lists, encrypted — only if you share one.</strong> When you share
@@ -81,6 +83,28 @@
       are uploaded so the link stays current. Anyone who has the link can read the list,
       so share it the way you would share the list itself. A shared list has a size
       limit, and uploads are rate-limited, to keep the service free to run.</li>
+      <li><strong>Your whole tin, view-only — only if you share it.</strong> This works
+      exactly like a shared list: encrypted on your phone, with the key only in the link.
+      It lists your cards with their condition, grade and divider, and no prices or
+      purchase details of any kind, no photos and no sealed products. It is deleted when
+      you stop sharing, or 90 days after your last change.</li>
+      <li><strong>A card's record — only if you publish it.</strong> When you publish a
+      card, the app encrypts that card's details and history on your phone and uploads
+      them under a random identifier. The key is in the link printed on the card's label,
+      so anyone holding the label can read the record. It is kept up while you use the
+      app, taken down when you unpublish or delete the card, and deleted 400 days after
+      the app last refreshed it. It is stored by Cloudflare in the European Union.</li>
+      <li><strong>Sync — only if you turn it on.</strong> Your tin is encrypted on your
+      phone with a key that only your devices and your recovery code hold, and stored by
+      Cloudflare in the European Union. We can see how many devices use a sync space, when
+      they write and how large the writes are, but not what is in them. Photos are not
+      synced. Synced data stays until you delete it; it does not expire on its own.</li>
+      <li><strong>Price alerts — only if you turn them on.</strong> We store your phone's
+      push notification token (an identifier Apple issues so notifications can reach this
+      app on this phone), whether it is a test or App Store build, and when it was
+      registered. Your wishlist and target prices never leave your phone: the nightly
+      notification only wakes the app, which checks your targets itself. The token is
+      deleted when you turn alerts off, or 180 days after the app last renewed it.</li>
       <li><strong>Tip purchases — only if you leave a tip.</strong> The Tin is free and
       nothing is locked behind a tip. If you choose to leave one (a one-time or monthly
       tip in Settings → Support), the purchase is made through Apple's in-app purchase,
@@ -103,8 +127,9 @@
       <li>No advertising identifiers — there are no ads.</li>
       <li><strong>No collection data.</strong> The cards you own, want, scan, or value
       are stored in a database on your device. They are never transmitted to us, with
-      one exception you control: a list you choose to share by link, which reaches us
-      only in encrypted form (see above). There is no account anything could be
+      exceptions you control: a list, your tin, or a card's record that you share or
+      publish by link, and sync if you turn it on — all of which reach us only in
+      encrypted form (see above). There is no account anything could be
       attached to. Camera frames used by the scanner are processed on-device and are never
       uploaded anywhere at all.</li>
     </ul>
@@ -134,13 +159,15 @@
       <li><strong>Google Firebase</strong> (anonymous authentication, backup content
       delivery, app integrity, crash reporting) — <a href="https://firebase.google.com/support/privacy">Firebase privacy documentation</a></li>
       <li><strong>Cloudflare</strong> (content delivery for card data; storage of
-      encrypted shared lists, in the EU) —
+      encrypted shared lists, card records and synced tins, in the EU; the price alert
+      registry) —
       <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</a></li>
       <li><strong>RevenueCat</strong> (loads the available tip amounts and confirms and renews
       optional tip purchases, under an anonymous identifier) —
       <a href="https://www.revenuecat.com/privacy/">RevenueCat privacy policy</a></li>
       <li><strong>Apple</strong> (App Attest device integrity; in-app purchase payments
-      for tips; iCloud backup of your collection, in your own account) —
+      for tips; iCloud backup of your collection, in your own account; push notifications
+      for price alerts, if you turn them on) —
       <a href="https://www.apple.com/legal/privacy/">Apple privacy policy</a></li>
     </ul>
     <p>If you open a card's marketplace listing (eBay, TCGplayer), that page loads in an
@@ -149,15 +176,27 @@
     <h2>Data deletion</h2>
     <p>Deleting the app deletes the copy of your collection on your device, and the
     anonymous identifier becomes permanently orphaned — it points to nothing and can't
-    be connected to you. Apart from shared lists, there is nothing for us to delete on
+    be connected to you. Apart from what you share, publish or sync, and a price alert
+      token, there is nothing for us to delete on
     request, because there is nothing of yours on our side to begin with.</p>
     <p>A shared list is deleted from our storage as soon as you stop sharing it in the
     app. If you never stop sharing it, it is deleted automatically 90 days after your
     last change. Deleting the app does not stop a share, so stop sharing first if you
-    want it gone immediately; otherwise it expires on that schedule. If you no longer
-    have the app, email us the part of the link <em>before</em> the <code>#</code> and
-    we will delete it. Don't send the part after it: that is the key, and we never need
-    it.</p>
+    want it gone immediately; otherwise it expires on that schedule. The same goes
+      for a shared tin. If you no longer have the app, email us the part of the link
+    <em>before</em> the <code>#</code> and we will delete it. Don't send the part after
+    it: that is the key, and we never need it.</p>
+      <p>Unpublishing a card, or deleting it, deletes its record. If you no longer have
+      the app, email us the part of the label's link between <code>#r=</code> and the
+      dot; that is the record's identifier. Don't send what comes after the dot: that is
+      the key.</p>
+      <p>Deleting synced data in Settings → Sync removes your synced tin from our storage
+      immediately. With your recovery code you can do this from any device, even after
+      deleting the app. Without the code, neither you nor we can find which synced data
+      is yours, because nothing on our side connects it to you.</p>
+      <p>Turning off price alerts deletes your notification token. If you delete the app
+      without turning them off, the token is deleted the next time Apple tells us it no
+      longer reaches your phone, and in any case within 180 days.</p>
     <p>Your iCloud backup is the one thing deleting the app does not remove — that is
     the point of it, so that reinstalling restores your collection. To delete it too,
     remove The Tin's data under Settings → Apple&nbsp;ID → iCloud on your device. That

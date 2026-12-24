@@ -261,6 +261,26 @@ struct SettingsView: View {
             }
             // The widget lives in another process and only learns the mode from its snapshot.
             .onChange(of: collectingMode) { app.collection?.publishWidgetSnapshot() }
+            // Opt-in push price alerts (ALERTS.md). Off until switched on; switching on is what asks
+            // for notification permission. The copy promises nothing about timing: iOS may delay or
+            // skip the wake-up, and the catalog itself updates once a day. Hidden until the setup is
+            // done (`PushAlertsFeature`).
+            if PushAlertsFeature.available {
+                Toggle(isOn: Binding(get: { app.pushAlerts.isEnabled },
+                                     set: { on in Task { await app.pushAlerts.setEnabled(on) } })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Price alerts")
+                        Text(app.pushAlerts.authorization == .denied
+                             ? "Notifications are turned off for The Tin in iOS Settings."
+                             : "Get a notification when a wishlist card reaches the price you set. Prices update daily, and iOS can delay or skip a check, so an alert may arrive late.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let problem = app.pushAlerts.lastError {
+                            Text(problem).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .task { await app.pushAlerts.refreshAuthorization() }
+            }
             // The app had no route to help of any kind — no FAQ, no contact, nothing explaining
             // dividers, catalog tiers or the scanner pack, in a product whose own vocabulary has
             // to be learned. The page already exists; nothing in the app pointed at it.
@@ -657,7 +677,7 @@ struct SettingsView: View {
         }
     }
 
-    private var dataSection: some View {
+    @ViewBuilder private var dataSection: some View {
         Section("Data") {
             LabeledContent("Card catalog", value: model.catalogText)
             Button("Collection report (PDF)") { showingReport = true }
@@ -703,6 +723,10 @@ struct SettingsView: View {
                 Button("Restore from backup…") { Task { await prepareManualRestore(backup) } }
             }
         }
+        if TinViewLinkFeature.available, let collection = app.collection, let store = app.store {
+            CollectionShareSection(shares: app.liveShares, collection: collection, store: store)
+        }
+        if let sync = app.sync { SyncSettingsSection(sync: sync) }
     }
 
     private static func backupStatusText(_ status: BackupService.Status) -> String {
@@ -768,6 +792,7 @@ struct SettingsView: View {
         let onPrintAlignment: () -> Void
 
         var body: some View {
+            CopyIDSettingsSection()
             Section {
                 row("Shift right", value: $offsetX)
                 row("Shift down", value: $offsetY)

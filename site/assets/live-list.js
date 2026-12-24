@@ -11,7 +11,7 @@
 //
 // No library: WebCrypto and DecompressionStream are in every browser we care about, and in Node.
 
-import { renderItem, listTitle } from "./list-render.js";
+import { renderItem, renderCollection, listTitle } from "./list-render.js";
 
 const FORMAT_V1 = 0x01;
 const ID = /^[A-Za-z0-9_-]{22}$/;
@@ -55,6 +55,7 @@ export async function openShare(blob, key, id) {
 
 /** The list's inner HTML. Every value goes through `esc` inside renderItem. */
 export function renderLiveList(payload) {
+  if (payload.k === "collection") return { title: listTitle(payload), items: renderCollection(payload) };
   const kind = payload.k === "trade" ? "trade" : "want";
   return {
     title: listTitle(payload),
@@ -108,7 +109,9 @@ async function boot() {
       document.getElementById("list").innerHTML = items;
       etag = res.headers.get("etag");
       shown = true;
-      show("ok", "Live: this page updates when the list changes.");
+      show("ok", payload.k === "collection"
+        ? "Live and view-only: this page updates when their tin changes."
+        : "Live: this page updates when the list changes.");
     } catch {
       show("error", "This link's key doesn't open this list. It may have been cut short when it was pasted.");
     }

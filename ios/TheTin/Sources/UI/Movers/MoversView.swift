@@ -20,8 +20,18 @@ struct MoversView: View {
     /// show. Three of five tabs were empty or blocked on day one and this was the cheapest of them
     /// to fix. Touching the picker writes a real value and the fallback stops applying forever.
     @AppStorage("moversScope") private var scopeRaw: String = ""
+    /// A 3–12 month window, when one is picked here. Stored apart from `deltaPeriod` on purpose:
+    /// the long windows are Movers' own (Tomas: "more options, not replacing them"), so picking
+    /// one leaves every change badge in the app on its short window. "" = a short window is in use.
+    @AppStorage("moversLongWindow") private var longRaw: String = ""
     /// Catalog movers for the current period; reloaded when the period changes, not per body pass.
     @State private var market: [Movers.MarketRow] = []
+    /// Long-window changes for the cards you own, loaded from price history when a long window is on.
+    @State private var longDeltas: [String: LongDelta] = [:]
+
+    private var longWindow: LongWindow? { LongWindow(rawValue: longRaw) }
+    private var windowLabel: String { longWindow?.label ?? period.label }
+    private var windowShort: String { longWindow?.short ?? period.short }
 
     enum Scope: String, CaseIterable {
         case mine, market
@@ -44,7 +54,10 @@ struct MoversView: View {
     /// Cheap enough to compute in `body`: it's arithmetic over dictionaries `CollectionModel`
     /// already holds in memory — no SQLite reads, unlike the portfolio series.
     private var summary: Movers.Summary {
-        Movers.summary(entries: model.entries, prices: model.prices,
+        if longWindow != nil {
+            return LongMoves.summary(entries: model.entries, value: { model.entryValue($0) }, deltas: longDeltas)
+        }
+        return Movers.summary(entries: model.entries, prices: model.prices,
                        deltasByCard: model.deltasByCard,
                        variantsByCard: model.variantsByCard,
                        conditionsByCard: model.conditionsByCard,
@@ -102,7 +115,8 @@ struct MoversView: View {
         // Keyed on the RESOLVED scope, not `scopeRaw`: unset, `scopeRaw` is "" and never changes
         // until the picker is touched, so the market load this fallback exists to trigger would
         // never run and the segment would open empty — the same bug in a new place.
-        .task(id: "\(periodRaw)|\(scope.rawValue)|\(model.catalogGeneration)") { await loadMarket() }
+        .task(id: "\(periodRaw)|\(longRaw)|\(scope.rawValue)|\(model.catalogGeneration)") { await loadMarket() }
+        .task(id: "\(longRaw)|\(model.catalogGeneration)|\(model.entries.count)") { await loadLongDeltas() }
         .navigationTitle("Movers")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: CardID.self) { cardID in
@@ -134,19 +148,19 @@ struct MoversView: View {
                         .monospacedDigit()
                         .animatedNumber(summary.totalImpact)
                         .foregroundStyle(hasWindowData(summary) ? tint(summary.totalImpact) : .secondary)
-                    Text(hasWindowData(summary) ? period.label : "no \(period.short) data yet")
+                    Text(hasWindowData(summary) ? windowLabel : "no \(windowShort) data yet")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(hasWindowData(summary)
-                    ? "Your tin is \(summary.totalImpact >= 0 ? "up" : "down") \(abs(summary.totalImpact).formatted(.currency(code: "USD"))) since \(period.label)"
-                    : "No price changes for \(period.label) have reached the catalog yet")
+                    ? "Your tin is \(summary.totalImpact >= 0 ? "up" : "down") \(abs(summary.totalImpact).formatted(.currency(code: "USD"))) \(longWindow == nil ? "since " : "")\(windowLabel)"
+                    : "No price changes for \(windowLabel) have reached the catalog yet")
             } else {
                 // No total to headline: these aren't your cards, so there's no holding to sum.
-                Text("Biggest movers \(period.label)")
+                Text("Biggest movers \(windowLabel)")
                     .font(.headline)
             }
-            DeltaPeriodPicker()
+            MoversWindowPicker(periodRaw: $periodRaw, longRaw: $longRaw)
             if let asOf = model.priceAsOf { AsOfLabel(date: asOf) }
         }
     }
@@ -162,14 +176,30 @@ struct MoversView: View {
         guard scope == .market else { return }
         let store = self.store
         let period = self.period
+        let long = self.longWindow
         market = await Task.detached {
-            (try? store.topMovers(period: period, minUsd: Movers.marketFloorUsd,
-                                  limit: Movers.marketLimit)) ?? []
+            if let long {
+                return (try? store.topLongMovers(window: long, minUsd: Movers.marketFloorUsd,
+                                                 limit: Movers.marketLimit)) ?? []
+            }
+            return (try? store.topMovers(period: period, minUsd: Movers.marketFloorUsd,
+                                         limit: Movers.marketLimit)) ?? []
+        }.value
+    }
+
+    private func loadLongDeltas() async {
+        guard let long = longWindow else { longDeltas = [:]; return }
+        let store = self.store
+        let ids = Array(Set(model.entries.filter(LongMoves.measures).map(\.cardId)))
+        longDeltas = await Task.detached {
+            (try? store.longDeltas(cardIds: ids, window: long)) ?? [:]
         }.value
     }
 
     @ViewBuilder private func coverageFooter(_ summary: Movers.Summary) -> some View {
-        if summary.cardsWithData < summary.totalCards {
+        if longWindow != nil {
+            Text("Based on \(summary.cardsWithData) of \(summary.totalCards) cards. Changes over months use each card's Near Mint price history, so graded and played copies aren't counted, and a card whose history doesn't reach back that far is left out rather than shown on a shorter window.")
+        } else if summary.cardsWithData < summary.totalCards {
             Text("Based on \(summary.cardsWithData) of \(summary.totalCards) cards with price changes for this window.")
         }
     }
@@ -194,18 +224,22 @@ struct MoversView: View {
             // "Nothing moved" was a claim; an empty window is an absence of one. 30d in particular
             // stays empty until the catalog has built a month of history behind it.
             if market.isEmpty {
-                ContentUnavailableView("No \(period.short) data yet", systemImage: "hourglass",
-                                       description: Text("Price changes for \(period.label) haven't reached the catalog yet — they fill in as it builds history. Try a shorter window."))
+                ContentUnavailableView("No \(windowShort) data yet", systemImage: "hourglass",
+                                       description: Text(longWindow != nil
+                                            ? "No card's price history reaches back that far yet. Try a shorter window."
+                                            : "Price changes for \(period.label) haven't reached the catalog yet — they fill in as it builds history. Try a shorter window."))
             }
         } else if model.entries.isEmpty {
             ContentUnavailableView("Nothing in your tin yet", systemImage: "chart.line.uptrend.xyaxis",
                                    description: Text("Add a card and this is where you'll see what it does."))
         } else if summary.rows.isEmpty {
             if !hasWindowData(summary) {
-                ContentUnavailableView("No \(period.short) data yet", systemImage: "hourglass",
-                                       description: Text("Price changes for \(period.label) haven't reached the catalog for your cards yet — they fill in as it builds history. Try a shorter window."))
+                ContentUnavailableView("No \(windowShort) data yet", systemImage: "hourglass",
+                                       description: Text(longWindow != nil
+                                            ? "None of your raw Near Mint cards has price history reaching back that far yet. Try a shorter window."
+                                            : "Price changes for \(period.label) haven't reached the catalog for your cards yet — they fill in as it builds history. Try a shorter window."))
             } else {
-                ContentUnavailableView("Nothing moved \(period.label)", systemImage: "equal.circle",
+                ContentUnavailableView("Nothing moved \(windowLabel)", systemImage: "equal.circle",
                                        description: Text("Your cards held their value. Try a longer window."))
             }
         }
@@ -218,6 +252,26 @@ struct MoversView: View {
 
     private func tint(_ v: Double) -> Color {
         abs(v) < 0.005 ? .secondary : (v > 0 ? .green : .red)
+    }
+}
+
+/// Movers' window picker: the three short windows every badge in the app shares, plus 3–12
+/// months, which are Movers' alone. Picking a short one also sets the app-wide badge window, as
+/// before; picking a long one leaves it alone.
+struct MoversWindowPicker: View {
+    @Binding var periodRaw: String
+    @Binding var longRaw: String
+
+    var body: some View {
+        Picker("Window", selection: Binding(
+            get: { longRaw.isEmpty ? periodRaw : longRaw },
+            set: { v in
+                if LongWindow(rawValue: v) != nil { longRaw = v } else { periodRaw = v; longRaw = "" }
+            })) {
+            ForEach(DeltaPeriod.allCases, id: \.rawValue) { Text($0.short).tag($0.rawValue) }
+            ForEach(LongWindow.allCases) { Text($0.short).tag($0.rawValue) }
+        }
+        .pickerStyle(.segmented)
     }
 }
 

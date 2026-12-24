@@ -75,6 +75,7 @@ enum GroupStats {
                            conditions: [ConditionPrice] = [],
                            matrix: [MatrixPrice] = [],
                            gradedByPrinting: [GradedPrintingPrice] = []) -> Double? {
+        let entry = entry.pricedAs
         guard let unit = unitPrice(grade: entry.gradeValue, condition: entry.conditionValue,
                                    variant: entry.variantValue, price: price,
                                    variants: variants, conditions: conditions,
@@ -92,6 +93,7 @@ enum GroupStats {
                                 variants: [VariantPrice] = [], conditions: [ConditionPrice] = [],
                                 matrix: [MatrixPrice] = [],
                                 gradedByPrinting: [GradedPrintingPrice] = []) -> Bool {
+        let entry = entry.pricedAs
         guard entryValue(entry, price: price, variants: variants, conditions: conditions,
                          matrix: matrix, gradedByPrinting: gradedByPrinting) != nil else { return false }
         guard let condition = entry.conditionValue, condition != .nm else { return true }

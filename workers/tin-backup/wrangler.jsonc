@@ -7,18 +7,36 @@
     // Living share links (SHARING.md). Create once with:
     //   wrangler r2 bucket create tin-shares --jurisdiction eu
     // and give it the expiry lifecycle rule described in SHARING.md.
-    { "binding": "SHARES", "bucket_name": "tin-shares", "jurisdiction": "eu" }
+    { "binding": "SHARES", "bucket_name": "tin-shares", "jurisdiction": "eu" },
+    // Encrypted sync (SYNC.md). Created 2026-12-24 with
+    //   npx wrangler r2 bucket create tin-sync --jurisdiction eu
+    { "binding": "SYNC", "bucket_name": "tin-sync", "jurisdiction": "eu" }
   ],
   "vars": {
     "FIREBASE_PROJECT_NUMBER": "309630708573",
-    "FIREBASE_APP_ID": "1:309630708573:ios:6906a3000898331f6a16b4"
+    "FIREBASE_APP_ID": "1:309630708573:ios:6906a3000898331f6a16b4",
+    // Push price alerts (ALERTS.md). Key ID of the APNs key made 2026-12-24 (an identifier, not a
+    // secret; the key itself is the APNS_KEY_P8 secret, set with `wrangler secret put`). Team ID
+    // from ios/project.yml.
+    "APNS_KEY_ID": "AULV27D479",
+    "APNS_TEAM_ID": "GXP2X83CRN"
   },
   // Share-list abuse limits (src/shareLimits.ts). Per Cloudflare location, approximate.
   // period must be 10 or 60. Needs wrangler >= 4.36.
   "ratelimits": [
     { "name": "SHARE_WRITE_IP_LIMITER", "namespace_id": "1101", "simple": { "limit": 20, "period": 60 } },
     { "name": "SHARE_WRITE_ID_LIMITER", "namespace_id": "1102", "simple": { "limit": 6, "period": 60 } },
-    { "name": "SHARE_READ_IP_LIMITER", "namespace_id": "1103", "simple": { "limit": 120, "period": 60 } }
+    { "name": "SHARE_READ_IP_LIMITER", "namespace_id": "1103", "simple": { "limit": 120, "period": 60 } },
+    // Encrypted sync (src/sync.ts). 1111+ so they never collide with share (110x) or push (1104).
+    { "name": "SYNC_WRITE_IP_LIMITER", "namespace_id": "1111", "simple": { "limit": 30, "period": 60 } },
+    { "name": "SYNC_WRITE_SPACE_LIMITER", "namespace_id": "1112", "simple": { "limit": 20, "period": 60 } },
+    { "name": "SYNC_READ_SPACE_LIMITER", "namespace_id": "1113", "simple": { "limit": 120, "period": 60 } },
+    // Push price alerts (ALERTS.md): device-token registrations per client IP.
+    { "name": "PUSH_REGISTER_IP_LIMITER", "namespace_id": "1104", "simple": { "limit": 10, "period": 60 } }
   ],
+  // Push price alerts (ALERTS.md): the device-token registry. Created with
+  //   npx wrangler kv namespace create PUSH_TOKENS
+  // APNS_KEY_P8 and PUSH_TRIGGER_SECRET are SECRETS, set with `wrangler secret put`, never written here.
+  "kv_namespaces": [{ "binding": "PUSH_TOKENS", "id": "81c57a0cd83b4f6fa59e7256df71362b" }],
   "routes": [{ "pattern": "backupthetin.reyes.ai", "custom_domain": true }]
 }

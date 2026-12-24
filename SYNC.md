@@ -1,6 +1,7 @@
 # Sync, sharing and backup — 1.0.4 design
 
-**Status:** design, 2026-08-13. No code. Targets **1.0.4, alongside the Android build**.
+**Status:** design 2026-08-13; **built 2026-12-23 on `feat/encrypted-sync`** (Worker + iOS client,
+tested, not deployed, hidden behind a debug-only preview flag). See "Implementation" at the end.
 
 The first version of this doc presented a trilemma — cross-platform reach, hosting
 nothing, automatic sync, pick two. **Android at 1.0.4 settles it:** cross-platform is a
@@ -233,3 +234,101 @@ describes collection which is not yet happening is its own inaccuracy.
 was narrowed until the answer is no — see the Legal section. If a later change puts
 user-generated content back on our storage, that question reopens with it, and this is the
 line to cite.
+
+## Implementation — 2026-12-23 (`feat/encrypted-sync`, off `main`)
+
+Nothing is deployed and no Cloudflare resource exists. The Worker answers 503 on `/sync/*` until the
+bucket is bound, and the iOS Settings section appears only in debug builds with
+`defaults write ai.reyes.thetin syncPreview -bool YES` (or the same key set in the debugger).
+
+### Server — `workers/tin-backup/src/sync.ts`
+
+| Route | Auth | What |
+|---|---|---|
+| `GET /sync/<space>` | `X-Sync-Auth` | list `{name,size,etag,uploaded}` |
+| `GET /sync/<space>/o/<name>` | `X-Sync-Auth` | one ciphertext object |
+| `PUT /sync/<space>/o/<name>` | `X-Sync-Auth` + App Check | `seg/<dev>/<seq10>` append-only (409 if it exists), `snap/<dev>` overwritable |
+| `DELETE /sync/<space>/o/<name>` | `X-Sync-Auth` | drop a compacted segment |
+| `DELETE /sync/<space>` | `X-Sync-Auth` | wipe the space — "Delete synced data" and the GDPR path |
+
+`space` and `auth` are HKDF outputs of the root key; the first write pins SHA-256(auth) in a
+`sync/<space>/owner` marker. Deletes and reads need no App Check (forgetting must not depend on
+Firebase). Quotas: segment 512 KiB, snapshot 4 MiB, space 32 MiB / 500 objects; rate limits
+30 writes/min/IP, 20 writes/min/space, 120 reads/min/space. **These numbers are first guesses** —
+"Still open" 2. 10 Worker tests.
+
+### Client — `ios/TheTin/Sources/Sync/`
+
+- `SyncCrypto.swift` — HKDF subkeys, AES-256-GCM with AAD bound to the object's name (the server
+  can't swap or replay blobs between slots), and the recovery code: root key + 2-byte SHA-256
+  checksum in Crockford base32, 55 symbols in 11 groups of 5, forgiving of case, spaces, O/0, I/L/1.
+- `SyncFormat.swift` — the platform-neutral wire format: records keyed `(kind, id)` for groups,
+  entries, sealed, wants and collected sets; each version stamped with a hybrid logical clock;
+  tombstones for deletes; last-writer-wins per record. Values are JSON with sorted keys and dates as
+  epoch milliseconds, so Android can read them and the hash of "nothing changed" is stable.
+- `SyncEngine.swift` — one run = diff the tin against a shadow of hashes (so no model needed a
+  `modifiedAt` and no repository mutation was hooked) → pull unseen objects → push one segment →
+  apply the merge unless the tin changed mid-run → compact past 20 own segments into a snapshot.
+- `SyncLocal.swift` — the repositories ⇄ records; writes through `replaceAll` / `wants.save` /
+  `setGoals.replaceAll`, only for stores that changed, keeping on-device order. A record this build
+  can't decode keeps the local copy instead of dropping the card.
+- `SyncService.swift` — enable / join / turn off / delete, 30 s debounce after edits, a run on
+  foreground, root key in a **synchronizable** Keychain item (iCloud Keychain carries it between
+  Apple devices). 22 iOS tests, including two real repository-backed tins converging.
+
+Photos are not synced (decided above). The iCloud backup keeps running unchanged alongside.
+
+### Decisions for Tomas (built with the recommended option; each is small to change)
+
+1. **What the server can see.** Built: the number of installs in a space, each one's write times and
+   object sizes, and the client IP as a rate-limit key only. Alternatives: pad objects to size
+   buckets (hides tin size, costs bytes), or one shared device label (hides install count, but then
+   devices must coordinate seq numbers through the server). *Recommend as built* — none of it says
+   anything about cards.
+2. **Pairing a second device.** Built: iCloud Keychain carries the key between Apple devices with no
+   step at all; anything else types the recovery code. Alternatives: show the code as a QR on the
+   old device for the new one to scan (nicer, a day of UI), or a short-lived rendezvous code through
+   the Worker (needs a new endpoint and a PAKE to stay end-to-end). *Recommend adding the QR later.*
+3. **Lost key.** As SYNC.md already says: lost code + all devices = gone. Built: the code is shown at
+   setup and can be shown again from Settings on any device that holds the key (that's "Still open"
+   1 — *recommend keeping re-display*: a code you can re-check is a code people actually keep).
+4. **Conflicts between devices.** Built: last writer wins **per record** by hybrid logical clock; an
+   edit made after seeing another device's change always wins over it, even with a slow clock;
+   a delete and a concurrent edit of the same card resolve by whichever was later. A device joining
+   with cards of its own **merges** them in (it never wipes either side). Alternative: field-level
+   merge (two devices editing different fields of one card both survive). *Recommend as built* until
+   someone reports a real lost edit; the format can add it later without a version bump.
+
+### Printable recovery page (2026-12-24, Tomas: "have it be a QR code restore as well that someone can print out")
+
+- **Where:** the recovery code sheet (shown when sync is turned on, and from Settings → Sync →
+  Show Recovery Code) has **Print or Save a Recovery Page**: one Letter page with the code as a QR,
+  the same code typed out, the date, how to restore, and "Anyone holding this page can open your
+  synced tin." It goes to the share sheet (Print, Save to Files, AirDrop). The temporary PDF is
+  written with complete file protection and deleted when the share sheet closes.
+- **Restoring:** Join With a Recovery Code is now a sheet: type the code, or **Scan Recovery
+  Page**, which uses the label scanner (`QRScannerView`). A card label, another app's QR and a
+  damaged code each get their own message, and the camera keeps reading.
+- **The QR is `TINSYNC:1:<the typed code>`, not a link.** The phone's own camera shows it as text
+  and sends it nowhere. Error correction Q (25%). `RecoveryQR` reads it; `RecoveryQRTests`
+  renders the page, finds the QR in the image and gets the same key back.
+- **Privacy policy:** unchanged. The printed page is the recovery code on paper; the policy
+  already says the key is held only by the person's devices and their recovery code.
+
+
+
+1. `npx wrangler r2 bucket create tin-sync --jurisdiction eu`, then uncomment the `SYNC` binding in
+   `workers/tin-backup/wrangler.jsonc`, then deploy.
+2. A lifecycle rule for abandoned spaces (e.g. delete objects untouched for 400 days) — not built,
+   because a device that never edits never rewrites its snapshot, so "untouched" needs a periodic
+   refresh first, like share links' 60-day re-upload.
+3. The privacy-policy edits listed above, landing with the feature.
+4. Confirm the quota and rate-limit numbers, and the recovery-code format.
+
+### What I could not check
+
+- No real Worker or R2: the client was tested against an in-memory server that mirrors the Worker's
+  rules, and the Worker against an in-memory R2. Both sides were never run against each other.
+- No second real device, no iCloud Keychain propagation, no Android.
+- Tombstones are kept forever (small, but unbounded); garbage-collecting them needs every device to
+  have seen them, which this design cannot know. Fine for years at collection sizes; noted.

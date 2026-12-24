@@ -1,7 +1,10 @@
 # tin-backup
 
 Cloudflare Worker on `backupthetin.reyes.ai`. Serves the catalog tiers and scanner pack
-from R2 behind Firebase App Check, and hosts encrypted share lists under `/share/<id>`.
+from R2 behind Firebase App Check, and hosts encrypted share lists under `/share/<id>`, published card
+records under `/copy/<id>` (COPIES.md), (once the `tin-sync` bucket exists) end-to-end encrypted sync
+under `/sync/<space>` — see `SYNC.md`, "Implementation" — and (once configured) the push price-alert
+token registry under `/push/*` — see `ALERTS.md` at the repo root.
 
 ## Share-list abuse limits
 
@@ -27,5 +30,10 @@ never expire. Run once against the share bucket (EU jurisdiction):
 
     npx wrangler r2 bucket lifecycle add tin-shares share-expiry share/ --expire-days 90 -J eu
 
-Keep `--expire-days` equal to `SHARE_TTL_DAYS`. R2 can take up to a day to delete an
+Published copy records (`/copy/<id>`, COPIES.md §4) use the same bucket under `copy/`, with a longer
+life so a label on a slab keeps working; the app refreshes them well before it runs out:
+
+    npx wrangler r2 bucket lifecycle add tin-shares copy-expiry copy/ --expire-days 400 -J eu
+
+Keep `--expire-days` equal to `SHARE_TTL_DAYS` (and `COPY_TTL_DAYS` for `copy/`). R2 can take up to a day to delete an
 expired object, so the Worker also hides anything older than the TTL on read.

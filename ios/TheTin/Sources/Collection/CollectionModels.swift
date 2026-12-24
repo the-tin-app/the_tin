@@ -5,6 +5,12 @@ struct CardGroup: Identifiable, Equatable, Codable {
     var name: String
     var sortOrder: Int
     var createdAt: Date
+    /// A smart divider's rule (`DividerRule`). nil = an ordinary divider you file cards behind.
+    /// Optional, so every file written before this decodes unchanged.
+    var rule: DividerRule? = nil
+    /// Ordinary dividers only: where new cards filed here physically go ("Binder 1"). Opt-in per
+    /// divider (COPIES.md, decision 1).
+    var defaultPlaceId: String? = nil
 }
 
 enum CardCondition: String, CaseIterable, Identifiable, Codable {
@@ -278,7 +284,14 @@ struct SealedEntry: Identifiable, Equatable, Codable {
     var soldAt: Date? = nil
     var soldFor: Double? = nil
 
-    var isSold: Bool { soldAt != nil }
+    /// When this box was opened (opening log). An opened box is history, like a sold one: it no
+    /// longer counts as sealed you own. Optional for the usual decode reason.
+    var openedAt: Date? = nil
+
+    /// Sold OR opened — either way it is no longer a sealed box on the shelf. Every "what do I
+    /// own" filter reads this, so an opened box can't keep counting toward the sealed total.
+    var isSold: Bool { soldAt != nil || openedAt != nil }
+    var isOpened: Bool { openedAt != nil }
     var acquiredViaValue: AcquiredVia? { acquiredVia.flatMap(AcquiredVia.init(rawValue:)) }
 }
 
@@ -357,6 +370,29 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     /// IS the backup snapshot — so it restores with everything else and needs no separate path.
     var centering: Centering? = nil
 
+    // MARK: The physical copy (COPIES.md). All real Optionals, for the decode reason above.
+
+    /// Where this copy physically is: a binder pocket, the display case, storage, away for grading.
+    var place: PlaceRef? = nil
+    /// Whose scale `grade` is on — `GradingCompany` rawValue. nil on a graded row means PSA.
+    var grader: String? = nil
+    /// The grader's own words for the grade, when the 1–10 number isn't all of it: "9.5",
+    /// "Pristine 10 · 994".
+    var gradeLabel: String? = nil
+    /// The slab's certification number.
+    var certNumber: String? = nil
+    /// The card's story, in the owner's words.
+    var note: String? = nil
+    /// Optional owner-issued ID for this physical card ("TT-7K3M-Q9XD"); see `CopyID`.
+    var copyId: String? = nil
+    /// The copy's record link (minted with `copyId`): what its label's QR points at, and whether
+    /// that record is published. See `CopyPublishing`.
+    var copyLink: CopyLink? = nil
+    /// Dated history: sent for grading, returned, moved. Append-only.
+    var events: [CopyEvent]? = nil
+    /// The `SealedEntry` this copy was pulled from (opening log).
+    var openedFrom: String? = nil
+
     var isForTrade: Bool { forTrade == true }
     var isSold: Bool { soldAt != nil }
 
@@ -384,6 +420,8 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
             // into a x2 would attach its ratios to a card nobody measured — the same silent
             // destruction the photo clause above prevents.
             || centering != nil
+            // Where it sits, its cert, its story, its ID, its history: each describes ONE card.
+            || hasPhysicalCopyDetail
     }
 
     /// True when `other` is the *same copy* as this one: same card, same divider, same printing,
@@ -414,6 +452,8 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
             && variantValue == other.variantValue
             && isForTrade == other.isForTrade
             && acquiredViaValue == other.acquiredViaValue
+            && graderValue == other.graderValue
+            && place?.placeId == other.place?.placeId
             && !hasAcquisitionDetail && !other.hasAcquisitionDetail
     }
 }
