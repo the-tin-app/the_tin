@@ -22,6 +22,10 @@
 #                                      spending the day's export quota)
 #   EXPORT_WAIT_MINS                — max minutes probe-ppt-export.ts may wait for PPT's daily
 #                                      ~06:01 UTC dump regeneration before pulling (default 120)
+#   PUSH_FANOUT_URL, PUSH_TRIGGER_SECRET
+#                                   — push price alerts (ALERTS.md): after publishing, ask the
+#                                      tin-backup Worker to send the silent pushes. Both unset =
+#                                      step 8 is skipped. A failure here only warns.
 #   NTFY_URL                        — push endpoint for run notifications (see notify() below);
 #                                      unset = no notifications
 # Success/failure/degraded-run notifications go through the notify() hook below.
@@ -72,7 +76,7 @@ step() { echo "[nightly] $(date -u +%FT%TZ) === $1 ==="; }
 echo "[nightly] $(date -u +%FT%TZ) CONTAINER STARTED (pid $$) — this line proves the pipeline actually ran."
 
 # --- 1. determine next version (current live version + 1; 1 if nothing published yet) ---
-step "1/7 version detection"
+step "1/8 version detection"
 NEXT_VERSION=$(node -e "
   try {
     const m = require('$CATALOG_DIR/manifest.json');
@@ -85,7 +89,7 @@ echo "[nightly] live NAS manifest version: $(node -e "try{console.log(require('$
 # GitHub being down must not kill the night: with an existing clone, a failed fetch degrades to
 # building against yesterday's metadata (prices are the nightly payload; set metadata barely moves).
 # Only a missing clone AND a failed fresh clone is fatal (no metadata at all = nothing to build).
-step "2/7 cards-database metadata refresh"
+step "2/8 cards-database metadata refresh"
 if [ -d .cache/cards-database/.git ]; then
   echo "[nightly] pulling existing cards-database clone"
   if ! { git -C .cache/cards-database fetch --depth 1 origin HEAD \
@@ -105,7 +109,7 @@ bun scripts/flatten-cards-db.ts
 # script skips the pull when the cache already has the current dump, waits (<= EXPORT_WAIT_MINS)
 # when the next regeneration is imminent, retries network-layer errors, and NEVER retries 429/403.
 # Any failure here degrades to building from the cached CSVs (day-old prices beat no publish).
-step "3/7 PPT CSV export pull (quota-limited, once/run)"
+step "3/8 PPT CSV export pull (quota-limited, once/run)"
 if [ "${SKIP_EXPORT_PULL:-0}" = "1" ]; then
   echo "[nightly] SKIP_EXPORT_PULL=1 — reusing existing .export-cache/ (NOT spending quota)"
 else
@@ -129,7 +133,7 @@ echo "[nightly] export cache: $(ls -la .export-cache/*.csv 2>/dev/null | awk '{p
 # it also has to be swept: each build leaves a multi-hundred-MB raw sqlite behind. Keep only the
 # version being built (build-catalog clears that one itself before writing).
 find .seed-output -name "catalog-v*.sqlite*" ! -name "catalog-v$NEXT_VERSION.sqlite*" -print -delete 2>/dev/null || true
-step "4/7 build-catalog (offline compaction)"
+step "4/8 build-catalog (offline compaction)"
 EXPORT_DIR=.export-cache npx tsx scripts/build-catalog.ts "$NEXT_VERSION" .seed-output
 
 # --- 5. enrich (REST sweep: condition prices, graded, population — separate large credit pool) ---
@@ -138,7 +142,7 @@ EXPORT_DIR=.export-cache npx tsx scripts/build-catalog.ts "$NEXT_VERSION" .seed-
 # OOM — keeps the current live version and skips publish. fill-overnight exits non-zero on every
 # early-stop path. A full sweep needs ~95k PPT purchased credits; check the balance before
 # expecting a publish.
-step "5/7 fill-overnight (REST enrichment sweep)"
+step "5/8 fill-overnight (REST enrichment sweep)"
 SWEEP_OUT=$(mktemp)
 if ! PPT_MINUTE_LIMIT="${PPT_MINUTE_LIMIT:-400}" \
      npx tsx scripts/fill-overnight.ts ".seed-output/catalog-v$NEXT_VERSION.sqlite" "$NEXT_VERSION" .seed-output 2>&1 | tee "$SWEEP_OUT"; then
@@ -161,7 +165,7 @@ fi
 rm -f "$SWEEP_OUT"
 
 # --- 6. publish tiers to the NAS (+ Firebase casual backup, + R2 backup origin, if creds present) ---
-step "6/7 publish-tiers (NAS + optional Firebase + optional R2)"
+step "6/8 publish-tiers (NAS + optional Firebase + optional R2)"
 FIREBASE_FLAG=""
 if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && [ -n "${FIREBASE_STORAGE_BUCKET:-}" ]; then
   echo "[nightly] GOOGLE_APPLICATION_CREDENTIALS + FIREBASE_STORAGE_BUCKET set — will also push casual tier to Firebase"
@@ -185,7 +189,15 @@ echo "[nightly] NAS manifest now: $(cat "$CATALOG_DIR/manifest.json")"
 
 # --- 7. re-merge the funding + supporters blocks into the manifest the server just started
 # serving (step 6 rewrites manifest.json from scratch, so both are re-added every night) ---
-step "7/7 refresh-funding"
+step "7/8 refresh-funding"
 npx tsx scripts/refresh-funding.ts "$CATALOG_DIR" "${GITHUB_SPONSORS_LOGIN:-}" "${FUNDING_GOAL_CENTS:-15000}" || echo "[nightly] WARN: funding refresh failed (non-fatal)"
+
+# --- 8. wake opted-in phones so they check their price alerts (content-free silent push; the
+# phone compares its own wishlist targets to the new catalog, the server never sees them) ---
+step "8/8 push price alerts"
+npx tsx scripts/push-fanout.ts "$NEXT_VERSION" || {
+  echo "[nightly] WARN: push fanout failed (non-fatal)"
+  notify "Warning" "catalog-pipeline: v${NEXT_VERSION} published but the price-alert push failed"
+}
 
 echo "[nightly] $(date -u +%FT%TZ) === DONE — published v$NEXT_VERSION ==="

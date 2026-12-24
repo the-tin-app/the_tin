@@ -157,6 +157,7 @@ describe("wrangler.jsonc", () => {
     const cfg = JSON.parse(raw);
     const names = (cfg.ratelimits ?? []).map((r: any) => r.name).sort();
     expect(names).toEqual([
+      "PUSH_REGISTER_IP_LIMITER",
       "SHARE_READ_IP_LIMITER", "SHARE_WRITE_ID_LIMITER", "SHARE_WRITE_IP_LIMITER",
       "SYNC_READ_SPACE_LIMITER", "SYNC_WRITE_IP_LIMITER", "SYNC_WRITE_SPACE_LIMITER",
     ]);

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import os
 
 @MainActor @Observable
@@ -31,6 +32,14 @@ final class AppModel {
     /// The want list's and trade list's living share links (`LiveShare`). Created eagerly: it is
     /// a Keychain read and nothing more until the user creates a link.
     let liveShares = LiveShareModel()
+    /// Opt-in push price alerts (ALERTS.md): permission, token registration, opting out.
+    /// Constructed eagerly like `liveShares`; it does nothing until the person turns alerts on.
+    let pushAlerts = PushAlertsModel(
+        registerForRemote: { UIApplication.shared.registerForRemoteNotifications() },
+        unregisterForRemote: { UIApplication.shared.unregisterForRemoteNotifications() })
+    /// Checks wishlist targets after each catalog install. nil in tests and previews, so an
+    /// install under test never reads wants.json or writes a snapshot.
+    var priceAlerts: PriceAlertsService?
     private(set) var catalogState: CatalogState?
     /// Which remote served the most recent catalog operation (nil until the first update runs).
     private(set) var activeSource: CatalogSource?
@@ -422,11 +431,16 @@ final class AppModel {
     /// Exactly TWO sources, deliberately: a third is how that invariant gets broken.
     @MainActor static func makeDefault(skipFirebase: Bool) -> AppModel {
         let backup = backupRemote()
+        let model: AppModel
         if let selfHosted = selfHostedRemote() {
-            return AppModel(remote: selfHosted, fallback: backup,
-                            primarySource: .selfHosted, skipFirebase: skipFirebase)
+            model = AppModel(remote: selfHosted, fallback: backup,
+                             primarySource: .selfHosted, skipFirebase: skipFirebase)
+        } else {
+            model = AppModel(remote: backup, primarySource: .backup, skipFirebase: skipFirebase)
         }
-        return AppModel(remote: backup, primarySource: .backup, skipFirebase: skipFirebase)
+        // Not under test: an install there must not read wants.json or write a snapshot.
+        if !skipFirebase { model.priceAlerts = PriceAlertsService() }
+        return model
     }
 
     init(remote: CatalogRemote,
@@ -461,8 +475,32 @@ final class AppModel {
             // same funnel that installed — so no call path (foreground start, tier switch,
             // background refresh, BG tasks) can forget and serve a dead handle for the session.
             reopenStore()
+            // Wishlist price alerts ride the same funnel as every install, so the silent-push
+            // wake, the foreground catch-up and both background tasks all run the check.
+            await runPriceAlerts()
         }
         return outcome
+    }
+
+    private func runPriceAlerts() async {
+        guard let priceAlerts, let version = updater.installedState()?.version else { return }
+        await priceAlerts.runAfterInstall(version: version, dbPath: paths.databaseURL.path)
+    }
+
+    /// A silent push says "a new catalog is out". Install it and let the funnel check price
+    /// alerts. iOS gives a wake about 30 seconds, so the wait is bounded: a download that doesn't
+    /// finish is handed to the background-processing task instead. Best-effort by design.
+    func handlePushWake() async -> UIBackgroundFetchResult {
+        guard pushAlerts.isEnabled else { return .noData }
+        let result = await PushWake.race(timeout: .seconds(24)) { [self] () -> UIBackgroundFetchResult in
+            switch try? await ensureLatestWithFailover() {
+            case .installed?: return .newData
+            case .alreadyCurrent?: return .noData
+            case nil: return .failed
+            }
+        }
+        if result == nil { BackgroundRefresh.scheduleDownload(); return .newData }
+        return result!
     }
 
     private func updateFromPrimaryOrFallback(
