@@ -37,7 +37,12 @@ function printingLabel(p) {
   return p.length <= MAX_PRINTING ? p : "";
 }
 
-export function renderCardHTML({ id, name, set, img, origin, printing, condition }) {
+const DEFAULT_API = "https://backupthetin.reyes.ai";
+// A copy ID, as CopyID.format writes it. Only its presence matters here: it says this sticker
+// belongs to a copy that MAY have a published record, so the page loads the script that looks.
+const COPY_ID = /^TT-[0-9A-Z]{4}-[0-9A-Z]{4}$/;
+
+export function renderCardHTML({ id, name, set, img, origin, printing, condition, copyId, api }) {
   const title = [name, set].filter(Boolean).join(" · ") || "The Tin";
   const canonical = `${origin}/c/${encodeURIComponent(id)}`;
   const ogImage = img ? `<meta property="og:image" content="${esc(img)}">` : "";
@@ -46,6 +51,13 @@ export function renderCardHTML({ id, name, set, img, origin, printing, condition
   // for a label whose values we don't recognise — the card itself still renders either way.
   const copy = [printingLabel(printing), CONDITIONS[condition]].filter(Boolean).join(" · ");
   const copyLine = copy ? `<p class="copy">${esc(copy)}</p>` : "";
+  // Hidden and empty until assets/copy-record.js finds a PUBLISHED record for this sticker; an
+  // unpublished card's page is byte-for-byte the ordinary one plus this empty element.
+  const hasCopy = COPY_ID.test(copyId || "");
+  const record = hasCopy
+    ? `<section id="record" class="record" hidden data-api="${esc(api || DEFAULT_API)}"></section>
+<script type="module" src="/assets/copy-record.js"></script>`
+    : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -74,6 +86,11 @@ ${ogImage}
        text-decoration:none;padding:12px 20px;border-radius:10px}
   .foot{margin-top:16px;font-size:.8rem;color:#8794b4}
   .foot a{color:#aeb9d4}
+  .record{text-align:left;background:rgba(255,255,255,.06);border-radius:12px;padding:14px 16px;margin:0 0 22px}
+  .record h2{font-size:1rem;margin:0 0 8px;color:#f4c542}
+  .record dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:.9rem}
+  .record dt{color:#aeb9d4}.record dd{margin:0}
+  .record .note{font-size:.75rem;color:#8794b4;margin:10px 0 0}
 </style>
 </head>
 <body>
@@ -81,6 +98,7 @@ ${ogImage}
   ${cardArt}
   <h1>${esc(name || "A trading card")}</h1>
   <div class="meta"><p class="set">${esc(set)}</p>${copyLine}</div>
+  ${record}
   <a class="cta" href="https://apps.apple.com/app/id6788516920">Download on the App Store</a>
   <p class="foot">Shared from <a href="${esc(origin)}/">The Tin</a> — free, open-source TCG card tracker.</p>
 </main>
@@ -100,8 +118,24 @@ export function onRequest(context) {
     // nothing to a stateless page, and an entry id is device-local and can never resolve here.
     printing: url.searchParams.get("p") || "",
     condition: url.searchParams.get("c") || "",
+    copyId: url.searchParams.get("i") || "",
+    api: context.env?.SHARE_API || DEFAULT_API,
   });
-  return new Response(html, {
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600" },
-  });
+  const headers = { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600" };
+  if (COPY_ID.test(url.searchParams.get("i") || "")) {
+    // This page may hold a record key from the fragment: same lock-down as /l/, except card art
+    // comes from the catalog CDN, so images may load from any https origin.
+    headers["content-security-policy"] = [
+      "default-src 'none'",
+      "script-src 'self'",
+      "style-src 'unsafe-inline'",
+      `connect-src ${new URL(context.env?.SHARE_API || DEFAULT_API).origin}`,
+      "img-src 'self' https:",
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+    ].join("; ");
+    headers["referrer-policy"] = "no-referrer";
+  }
+  return new Response(html, { headers });
 }

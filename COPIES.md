@@ -126,21 +126,33 @@ whose ID this phone knows opens that exact copy; any other phone opens the card,
 Kept on the phone, an ID costs **nothing** to store: it is ~15 bytes on an entry that already
 exists, inside the encrypted backup and sync. No database, nothing to cache.
 
-Whether *other* people can look an ID up is **[Tomas 3]**:
+Whether *other* people can see a copy's record — **decided by Tomas (2026-12-23): "Only if I
+publish it."** Built as **per-card publishing**:
 
-- **(a) Phone-only** (built). No server, no cost. A buyer can't verify the ID.
-- **(b) Self-verifying label, still no database.** The QR carries the claim (card, condition,
-  pulled-from, date) **signed** with a per-install key; the site verifies the signature in the
-  browser from the QR alone. Nothing is stored anywhere, so it scales to any number of cards at $0.
-  It proves "the owner of this signing key said this", not who that is.
-- **(c) Public registry.** A Worker stores one ~300-byte record per ID that someone *publishes*.
-  At 1,000,000 published IDs that's ~0.3 GB of R2 (cents a month — verify current pricing) and reads
-  are cacheable at the edge forever, because a record only changes when the owner republishes. The
-  real cost isn't storage; it's moderation and the fact that a public, scannable record of a
-  valuable card is a privacy surface.
-
-**Recommend (a) now, (b) if buyers ask to verify** — it answers "a lot of cards would cost a lot of
-money" with "none, at any scale". (c) only if there's demand for transfer of ownership.
+- **Off by default, chosen per card, undoable.** Nothing leaves the phone until the owner taps
+  Publish on that copy. Unpublish deletes the server copy (`DELETE /copy/<id>`, no App Check, so it
+  works even when attestation doesn't).
+- **No reprint.** When an ID is issued, a *record link* is minted with it (`CopyLink`: 16-byte
+  object id, 32-byte key, write secret). Every label of that copy carries `i=<copyId>` and the
+  fragment `#r=<id>.<key>`. Unpublished, `/copy/<id>` is a 404 and the scan shows the ordinary card
+  page. Publishing uploads to that same id, so a sticker printed months earlier starts showing the
+  record; unpublishing turns it back into an ordinary card page.
+- **Only label holders can read it.** The record is AES-256-GCM sealed under the key in the
+  fragment (never sent to any server) with AAD `thetin-copy-v1:<id>` — the living-share construction
+  with its own AAD. The server holds ciphertext under a random id; typing a copy ID finds nothing.
+  The alternative — a plaintext lookup by typed ID, so a buyer without the label can check — is
+  **[Tomas 3b]**, not built.
+- **Transport.** SHARING.md's living-share route fits, but its 90-day expiry doesn't. `/copy/` is
+  the same handler (`handleShare`) under its own prefix with a **400-day** lifetime
+  (`COPY_TTL_DAYS`); the app re-uploads an unchanged record after 300 days. One R2 object per
+  *published* card (~300 bytes), so cost tracks what owners choose to publish, not collection size.
+- **Published fields** (`CopyRecord`, mirrored by `site/assets/copy-record.js`): copy ID, card id,
+  name, set, printing, condition (labelled the owner's opinion), grade, grader, the grader's own
+  label, cert number, how it was got (pulled/bought/traded/gift), the sealed product it was pulled
+  from, date acquired, date published.
+- **Never published:** where it is kept (a public page locating a valuable card is a burglary aid),
+  price paid, who it came from, private notes, photos, sale details, event fees. **[Tomas 3c]** —
+  change the list if you want any of these the other way.
 
 ## 5. The rest of the round
 
@@ -192,7 +204,9 @@ be concrete: the tip links to the card's own centering reading.
 
 1. Should a divider be able to name a default place? *Recommend yes, opt-in per divider.*
 2. Non-PSA slab values: *recommend raw NM until the catalog has that grader's prices.*
-3. Copy IDs lookup: *recommend phone-only now; self-verifying signed labels (no database) later.*
+3. Copy IDs lookup — **decided: only what Tomas publishes, per card (§4).** Open:
+   3b. Readable only with the label's key (built), or also by typing the ID? *Recommend key-only.*
+   3c. The published field list in §4 — keep, add or remove fields.
 4. Opening log cost: *recommend spreading the box price over the pulls, editable.*
 5. Grading-tip wording: the "hard to get a 7+" line conflicts with the population figures — reword
    or drop? *Recommend dropping it in favour of each card's own population data.*
