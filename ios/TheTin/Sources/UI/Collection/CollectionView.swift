@@ -568,13 +568,30 @@ final class CollectionModel {
     @discardableResult
     func publishCopy(_ entry: CollectionEntry) async -> Bool {
         let inputs = publishInputs(entry)
-        guard let published = try? await copyPublisher.publish(entry, cardName: inputs.name, setName: inputs.set,
-                                                               pulledFrom: inputs.pulledFrom) else {
-            writeError = WriteError(message: "Couldn't publish this card's record — check your connection and try again. Nothing was changed.")
+        let published: CollectionEntry
+        do {
+            published = try await copyPublisher.publish(entry, cardName: inputs.name, setName: inputs.set,
+                                                        pulledFrom: inputs.pulledFrom)
+        } catch {
+            writeError = WriteError(message: Self.publishFailureMessage(error))
             return false
         }
         guard published != entry else { return true }
         return await write("save the card") { try await repository.updateEntry(published) }
+    }
+
+    /// Why Publish didn't work, in words that point at the right fix. A server without the
+    /// `/copy` route (every Worker before this feature) answers 404 or 405 — that is not the
+    /// owner's connection, and saying so would send them chasing the wrong thing.
+    static func publishFailureMessage(_ error: Error) -> String {
+        switch error as? LiveShareTransportError {
+        case .status(404)?, .status(405)?:
+            return "Publishing isn't available yet — The Tin's server hasn't been updated for it. Nothing was published; your card is unchanged."
+        case .noAppCheck?, .status(401)?:
+            return "Couldn't confirm this is the real The Tin app, so nothing was published. Try again in a minute."
+        default:
+            return "Couldn't publish this card's record — check your connection and try again. Nothing was changed."
+        }
     }
 
     @discardableResult

@@ -133,6 +133,26 @@ final class CopyPublishingTests: XCTestCase {
         XCTAssertNil(e.copyLink)
     }
 
+    /// Before the Worker with `/copy` is deployed, the live server answers PUT with 405 (its
+    /// catalog rule: anything but GET). Publish must fail cleanly and say why — not "your connection".
+    @MainActor
+    func testPublishAgainstAServerWithoutTheRouteFailsWithAClearMessage() async {
+        let http = RecordingHTTPClient(status: 405, body: Data())
+        let p = CopyPublisher(transport: WorkerCopyPublishTransport(baseURL: URL(string: "https://api.example")!,
+                                                                    http: http, appCheckToken: { _ in "tok" }))
+        do {
+            _ = try await p.publish(entry(), cardName: nil, setName: nil, pulledFrom: nil)
+            XCTFail("should throw")
+        } catch {
+            XCTAssertEqual(error as? LiveShareTransportError, .status(405))
+            XCTAssertTrue(CollectionModel.publishFailureMessage(error).hasPrefix("Publishing isn't available yet"))
+        }
+        // A stranger's scan of such a label: the live GET needs App Check, so it fails → plain card page.
+        let none = await CopyPublishing.lookUp(LabelPayload.parse(LabelPayload.url(for: CopyPublishing.issueID(entry())))!,
+                                               fetch: { _ in throw LiveShareTransportError.status(401) })
+        XCTAssertNil(none)
+    }
+
     func testWorkerTransportSendsWriteSecretAndAppCheck() async throws {
         let http = RecordingHTTPClient(status: 200, body: Data())
         let t = WorkerCopyPublishTransport(baseURL: URL(string: "https://api.example")!, http: http,
