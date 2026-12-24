@@ -101,7 +101,7 @@ struct EntryFormView: View {
                 } else if !groups.isEmpty {
                     Picker("Divider", selection: $groupId) {
                         Text("No divider").tag("")
-                        ForEach(groups) { Text($0.name).tag($0.id) }
+                        ForEach(groups.filter { !$0.isSmart }) { Text($0.name).tag($0.id) }
                     }
                 }
                 Stepper("Quantity: \(qty)", value: $qty, in: 1...999)

@@ -5,6 +5,8 @@ protocol CollectionRepository {
     func entriesStream() -> AsyncStream<[CollectionEntry]>
     @discardableResult func createGroup(name: String) async throws -> String
     func renameGroup(id: String, name: String) async throws
+    /// Overwrite a divider's settings (rule, default place) — everything but its cards.
+    func updateGroup(_ group: CardGroup) async throws
     /// `keepingEntries` moves the group's entries to "No divider" (groupId "") instead of
     /// cascading the delete to them. One transaction either way.
     func deleteGroup(id: String, keepingEntries: Bool) async throws
@@ -146,6 +148,12 @@ final class InMemoryCollectionRepository: CollectionRepository {
     func renameGroup(id: String, name: String) async throws {
         guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
         groups[i].name = name
+        notify()
+    }
+
+    func updateGroup(_ group: CardGroup) async throws {
+        guard let i = groups.firstIndex(where: { $0.id == group.id }) else { return }
+        groups[i] = group
         notify()
     }
 

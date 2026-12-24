@@ -5,6 +5,12 @@ struct CardGroup: Identifiable, Equatable, Codable {
     var name: String
     var sortOrder: Int
     var createdAt: Date
+    /// A smart divider's rule (`DividerRule`). nil = an ordinary divider you file cards behind.
+    /// Optional, so every file written before this decodes unchanged.
+    var rule: DividerRule? = nil
+    /// Ordinary dividers only: where new cards filed here physically go ("Binder 1"). Opt-in per
+    /// divider (COPIES.md, decision 1).
+    var defaultPlaceId: String? = nil
 }
 
 enum CardCondition: String, CaseIterable, Identifiable, Codable {

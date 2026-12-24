@@ -397,7 +397,7 @@ struct GroupDetailView: View {
 
     @ViewBuilder private var destinationDialogActions: some View {
         Button("No divider") { move(to: "") }
-        ForEach(model.groups.filter { $0.id != group?.id }) { g in
+        ForEach(model.fileableGroups.filter { $0.id != group?.id }) { g in
             Button(g.name) { move(to: g.id) }
         }
         Button("New divider…") { showingNewDivider = true }

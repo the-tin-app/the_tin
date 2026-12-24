@@ -123,6 +123,13 @@ final class LocalCollectionRepository: CollectionRepository {
         }
     }
 
+    func updateGroup(_ group: CardGroup) async throws {
+        guard data.groups.contains(where: { $0.id == group.id }) else { return }
+        try mutate { snapshot in
+            if let i = snapshot.groups.firstIndex(where: { $0.id == group.id }) { snapshot.groups[i] = group }
+        }
+    }
+
     func deleteGroup(id: String, keepingEntries: Bool = false) async throws {
         try mutate { snapshot in
             snapshot.groups.removeAll { $0.id == id }

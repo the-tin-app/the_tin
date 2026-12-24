@@ -120,3 +120,77 @@ final class CopyLifeTests: XCTestCase {
         XCTAssertEqual(rows.map(\.pocket), [0, 1, 2, 3])
     }
 }
+
+@MainActor
+final class SmartDividerTests: XCTestCase {
+    private func entry(_ id: String, grade: String? = nil, grader: String? = nil) -> CollectionEntry {
+        var e = CollectionEntry(id: id, cardId: id, groupId: "", qty: 1, condition: "NM", grade: grade, pricePaid: nil,
+                                acquiredAt: nil, acquiredFrom: nil, addedAt: Date(timeIntervalSince1970: 0))
+        e.grader = grader
+        return e
+    }
+
+    func testRuleMatchesAndAnEmptyRuleMatchesNothing() {
+        let entries = [entry("a", grade: "psa10", grader: "tag"), entry("b", grade: "psa9"), entry("c")]
+        let values = ["a": 80.0, "b": 30.0, "c": 200.0]
+        let groups = [
+            CardGroup(id: "tag", name: "TAG", sortOrder: 0, createdAt: .distantPast, rule: DividerRule(grader: "tag")),
+            CardGroup(id: "big", name: "Big", sortOrder: 1, createdAt: .distantPast, rule: DividerRule(minValueUsd: 50)),
+            CardGroup(id: "empty", name: "Empty", sortOrder: 2, createdAt: .distantPast, rule: DividerRule()),
+            CardGroup(id: "plain", name: "Plain", sortOrder: 3, createdAt: .distantPast),
+        ]
+        let m = SmartDividers.members(groups: groups, entries: entries, cards: [:], value: { values[$0.id] })
+        XCTAssertEqual(m["tag"]?.map(\.id), ["a"])
+        XCTAssertEqual(m["big"]?.map(\.id), ["a", "c"])
+        XCTAssertNil(m["empty"])
+        XCTAssertNil(m["plain"])
+    }
+
+    func testOldDividerDecodesAsOrdinary() throws {
+        let g = try JSONDecoder().decode(CardGroup.self, from: Data(#"{"id":"g","name":"G","sortOrder":0,"createdAt":0}"#.utf8))
+        XCTAssertFalse(g.isSmart)
+        XCTAssertNil(g.defaultPlaceId)
+    }
+
+    func testSmartDividerRefusesFilingAndDefaultPlaceFilesNewCards() async {
+        UserDefaults.standard.set(false, forKey: "hasCards")
+        defer { UserDefaults.standard.removeObject(forKey: "hasCards") }
+        let store = try! CatalogStore(path: try! FixtureCatalog.copyToTemp())
+        defer { try? store.close() }
+        let model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
+        await model.start()
+        let place = await model.createPlace(name: "Binder 1", kind: .binder, shape: nil)!
+        let plainId = await model.createGroup(name: "Binder cards")
+        let smartId = await model.createSmartGroup(name: "Slabs", rule: DividerRule(gradedOnly: true))
+        for _ in 0..<10 { await Task.yield() }
+        var plain = model.groups.first { $0.id == plainId }!
+        plain.defaultPlaceId = place.id
+        await model.saveGroup(plain)
+        for _ in 0..<10 { await Task.yield() }
+
+        var new = entry("n"); new.groupId = plainId
+        await model.saveEntry(new)
+        var smart = entry("s"); smart.groupId = smartId
+        await model.saveEntry(smart)
+        for _ in 0..<10 { await Task.yield() }
+        let saved = model.allEntries
+        XCTAssertEqual(saved.first { $0.id == "n" }?.place?.placeId, place.id)
+        XCTAssertEqual(saved.first { $0.id == "s" }?.groupId, "", "nothing is filed behind a smart divider")
+    }
+
+    func testYearRecap() {
+        let cal = Calendar(identifier: .gregorian)
+        let d2025 = cal.date(from: DateComponents(year: 2025, month: 6, day: 1))!
+        var a = entry("a"); a.addedAt = d2025; a.acquiredVia = "pulled"; a.note = "first pull"
+        a = GradingTracker.send(a, to: .psa, fee: nil, predicted: nil, at: d2025)
+        a = GradingTracker.returned(a, grade: .psa10, label: nil, cert: nil, place: nil, at: d2025)
+        var b = entry("b"); b.addedAt = d2025; b.soldAt = d2025
+        let r = YearRecap.compute([a, b], year: 2025, calendar: cal)
+        XCTAssertEqual(r.added, 2)
+        XCTAssertEqual(r.pulled, 1)
+        XCTAssertEqual(r.graded, ["a"])
+        XCTAssertEqual(r.bestGrade, "a")
+        XCTAssertEqual(r.gone, 1)
+        XCTAssertEqual(r.withStories, ["a"])
+    }
+}

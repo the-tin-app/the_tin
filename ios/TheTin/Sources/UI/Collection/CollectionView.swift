@@ -99,7 +99,7 @@ final class CollectionModel {
         guard streamTasks.isEmpty else { return }
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.groupsStream() else { return }
-            for await groups in stream { self?.groups = groups }
+            for await groups in stream { self?.groups = groups; self?.recomputeSmartMembers() }
         })
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.placesStream() else { return }
@@ -189,6 +189,7 @@ final class CollectionModel {
         var byGroup: [String: [CollectionEntry]] = [:]
         for entry in entries { byGroup[entry.groupId, default: []].append(entry) }
         valuesByGroup = byGroup.mapValues { totalValue($0) }
+        recomputeSmartMembers()
         tinValue = totalValue(entries)
         let forTrade = entries.filter(\.isForTrade)
         tradeEntries = GroupStats.sortedByValueDescending(
@@ -206,7 +207,37 @@ final class CollectionModel {
     }
 
     func entries(in groupId: String) -> [CollectionEntry] {
-        entries.filter { $0.groupId == groupId }
+        if let smart = smartMembers[groupId] { return smart }
+        return entries.filter { $0.groupId == groupId }
+    }
+
+    /// Dividers a card can be filed behind. Smart dividers pick their own members.
+    var fileableGroups: [CardGroup] { groups.filter { !$0.isSmart } }
+    private func isSmart(_ groupId: String) -> Bool { groups.contains { $0.id == groupId && $0.isSmart } }
+
+    /// Members of each smart divider, recomputed with the values (they can depend on price).
+    private(set) var smartMembers: [String: [CollectionEntry]] = [:]
+
+    private func recomputeSmartMembers() {
+        guard groups.contains(where: \.isSmart) else { smartMembers = [:]; return }
+        let ids = Array(Set(entries.map(\.cardId)))
+        let cards = Dictionary(((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        smartMembers = SmartDividers.members(groups: groups, entries: entries, cards: cards,
+                                             value: { [self] in entryValue($0) })
+        for (id, members) in smartMembers { valuesByGroup[id] = totalValue(members) }
+    }
+
+    func saveGroup(_ group: CardGroup) async {
+        await write("save the divider") { try await repository.updateGroup(group) }
+    }
+
+    func createSmartGroup(name: String, rule: DividerRule) async -> String {
+        let id = await createGroup(name: name)
+        guard !id.isEmpty, var g = groups.first(where: { $0.id == id }) ?? Optional(CardGroup(
+            id: id, name: name, sortOrder: (groups.map(\.sortOrder).max() ?? 0) + 1, createdAt: Date())) else { return id }
+        g.rule = rule
+        await saveGroup(g)
+        return id
     }
 
     var allOwnedEntries: [CollectionEntry] { entries.sorted { $0.addedAt > $1.addedAt } }
@@ -447,6 +478,16 @@ final class CollectionModel {
 
     @discardableResult
     func saveEntry(_ entry: CollectionEntry) async -> Bool {
+        var entry = entry
+        let previous = allEntries.first { $0.id == entry.id }
+        // Nothing is filed behind a smart divider; it picks its own members.
+        if isSmart(entry.groupId) { entry.groupId = previous?.groupId ?? "" }
+        // A new card filed behind a divider that names a place goes there (opt-in per divider).
+        if previous == nil, entry.place == nil,
+           let placeId = groups.first(where: { $0.id == entry.groupId })?.defaultPlaceId,
+           places.contains(where: { $0.id == placeId }) {
+            entry.place = PlaceRef(placeId: placeId)
+        }
         // `allEntries`: a sold row edited from the Gone section is not in `entries`, and looking
         // there would send an existing id down the *add* path — minting a duplicate of a row that
         // already exists rather than updating it.
@@ -585,6 +626,7 @@ final class CollectionModel {
     }
 
     func moveEntry(_ entry: CollectionEntry, toGroup groupId: String) async {
+        guard !isSmart(groupId) else { return }
         var moved = entry
         moved.groupId = groupId
         await saveEntry(moved)
@@ -595,6 +637,7 @@ final class CollectionModel {
     /// exactly as a single add does (`CollectionEntry.isSameCopy`), so bulk refiling can't
     /// re-create the duplicate rows that rule exists to prevent.
     func moveEntries(ids: Set<String>, toGroup groupId: String) async {
+        guard !isSmart(groupId) else { return }
         let moving = entries.filter { ids.contains($0.id) && $0.groupId != groupId }
         guard !moving.isEmpty else { return }
         // Rows already behind the destination divider, plus each arrival as it lands — so two
@@ -1006,6 +1049,8 @@ struct CollectionView: View {
     @State private var labelScanError: String?
     @State private var showingReport = false
     @State private var showingPlaces = false
+    @State private var showingStories = false
+    @State private var dividerSettings: DividerSettingsRequest?
     @State private var showingGrading = false
     @State private var deletingGroup: CardGroup?
     /// Second-stage confirmation for the one action that destroys cards rather than just a
@@ -1133,8 +1178,12 @@ struct CollectionView: View {
                     }
                     Button { showingPlaces = true }
                         label: { Label("Places", systemImage: "books.vertical") }
+                    Button { dividerSettings = DividerSettingsRequest(group: nil) }
+                        label: { Label("New smart divider", systemImage: "wand.and.stars") }
                     Button { showingGrading = true }
                         label: { Label("Grading tracker", systemImage: "shippingbox") }
+                    Button { showingStories = true }
+                        label: { Label("Card stories", systemImage: "book") }
                     Button { showingReport = true }
                         label: { Label("Collection report (PDF)", systemImage: "doc.text") }
                         .disabled(model.entries.isEmpty)
@@ -1269,6 +1318,10 @@ struct CollectionView: View {
                 .keepsPrices()
         }
         .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store) }
+        .navigationDestination(isPresented: $showingStories) { YearRecapView(model: model, store: store) }
+        .sheet(item: $dividerSettings) { req in
+            NavigationStack { DividerSettingsSheet(model: model, store: store, group: req.group) }
+        }
         .navigationDestination(isPresented: $showingGrading) { GradingTrackerView(model: model, store: store) }
         .navigationDestination(for: TinAllCardsRoute.self) { _ in
             GroupDetailView(model: model, group: nil, store: store, onGetStarted: onGetStarted)
@@ -1482,6 +1535,8 @@ struct CollectionView: View {
             .contextMenu {
                 Button { renameGroupName = group.name; renamingGroupId = group.id }
                     label: { Label("Rename", systemImage: "pencil") }
+                Button { dividerSettings = DividerSettingsRequest(group: group) }
+                    label: { Label(group.isSmart ? "Edit rule…" : "Divider settings…", systemImage: "slider.horizontal.3") }
                 NavigationLink(value: TinPagerRoute(groupId: group.id)) {
                     Label("Flip through cards", systemImage: "rectangle.stack")
                 }
