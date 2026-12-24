@@ -8,6 +8,11 @@
     //   wrangler r2 bucket create tin-shares --jurisdiction eu
     // and give it the expiry lifecycle rule described in SHARING.md.
     { "binding": "SHARES", "bucket_name": "tin-shares", "jurisdiction": "eu" }
+    // Encrypted sync (SYNC.md). LEFT OFF until the bucket exists: /sync/* answers 503
+    // "sync_not_configured" without it, and a binding to a missing bucket fails the deploy.
+    // Create once:  npx wrangler r2 bucket create tin-sync --jurisdiction eu
+    // then add this entry to the array:
+    // { "binding": "SYNC", "bucket_name": "tin-sync", "jurisdiction": "eu" }
   ],
   "vars": {
     "FIREBASE_PROJECT_NUMBER": "309630708573",
@@ -18,7 +23,11 @@
   "ratelimits": [
     { "name": "SHARE_WRITE_IP_LIMITER", "namespace_id": "1101", "simple": { "limit": 20, "period": 60 } },
     { "name": "SHARE_WRITE_ID_LIMITER", "namespace_id": "1102", "simple": { "limit": 6, "period": 60 } },
-    { "name": "SHARE_READ_IP_LIMITER", "namespace_id": "1103", "simple": { "limit": 120, "period": 60 } }
+    { "name": "SHARE_READ_IP_LIMITER", "namespace_id": "1103", "simple": { "limit": 120, "period": 60 } },
+    // Encrypted sync (src/sync.ts). 1111+ so they never collide with share (110x) or push (1104).
+    { "name": "SYNC_WRITE_IP_LIMITER", "namespace_id": "1111", "simple": { "limit": 30, "period": 60 } },
+    { "name": "SYNC_WRITE_SPACE_LIMITER", "namespace_id": "1112", "simple": { "limit": 20, "period": 60 } },
+    { "name": "SYNC_READ_SPACE_LIMITER", "namespace_id": "1113", "simple": { "limit": 120, "period": 60 } }
   ],
   "routes": [{ "pattern": "backupthetin.reyes.ai", "custom_domain": true }]
 }

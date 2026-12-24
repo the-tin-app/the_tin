@@ -1,8 +1,9 @@
 import { verifyAppCheckToken } from "./appCheck";
 import { handleShare } from "./share";
+import { handleSync, type SyncEnv } from "./sync";
 import type { LimitEnv } from "./shareLimits";
 
-export interface Env extends LimitEnv {
+export interface Env extends LimitEnv, SyncEnv {
   BUCKET: R2Bucket;
   /// Living share links — a separate, EU-jurisdiction bucket (SYNC.md, "Residency"), so the
   /// catalog bucket stays read-only from this Worker and user data never sits beside it.
@@ -33,6 +34,8 @@ export async function handle(
   // Routed before the catalog's GET-only and App-Check-on-everything rules: a share's GET is
   // public by design, and its writes carry their own proof. See share.ts.
   if (new URL(req.url).pathname.startsWith("/share/")) return handleShare(req, env, verify);
+  // Encrypted sync (SYNC.md): opaque per-space objects, auth by a key-derived secret. See sync.ts.
+  if (new URL(req.url).pathname.startsWith("/sync/")) return handleSync(req, env, verify);
 
   if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
 
