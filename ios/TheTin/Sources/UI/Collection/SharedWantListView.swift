@@ -53,6 +53,10 @@ struct SharedWantListView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .listRowSeparator(.hidden)
+                // The other half of a trade: their trade list against your wishlist.
+                NavigationLink(value: TradeMatchRoute(want: payload, trade: nil)) {
+                    Label("Match with their trade list", systemImage: "arrow.left.arrow.right")
+                }
             }
             Section {
                 ForEach(rows) { row in

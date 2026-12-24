@@ -1455,9 +1455,12 @@ struct CollectionView: View {
         .navigationDestination(for: SharedWantListRoute.self) { route in
             SharedWantListView(payload: route.payload, store: store, collection: model)
         }
+        .navigationDestination(for: TradeMatchRoute.self) { route in
+            TradeMatchView(route: route, store: store, collection: model, wants: wants).keepsPrices()
+        }
         .navigationDestination(for: TradeSessionRoute.self) { route in
             TradeSessionView(model: model, store: store, wants: wants, staging: staging,
-                             backup: backup, offer: route.offer, pack: pack,
+                             backup: backup, offer: route.offer, seedYours: route.yours, pack: pack,
                              onExecuted: onExecutedTrade)
                 .keepsPrices()
         }

@@ -4,6 +4,8 @@ import SwiftUI
 /// deep-linked trade and a hand-built one land on exactly the same screen.
 struct TradeSessionRoute: Hashable {
     var offer: ShareList.Payload? = nil
+    /// Your owned entry ids to put on the table, one copy each (a trade match's proposal).
+    var yours: [String] = []
 }
 
 /// A trade, across a table.
@@ -25,6 +27,8 @@ struct TradeSessionView: View {
     var backup: BackupService? = nil
     /// The list someone shared, if this trade opened from their link.
     var offer: ShareList.Payload? = nil
+    /// Your rows to start with, by entry id — from a trade match. Ids no longer owned are skipped.
+    var seedYours: [String] = []
     /// Lets the "their side" picker scan a card in rather than making you type a name you can't
     /// read off the table. nil where the pack isn't reachable, which hides the camera button.
     var pack: ScannerPackModel? = nil
@@ -75,6 +79,9 @@ struct TradeSessionView: View {
             guard session == nil else { return }
             let s = TradeSession(store: store)
             if let offer { s.seedTheirSide(from: offer) }
+            for id in seedYours {
+                if let entry = model.entries.first(where: { $0.id == id && !$0.isSold }) { s.offer(entry) }
+            }
             session = s
         }
     }
@@ -82,6 +89,14 @@ struct TradeSessionView: View {
     @ViewBuilder private func content(_ session: TradeSession) -> some View {
         List {
             balanceSection(session)
+            if let offer, seedYours.isEmpty {
+                // Opened from their trade link: their want list completes the picture.
+                Section {
+                    NavigationLink(value: TradeMatchRoute(want: nil, trade: offer)) {
+                        Label("Match with their wishlist", systemImage: "arrow.left.arrow.right")
+                    }
+                }
+            }
             if !session.theirs.lines.isEmpty { offersSection(session) }
             side(session, mine: true)
             side(session, mine: false)

@@ -80,6 +80,25 @@ expired, offline, key cut short — the link is handed to the browser, whose pag
 3. `npm run deploy` in `workers/tin-backup`; Pages deploys `site/` as usual.
 4. Optional: `SHARE_API` env var on Pages to point the page at a non-production Worker.
 
+## Trade match by link — built 2026-12-23 (`feat/trade-match`)
+
+A friend's **want** link and **trade** link, matched against your tin on your phone
+(`Collection/TradeMatch.swift`, `UI/Collection/TradeMatchView.swift`):
+
+- **They have, you want** — their trade list ∩ your wishlist.
+- **You have, they want** — their want list ∩ your unsold cards, trade-marked copies offered first.
+- **Start a trade with these** opens the trade screen with both sides seeded (their matched lines
+  at their stated condition, one copy of each of yours) and priced as usual.
+
+Reached from a shared want list ("Match with their trade list") or a trade opened from a link
+("Match with their want list"); the missing list is pasted on the match screen. **No new endpoint
+and nothing new on the server:** a living link is fetched and decrypted exactly as opening it
+already is, a snapshot link decodes from its own URL, and the match is never saved or sent.
+
+Not built (a product call): a single "match me" link that carries both lists (needs a new payload
+kind, which older apps would bounce to the browser, and a site update), and a short-lived
+rendezvous code so two phones at a table can swap links without pasting.
+
 ## Follow-ups (not built)
 
 - Rotate a link ("new link, old one stops working") as one action instead of stop + share.
