@@ -134,7 +134,7 @@ describe("fanout", () => {
     await seed(kv, 3);
     const calls: [string, string, number][] = [];
     const res = await run(env, fan({ version: 42 }), async (_e, t, h, v) => { calls.push([t, h, v]); return "ok"; });
-    expect(await res.json()).toEqual({ sent: 3, pruned: 0, retried: 0, next: null });
+    expect(await res.json()).toEqual({ sent: 3, pruned: 0, retried: 0, skipped: 0, next: null });
     expect(calls.map((c) => c[1])).toEqual(["production", "sandbox", "production"]);
     expect(calls.every((c) => c[2] === 42)).toBe(true);
   });
@@ -169,7 +169,7 @@ describe("fanout", () => {
     const outcomes: ApnsOutcome[] = ["ok", "gone", "retry"];
     let i = 0;
     const res = await run(env, fan({ version: 1 }), async () => outcomes[i++]);
-    expect(await res.json()).toEqual({ sent: 1, pruned: 1, retried: 1, next: null });
+    expect(await res.json()).toEqual({ sent: 1, pruned: 1, retried: 1, skipped: 0, next: null });
     expect([...kv.data.keys()]).toEqual(["t/k000", "t/k002"]);
   });
 
@@ -181,12 +181,22 @@ describe("fanout", () => {
     expect(kv.data.size).toBe(0);
   });
 
-  it("502s and deletes NOTHING when APNs rejects our credentials", async () => {
+  it("502s and deletes NOTHING when APNs rejects our credentials for production", async () => {
     const { kv, env } = mk();
-    await seed(kv, 3);
-    const res = await run(env, fan({ version: 1 }), async (_e, t) => (t.endsWith("1") ? "auth" : "gone"));
+    await seed(kv, 3);   // tokens 0 and 2 are production, 1 is sandbox
+    const res = await run(env, fan({ version: 1 }), async (_e, t) => (t.endsWith("2") ? "auth" : "gone"));
     expect(res.status).toBe(502);
     expect(kv.data.size).toBe(3);
+  });
+
+  it("a Production-only key refused for a sandbox (Xcode) token skips it and carries on", async () => {
+    const { kv, env } = mk();
+    await seed(kv, 4);   // 0, 2 production; 1, 3 sandbox
+    const outcomes: Record<string, ApnsOutcome> = { production: "ok", sandbox: "auth" };
+    const res = await run(env, fan({ version: 1 }), async (_e, _t, h) => outcomes[h]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ sent: 2, pruned: 0, retried: 0, skipped: 2, next: null });
+    expect(kv.data.size).toBe(4);   // the sandbox tokens are kept, not pruned
   });
 
   it("treats a thrown send (e.g. APNs key not configured) as an auth failure, not a prune", async () => {
@@ -200,7 +210,7 @@ describe("fanout", () => {
   it("an empty registry is a clean no-op", async () => {
     const { env } = mk();
     const res = await run(env, fan({ version: 1 }), async () => "ok");
-    expect(await res.json()).toEqual({ sent: 0, pruned: 0, retried: 0, next: null });
+    expect(await res.json()).toEqual({ sent: 0, pruned: 0, retried: 0, skipped: 0, next: null });
   });
 });
 

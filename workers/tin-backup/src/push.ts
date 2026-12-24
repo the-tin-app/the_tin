@@ -125,18 +125,27 @@ export async function handlePush(
     const limit = Math.max(1, Math.min(Number(env.PUSH_BATCH) || DEFAULT_BATCH, 500));
 
     const page = await env.PUSH_TOKENS.list({ prefix: KEY_PREFIX, limit, cursor });
-    const results = await Promise.all(page.keys.map(async (k) => {
+    type Result = { key: string; outcome: ApnsOutcome; host?: ApnsHost; threw?: boolean };
+    const results: Result[] = await Promise.all(page.keys.map(async (k): Promise<Result> => {
       const raw = await env.PUSH_TOKENS!.get(k.name);
-      if (!raw) return { key: k.name, outcome: "gone" as ApnsOutcome };
+      if (!raw) return { key: k.name, outcome: "gone" };
       let entry: Entry;
-      try { entry = JSON.parse(raw) as Entry; } catch { return { key: k.name, outcome: "gone" as ApnsOutcome }; }
-      try { return { key: k.name, outcome: await send(env, entry.token, entry.env, version) }; }
-      catch { return { key: k.name, outcome: "auth" as ApnsOutcome }; }
+      try { entry = JSON.parse(raw) as Entry; } catch { return { key: k.name, outcome: "gone" }; }
+      try { return { key: k.name, outcome: await send(env, entry.token, entry.env, version), host: entry.env }; }
+      catch { return { key: k.name, outcome: "auth", host: entry.env, threw: true }; }
     }));
 
-    // Our own credentials were refused: every token would fail the same way. Stop the run, delete
-    // nothing, and let the pipeline's notify() surface it.
-    if (results.some((r) => r.outcome === "auth")) return json(502, { error: "apns_auth" });
+    // Our own credentials were refused for the App Store and TestFlight (production), or the key
+    // isn't configured at all: every token would fail the same way. Stop the run, delete nothing,
+    // and let the pipeline's notify() surface it.
+    //
+    // A refusal for a SANDBOX token alone is different. Only builds run from Xcode register
+    // sandbox tokens, and a Production-only key (what Apple offers once a team has used its
+    // team-scoped keys) is refused there with 403. That must not stop alerts for everyone else, so
+    // those are skipped: kept, not sent, counted. If the key does cover sandbox, they just send.
+    if (results.some((r) => r.outcome === "auth" && (r.threw || r.host !== "sandbox"))) {
+      return json(502, { error: "apns_auth" });
+    }
 
     const gone = results.filter((r) => r.outcome === "gone");
     await Promise.all(gone.map((r) => env.PUSH_TOKENS!.delete(r.key)));
@@ -144,6 +153,7 @@ export async function handlePush(
       sent: results.filter((r) => r.outcome === "ok").length,
       pruned: gone.length,
       retried: results.filter((r) => r.outcome === "retry").length,
+      skipped: results.filter((r) => r.outcome === "auth").length,
       next: page.list_complete ? null : page.cursor,
     });
   }

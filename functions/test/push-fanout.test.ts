@@ -16,7 +16,7 @@ describe("fanout", () => {
       return page(pages[seen.length - 1]);
     };
     const r = await fanout({ url: "https://x/push/fanout", secret: "s3", version: 9, fetchFn });
-    expect(r).toEqual({ sent: 87, pruned: 1, retried: 2, pages: 3, complete: true });
+    expect(r).toEqual({ sent: 87, pruned: 1, retried: 2, skipped: 0, pages: 3, complete: true });
     expect(seen.map((s) => s.body)).toEqual([{ version: 9 }, { version: 9, cursor: "c1" }, { version: 9, cursor: "c2" }]);
     expect(seen.every((s) => s.auth === "Bearer s3")).toBe(true);
   });
