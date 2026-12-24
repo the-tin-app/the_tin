@@ -28,9 +28,9 @@ Who: **Tomas** = only Tomas can do it (his accounts, his approval, or the repo i
 | ✅ | `tin-sync` bucket, EU | Tomas, 2026-12-24 14:59 UTC; bound as `SYNC` with `jurisdiction: eu` in the switch-on branch |
 | ✅ | `PUSH_TOKENS` KV namespace | Tomas, 2026-12-24; id `81c57a0cd83b4f6fa59e7256df71362b`, bound in the switch-on branch |
 | ✅ | Privacy policy wording | Tomas approved the summary ("Yes, use that"); in the switch-on branch. Read the exact text before the pull request |
-| ⬜ | APNs key and its Key ID | Step 1 |
-| ⬜ | Worker secrets `APNS_KEY_P8`, `PUSH_TRIGGER_SECRET` | Step 2 (none set today) |
-| ⬜ | `APNS_KEY_ID` in `wrangler.jsonc` | Step 3 |
+| ✅ | APNs key | Tomas, 2026-12-24; Key ID `AULV27D479`, topic-specific to `ai.reyes.thetin` (Apple refused a team-scoped key: the account is at its key limit) |
+| ✅ | Worker secrets `APNS_KEY_P8`, `PUSH_TRIGGER_SECRET` | Tomas, 2026-12-24; both listed by `wrangler secret list` (names only) |
+| ✅ | `APNS_KEY_ID` in `wrangler.jsonc` | In the switch-on branch; Worker tests and dry run pass |
 | ⬜ | Code on main, Worker and site deployed | Step 5 (live Worker last deployed in December, before any of this) |
 | ⬜ | Privacy policy effective date | Step 4 (on the day it goes live) |
 | ⬜ | Nightly job settings on the SSDNodes box | Step 6 |
@@ -44,6 +44,14 @@ The App Store Connect API can't create push keys, so this has to be the website.
 1. developer.apple.com → Account → **Certificates, IDs & Profiles** → **Keys** → `+`.
 2. Key name `The Tin APNs`. Tick **Apple Push Notifications service (APNs)**. Configure: if asked,
    choose **Sandbox & Production**. Continue → Register.
+
+   **Done 2026-12-24** as Key ID `AULV27D479`. The account is at its limit for team-scoped keys, so
+   it is **Topic Specific** (`ai.reyes.thetin`), and may be **Production only**. That's fine for
+   TestFlight and the App Store: their tokens are production tokens and go to `api.push.apple.com`.
+   Only a build run from Xcode registers a sandbox token, which a Production-only key can't reach.
+   The Worker counts those as `skipped` and carries on: it doesn't stop the night's alerts or delete
+   any token. (A refusal for a production token still stops the run with `502 apns_auth`, because
+   that means the key itself is wrong.)
 3. **Download** the `.p8` (only possible once). Save it on the Mac mini as
    `~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8` next to the ASC key, and in your password
    manager. Not in the repo, not iCloud Drive.
@@ -69,6 +77,7 @@ old code doesn't read these.
 through the chat. The second line is better done by you, because its value has to reach the SSDNodes box.
 
 **Check:** `npx wrangler secret list` shows `APNS_KEY_P8` and `PUSH_TRIGGER_SECRET` (names only).
+**Done 2026-12-24**: both are listed.
 
 ## Step 3 — Fill in the Key ID · **Claude** · 1 minute
 
@@ -77,6 +86,8 @@ In the switch-on branch, `workers/tin-backup/wrangler.jsonc`: replace the commen
 Worker tests and `wrangler deploy --dry-run`.
 
 **Check:** the dry run lists `env.APNS_KEY_ID` and `env.APNS_TEAM_ID ("GXP2X83CRN")`.
+**Done**: `"APNS_KEY_ID": "AULV27D479"` is in the switch-on branch; 88 Worker tests pass and the dry
+run lists both.
 
 ## Step 4 — The policy's effective date · **Claude** · 1 minute, on the day it goes live
 
