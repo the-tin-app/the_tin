@@ -28,6 +28,17 @@ import Gzip
 /// page locating a valuable card is a burglary aid), what was paid, who it came from, private
 /// notes, photos (we host no user images — SYNC.md), and sale details.
 enum CopyPublishing {
+    /// Settings → Card labels → "Copy IDs". Off by default (COPIES.md §4): no card gets an ID
+    /// until the owner turns this on, and even then nothing is published until they say so per card.
+    static let idsEnabledKey = "copyIDsEnabled"
+    static var idsEnabled: Bool { UserDefaults.standard.bool(forKey: idsEnabledKey) }
+
+    /// Which copies a label run gives an ID to: single cards without one. A ×3 row is three
+    /// interchangeable cards on one record, so it can't carry "it is THIS card".
+    static func needingID(_ entries: [CollectionEntry]) -> [CollectionEntry] {
+        entries.filter { !$0.isSold && $0.qty == 1 && $0.copyId == nil }
+    }
+
     /// Re-upload an unchanged record after this long so the 400-day expiry (`COPY_TTL_DAYS`) only
     /// ever claims records whose phone is gone.
     static let refreshAfter: TimeInterval = 300 * 24 * 60 * 60

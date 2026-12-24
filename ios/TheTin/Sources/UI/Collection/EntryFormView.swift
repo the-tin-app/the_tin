@@ -76,6 +76,9 @@ struct EntryFormView: View {
     private var collection: CollectionModel? { app?.collection }
     private var places: [Place] { collection?.places ?? [] }
     private var selectedPlace: Place? { places.first { $0.id == placeId } }
+    /// The copy as stored right now (publishing writes straight to the model, not through Save).
+    private var stored: CollectionEntry? { collection?.allEntries.first { $0.id == entryId } }
+    @State private var publishing = false
 
     private var snapshot: [String] {
         [groupId, newGroupName, String(qty), condition.rawValue, variant.rawValue,
@@ -194,6 +197,9 @@ struct EntryFormView: View {
                         Label("History", systemImage: "clock.arrow.circlepath")
                     }
                 }
+            }
+            if let stored, stored.qty == 1, CopyPublishing.idsEnabled || stored.copyId != nil {
+                copyIDSection(stored)
             }
             Section {
                 Toggle("Available to trade", isOn: $forTrade)
@@ -330,6 +336,42 @@ struct EntryFormView: View {
         return c.rawValue
     }
 
+    /// The owner's ID for this card and whether its record is public (COPIES.md §4, Tomas
+    /// 2026-12-23: "Only if I publish it"). Acts immediately, like a switch in Settings — it is
+    /// not part of the form's Save, because it talks to the network.
+    @ViewBuilder private func copyIDSection(_ e: CollectionEntry) -> some View {
+        Section {
+            if let id = e.copyId {
+                LabeledContent("Copy ID", value: id)
+                Toggle(isOn: Binding(
+                    get: { e.copyLink?.isPublished == true },
+                    set: { on in
+                        publishing = true
+                        Task {
+                            if on { await collection?.publishCopy(e) } else { await collection?.unpublishCopy(e) }
+                            publishing = false
+                        }
+                    })) {
+                    HStack {
+                        Text("Publish this card's record")
+                        if publishing { ProgressView() }
+                    }
+                }
+                .disabled(publishing)
+            } else {
+                Button("Give this card an ID") {
+                    Task { _ = await collection?.issueCopyIDs([e]) }
+                }
+            }
+        } header: {
+            Text("Copy ID")
+        } footer: {
+            Text(e.copyLink?.isPublished == true
+                 ? "Anyone who scans this card's label sees its name, set, printing, your condition, grade, grader, cert, how you got it and its grading history. Never where it's kept, what you paid, who from, or your notes. Turn off to take it down; the label goes back to the ordinary card page."
+                 : "Off: scanning this card's label shows the ordinary card page. Turn on to let anyone holding the label see this card's record. Labels you've already printed start showing it — no reprint.")
+        }
+    }
+
     /// "(row 2, col 1)" for the pocket stepper — people count pockets by where they sit.
     private func pocketPosition(_ place: Place) -> String {
         let cols = (place.shape ?? .default).cols
@@ -448,6 +490,9 @@ struct EntryFormView: View {
             let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
             entry.note = trimmedNote.isEmpty ? nil : trimmedNote
             guard await onSave(entry) else { return }
+            if entry.copyLink?.isPublished == true, let collection {
+                Task { await collection.refreshPublishedCopy(id: entry.id) }
+            }
             // Fired here, not via `.sensoryFeedback`: this view is torn down by the next line, and
             // a trigger on a dismissing view never plays.
             Haptics.success()

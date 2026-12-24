@@ -768,6 +768,7 @@ struct SettingsView: View {
         let onPrintAlignment: () -> Void
 
         var body: some View {
+            CopyIDSettingsSection()
             Section {
                 row("Shift right", value: $offsetX)
                 row("Shift down", value: $offsetY)

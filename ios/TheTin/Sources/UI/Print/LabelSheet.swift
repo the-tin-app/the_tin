@@ -72,7 +72,16 @@ enum LabelSheet {
         entries.filter { !$0.isSold }.flatMap { entry -> [LabelItem] in
             let card = cards[entry.cardId]
             let setLine = card.map { "\(setNames[$0.setId] ?? $0.setId) · #\($0.number)" } ?? ""
-            let detail = [entry.variantValue?.label, entry.condition, entry.gradeValue?.label]
+            // A copy with an owner's ID says whose words the condition is — never worded like a
+            // grading company's cert (COPIES.md §4).
+            let condition = entry.copyId != nil && entry.grade == nil
+                ? entry.condition.map { "\($0) (owner's)" } : entry.condition
+            let grade = entry.gradeValue.map { g in
+                [entry.graderValue.map(\.label), entry.gradeLabel ?? String(g.rawValue.dropFirst(3))]
+                    .compactMap { $0 }.joined(separator: " ")
+            }
+            let detail = [entry.variantValue?.label, entry.grade == nil ? condition : nil, grade,
+                          entry.copyId.map { "ID \($0)" }]
                 .compactMap { $0 }.joined(separator: " · ")
             let item = LabelItem(id: entry.id, name: card?.name ?? entry.cardId,
                                  setLine: setLine, detail: detail,

@@ -148,4 +148,27 @@ final class CopyPublishingTests: XCTestCase {
         XCTAssertEqual(http.lastRequest?.httpMethod, "DELETE")
         XCTAssertNil(http.lastRequest?.value(forHTTPHeaderField: "X-Firebase-AppCheck"))
     }
+
+    func testOnlySingleUnsoldCopiesWithoutAnIDGetOne() {
+        var stack = entry(); stack.id = "stack"; stack.qty = 3
+        var sold = entry(); sold.id = "sold"; sold.soldAt = Date()
+        let has = CopyPublishing.issueID(entry())
+        var fresh = entry(); fresh.id = "fresh"
+        XCTAssertEqual(CopyPublishing.needingID([stack, sold, has, fresh]).map(\.id), ["fresh"])
+    }
+
+    func testLabelSaysOwnersConditionAndCarriesTheID() {
+        var raw = CopyPublishing.issueID(entry()); raw.grade = nil; raw.grader = nil
+        let item = LabelSheet.items(entries: [raw], cards: [:], setNames: [:])[0]
+        XCTAssertTrue(item.detail.contains("NM (owner's)"), item.detail)
+        XCTAssertTrue(item.detail.contains("ID \(raw.copyId!)"))
+        XCTAssertEqual(item.url.fragment, raw.copyLink!.fragment)
+
+        let slab = CopyPublishing.issueID(entry())  // TAG Pristine 10
+        XCTAssertTrue(LabelSheet.items(entries: [slab], cards: [:], setNames: [:])[0].detail.contains("TAG Pristine 10"))
+
+        var plain = entry(); plain.grade = nil
+        XCTAssertEqual(LabelSheet.items(entries: [plain], cards: [:], setNames: [:])[0].detail, "NM",
+                       "labels without an ID print exactly as before")
+    }
 }

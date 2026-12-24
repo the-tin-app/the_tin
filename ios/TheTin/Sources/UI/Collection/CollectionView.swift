@@ -491,6 +491,64 @@ final class CollectionModel {
         await saveEntry(bumped)
     }
 
+    // MARK: Copy IDs and publishing (COPIES.md §4)
+
+    var copyPublisher = CopyPublisher()
+
+    /// Give each of these copies an ID (and its record link) in one write. Returns them as saved;
+    /// an empty array if the write failed, so no label is printed with an ID the tin doesn't hold.
+    func issueCopyIDs(_ copies: [CollectionEntry]) async -> [CollectionEntry] {
+        guard !copies.isEmpty else { return [] }
+        let issued = copies.map { CopyPublishing.issueID($0) }
+        let ok = await write("save the copy IDs") { try await repository.applyEntryEdits(updated: issued, deletedIds: []) }
+        return ok ? issued : []
+    }
+
+    enum PublishFailure: Error { case network }
+
+    /// The public record for one copy: name, set and the box it was pulled from, looked up now.
+    private func publishInputs(_ e: CollectionEntry) -> (name: String?, set: String?, pulledFrom: String?) {
+        let card = try? store.card(id: e.cardId)
+        let set = card.flatMap { try? store.set(id: $0.setId) }?.name
+        let box = e.openedFrom.flatMap { id in allSealed.first { $0.id == id } }.flatMap { sealedProduct($0)?.name }
+        return (card?.name, set, box)
+    }
+
+    /// Publish (or bring up to date) one copy's record. Saves the entry only after the upload
+    /// succeeded, so the switch never says "published" for a record that isn't there.
+    @discardableResult
+    func publishCopy(_ entry: CollectionEntry) async -> Bool {
+        let inputs = publishInputs(entry)
+        guard let published = try? await copyPublisher.publish(entry, cardName: inputs.name, setName: inputs.set,
+                                                               pulledFrom: inputs.pulledFrom) else {
+            writeError = WriteError(message: "Couldn't publish this card's record — check your connection and try again. Nothing was changed.")
+            return false
+        }
+        guard published != entry else { return true }
+        return await write("save the card") { try await repository.updateEntry(published) }
+    }
+
+    @discardableResult
+    func unpublishCopy(_ entry: CollectionEntry) async -> Bool {
+        guard let off = try? await copyPublisher.unpublish(entry) else {
+            writeError = WriteError(message: "Couldn't take this card's record down — check your connection and try again. It is still published.")
+            return false
+        }
+        return await write("save the card") { try await repository.updateEntry(off) }
+    }
+
+    /// After an edit to a published copy: re-upload if what it says changed (or it's old).
+    /// Quiet on failure — the next edit or launch tries again, and the old record stays up.
+    func refreshPublishedCopy(id: String) async {
+        // A sold card stays published: publishing was the owner's choice, and the record says
+        // nothing about the sale. They can unpublish it from the Gone list's edit screen.
+        guard let e = allEntries.first(where: { $0.id == id }), e.copyLink?.isPublished == true else { return }
+        let inputs = publishInputs(e)
+        guard let updated = try? await copyPublisher.publish(e, cardName: inputs.name, setName: inputs.set,
+                                                             pulledFrom: inputs.pulledFrom), updated != e else { return }
+        _ = await write("save the card") { try await repository.updateEntry(updated) }
+    }
+
     // MARK: Places
 
     func place(_ id: String?) -> Place? { id.flatMap { id in places.first { $0.id == id } } }

@@ -86,6 +86,7 @@ extension View {
 private struct LabelPrintFlow: ViewModifier {
     @Binding var request: LabelPrintRequest?
     let store: CatalogStore
+    @Environment(AppModel.self) private var app: AppModel?
     @State private var startPosition = 1
     @State private var rendering = false
     @State private var renderTask: Task<Void, Never>?
@@ -129,15 +130,25 @@ private struct LabelPrintFlow: ViewModifier {
     private func start(_ req: LabelPrintRequest) {
         cancelRender()   // a second tap must not race the prior render/share
         rendering = true
-        let entries = req.entries
+        let requested = req.entries
+        let collection = app?.collection
         let start = startPosition
         let store = store
         renderTask = Task { @MainActor in
+            // Copy IDs are issued when a label is first printed, and saved BEFORE the sheet is
+            // drawn — a sticker must never carry an ID the tin doesn't hold.
+            var entries = requested
+            if CopyPublishing.idsEnabled, let collection {
+                let issued = await collection.issueCopyIDs(CopyPublishing.needingID(entries))
+                let byId = Dictionary(uniqueKeysWithValues: issued.map { ($0.id, $0) })
+                entries = entries.map { byId[$0.id] ?? $0 }
+            }
+            let ids = entries.map(\.cardId)
             // Catalog reads are synchronous and off-MainActor-safe; a whole tin is thousands of
             // rows, so they don't belong on the thread drawing the overlay.
             let (cards, setNames) = await Task.detached(priority: .userInitiated) {
                 let cards = Dictionary(uniqueKeysWithValues:
-                    ((try? store.cards(ids: entries.map(\.cardId))) ?? []).map { ($0.id, $0) })
+                    ((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) })
                 let setNames = Dictionary(uniqueKeysWithValues:
                     ((try? store.sets()) ?? []).map { ($0.id, $0.name) })
                 return (cards, setNames)
