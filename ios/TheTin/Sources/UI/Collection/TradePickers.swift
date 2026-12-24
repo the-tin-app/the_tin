@@ -189,7 +189,7 @@ struct TradeCatalogPicker: View {
                     }
                     Spacer()
                     OnTableBadge(copies: onTable[card.id])
-                    if let usd = model.prices[card.id]?.rawUsd {
+                    if let usd = model.prices[card.id] {
                         Text(usd, format: WidgetShared.tinCurrency(usd))
                             .font(.callout).monospacedDigit().foregroundStyle(.secondary)
                     }

@@ -1,4 +1,5 @@
 import XCTest
+import GRDB
 @testable import TheTin
 
 @MainActor
@@ -7,7 +8,20 @@ final class SearchModelTests: XCTestCase {
     private var model: SearchModel!
 
     override func setUpWithError() throws {
-        store = try CatalogStore(path: try FixtureCatalog.copyToTemp())
+        let path = try FixtureCatalog.copyToTemp()
+        // Condition-only prices: swsh7-12 has no market price, just per-condition ones (Near Mint
+        // among them); swsh7-TG20 has no Near Mint row. swsh7-215 has a market price AND a
+        // condition one, to prove the market price still wins.
+        try DatabaseQueue(path: path).write { db in
+            try db.execute(sql: """
+                INSERT INTO price_by_condition VALUES ('swsh7-12', 'Near Mint', 4.25, '2026-12-24');
+                INSERT INTO price_by_condition VALUES ('swsh7-12', 'Lightly Played', 3.10, '2026-12-24');
+                INSERT INTO price_by_condition VALUES ('swsh7-TG20', 'Lightly Played', 7.00, '2026-12-24');
+                INSERT INTO price_by_condition VALUES ('swsh7-TG20', 'Damaged', 2.00, '2026-12-24');
+                INSERT INTO price_by_condition VALUES ('swsh7-215', 'Near Mint', 80.00, '2026-12-24');
+                """)
+        }
+        store = try CatalogStore(path: path)
         model = SearchModel(store: store)
     }
 
@@ -16,7 +30,7 @@ final class SearchModelTests: XCTestCase {
     func testTypingRunsSearchAndLoadsPrices() {
         model.text = "ray"
         XCTAssertEqual(model.results.map(\.id), ["swsh7-215"])
-        XCTAssertEqual(model.prices["swsh7-215"]?.rawUsd, 92.5)
+        XCTAssertEqual(model.prices["swsh7-215"], 92.5)
     }
 
     func testClearingTextClearsResults() {
@@ -46,11 +60,33 @@ final class SearchModelTests: XCTestCase {
         XCTAssertNil(model.recentPrices["gone-1"])
     }
 
-    func testUnpricedRecentHasNoPriceRatherThanAWrongOne() {
-        // swsh7-12 is in the catalog with no price_latest row: honest "no data", not 0.
+    func testCardTheCatalogDroppedHasNoRowAndNoPrice() {
+        model.loadRecents(ids: ["no-such-card"])
+        XCTAssertTrue(model.recents.isEmpty)
+        XCTAssertNil(model.recentPrices["no-such-card"])
+    }
+
+    // Cards priced only by condition said "no data" in search and a price everywhere else.
+    func testConditionOnlyCardFallsBackToNearMint() {
         model.loadRecents(ids: ["swsh7-12"])
-        XCTAssertEqual(model.recents.map(\.id), ["swsh7-12"])
-        XCTAssertNil(model.recentPrices["swsh7-12"])
+        XCTAssertEqual(model.recentPrices["swsh7-12"], 4.25)
+    }
+
+    func testConditionOnlyCardWithoutNearMintUsesItsHighestConditionPrice() {
+        model.loadRecents(ids: ["swsh7-TG20"])
+        XCTAssertEqual(model.recentPrices["swsh7-TG20"], 7.00)
+    }
+
+    func testMarketPriceStillWinsOverConditionPrices() {
+        model.loadRecents(ids: ["swsh7-215"])
+        XCTAssertEqual(model.recentPrices["swsh7-215"], 92.5)
+    }
+
+    func testTypedResultsUseTheSameFallback() throws {
+        let card = try XCTUnwrap(try store.cards(ids: ["swsh7-12"]).first)
+        model.text = card.name
+        XCTAssertTrue(model.results.contains { $0.id == "swsh7-12" })
+        XCTAssertEqual(model.prices["swsh7-12"], 4.25)
     }
 
     func testNoRecentsIsEmpty() {
