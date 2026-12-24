@@ -56,6 +56,20 @@ final class TinListOptionsTests: XCTestCase {
         XCTAssertEqual(sorted(.hp), ["mew", "charizard", "kadabra", "pika-sir", "abra", "potion"])
     }
 
+    /// Dex order: by National Dex number, prints of one Pokémon in set order, no-number cards last.
+    func testPokedexOrder() {
+        let cards = self.cards, releases = self.releases
+        let dex = ["charizard": 6, "pika-sir": 25, "abra": 63, "kadabra": 64, "mew": 151]
+        let list = cards.keys.sorted().map { entry("e-\($0)", $0) } + [entry("e-old-pika", "pika-old")]
+        var withOld = cards
+        withOld["pika-old"] = card("pika-old", "Pikachu", set: "base1", number: "58", hp: 40)
+        let out = TinSorting.sorted(list, by: .dex, card: { withOld[$0] }, setDate: { releases[$0] },
+                                    value: { _ in nil },
+                                    dex: { $0 == "pika-old" ? 25 : dex[$0] }).map(\.cardId)
+        XCTAssertEqual(out, ["charizard", "pika-old", "pika-sir", "abra", "kadabra", "mew", "potion"])
+        XCTAssertEqual(TinSort.dex.rawValue, "Pokédex number")
+    }
+
     func testNewestFirstIsRecentlyAdded() {
         let list = [entry("1", "abra", added: 10), entry("2", "mew", added: 30), entry("3", "potion", added: 20)]
         XCTAssertEqual(sorted(.newest, list), ["mew", "potion", "abra"])

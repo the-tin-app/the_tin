@@ -783,9 +783,13 @@ struct GroupDetailView: View {
     private func sortedAll(_ entries: [CollectionEntry]) -> [CollectionEntry] {
         // `model.entryValue`, the figure the row prints — an entry the catalog can't price
         // exactly says "no data" and sorts last, rather than sitting mid-list on a hidden estimate.
-        TinSorting.sorted(entries, by: sort, card: card,
-                          setDate: { searchIndex.releaseDate(setId: $0, store: store) },
-                          value: model.entryValue)
+        // One catalog query for the whole list, and only when this sort needs it.
+        let dex = sort == .dex
+            ? ((try? store.dexIds(forCards: Array(Set(entries.map(\.cardId))))) ?? [:]).compactMapValues { $0.min() }
+            : [:]
+        return TinSorting.sorted(entries, by: sort, card: card,
+                                 setDate: { searchIndex.releaseDate(setId: $0, store: store) },
+                                 value: model.entryValue, dex: { dex[$0] })
     }
 
     private func card(_ cardId: String) -> CardRecord? { searchIndex.card(id: cardId, store: store) }
