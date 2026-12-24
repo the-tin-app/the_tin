@@ -88,6 +88,7 @@ struct TheTin: App {
                 Task { await model.refreshIfStale() }
                 // Published card records expire 400 days after their last upload; keep them up.
                 Task { await model.collection?.refreshDuePublishedCopies() }
+                Task { await model.sync?.syncNow() }
                 // A day of use for the support row's timing. Skipped under XCTest like the tips.
                 if !BackgroundRefresh.isTesting { SupportAsk.recordActiveDay() }
             }

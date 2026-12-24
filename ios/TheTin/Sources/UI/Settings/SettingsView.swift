@@ -706,6 +706,7 @@ struct SettingsView: View {
         if let collection = app.collection, let store = app.store {
             CollectionShareSection(shares: app.liveShares, collection: collection, store: store)
         }
+        if let sync = app.sync { SyncSettingsSection(sync: sync) }
     }
 
     private static func backupStatusText(_ status: BackupService.Status) -> String {

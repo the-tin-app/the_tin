@@ -1,8 +1,9 @@
 import { verifyAppCheckToken } from "./appCheck";
 import { COPY_ROUTE, handleShare } from "./share";
+import { handleSync, type SyncEnv } from "./sync";
 import type { LimitEnv } from "./shareLimits";
 
-export interface Env extends LimitEnv {
+export interface Env extends LimitEnv, SyncEnv {
   BUCKET: R2Bucket;
   /// Living share links — a separate, EU-jurisdiction bucket (SYNC.md, "Residency"), so the
   /// catalog bucket stays read-only from this Worker and user data never sits beside it.
@@ -35,6 +36,8 @@ export async function handle(
   if (new URL(req.url).pathname.startsWith("/share/")) return handleShare(req, env, verify);
   // Published copy records (COPIES.md §4): the share machinery under its own prefix and lifetime.
   if (new URL(req.url).pathname.startsWith("/copy/")) return handleShare(req, env, verify, COPY_ROUTE);
+  // Encrypted sync (SYNC.md): opaque per-space objects, auth by a key-derived secret. See sync.ts.
+  if (new URL(req.url).pathname.startsWith("/sync/")) return handleSync(req, env, verify);
 
   if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
 
