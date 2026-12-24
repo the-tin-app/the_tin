@@ -200,14 +200,39 @@ be concrete: the tip links to the card's own centering reading.
 - **CSV:** export gains Place, Grader, Cert, Note, Copy ID columns at the end; import reads them if
   present.
 
-## Decisions for Tomas
+## Built (2026-12-23, this branch)
 
-1. Should a divider be able to name a default place? *Recommend yes, opt-in per divider.*
-2. Non-PSA slab values: *recommend raw NM until the catalog has that grader's prices.*
-3. Copy IDs lookup — **decided: only what Tomas publishes, per card (§4).** Open:
-   3b. Readable only with the label's key (built), or also by typing the ID? *Recommend key-only.*
-   3c. The published field list in §4 — keep, add or remove fields.
-4. Opening log cost: *recommend spreading the box price over the pulls, editable.*
-5. Grading-tip wording: the "hard to get a 7+" line conflicts with the population figures — reword
-   or drop? *Recommend dropping it in favour of each card's own population data.*
-6. Build order: *as listed in §2–5; places and the binder check first.*
+| Step | Where |
+|---|---|
+| Places, binder check | Tin → More → Places; `PlacesView`, `BinderCheck` (compares the latest binder-lens scan, kept a day) |
+| Graders, slabs, grading tracker | edit screen "Slab" section; Tin → More → Grading tracker; `GradingTracker` |
+| Each card's history | edit screen → History; `CopyHistory` writes moves and condition changes on save, `CopyTimeline` reads it |
+| Copy IDs, labels, publishing | Settings → Card labels; edit screen "Copy ID"; `CopyPublishing`, `/copy/<id>`, `site/assets/copy-record.js` |
+| Dex sort | `TinSort.dex` |
+| Card stories, smart dividers, default place | edit screen "Story"; Tin → More → Card stories / New smart divider; divider menu → Divider settings |
+| Show mode, opening log | scan tray → More; `ShowMath`, `OpeningLog`, `SealedEntry.openedAt` |
+| Grading tips, graph explainers | card screen; `GradingTips` |
+
+**History** (Tomas, 2026-12-23: "pulled on X date in Y condition, kept until A date, then sent for
+grading and got a X grade by ABC company"). Built from what's stored: the acquisition (date, how,
+the box it came from, and the condition *at the time* — the first recorded condition change's
+"before", else today's), then dated events. Moves and condition changes are written automatically
+when an edit is saved; sending and returning from grading come from the tracker; anything else can
+be added or corrected by hand. Unknown dates stay blank — a pull is never dated by when it was typed
+in. Single cards only: a ×3 row is three cards on one record. A published record shows grading
+sends and results and condition changes; never moves, notes, fees, prices or sales.
+
+## Decisions
+
+1. A divider can name a default place, opt-in per divider — **built**.
+2. Non-PSA slabs valued at raw NM until the catalog has that grader; the edit screen says so — **built**.
+3. Copy IDs: only what the owner publishes, per card (§4) — **built**. Open: 3b key-only vs typed
+   lookup (*recommend key-only*), 3c the published field list.
+4. Opening log spreads the box price over the pulls, editable per card — **built**.
+5. Grading tips: vintage and centering kept as rules of thumb; "hard to get 7+" replaced by the
+   card's own PSA population — **built**. ⚠️ The PSA centering and TAG scale wording is from the
+   earlier research; re-check against PSA's and TAG's pages before release.
+6. Build order as listed — done.
+
+Items 1, 2, 4 and 5 were relayed as "Go with all four"; the message they answered wasn't visible
+here, so they were built as the recommended defaults and are each a small change to reverse.

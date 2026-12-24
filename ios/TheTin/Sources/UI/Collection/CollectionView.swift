@@ -749,6 +749,29 @@ final class CollectionModel {
     /// Sealed has no condition/grade/printing to compare, so "the same product twice" is just a
     /// quantity — which the form already asks for directly.
     @discardableResult
+    /// Log a box opening: each pull is filed as pulled from that box with its share of the box's
+    /// price, then the box is marked opened. Returns the drafts filed, so the tray keeps the rest.
+    func logOpening(of box: SealedEntry, pulls: [ScanDraft], at date: Date = Date()) async -> Set<String> {
+        let (remaining, opened) = OpeningLog.open(box, at: date)
+        let count = pulls.reduce(0) { $0 + $1.qty }
+        let shares = OpeningLog.shares(boxCost: OpeningLog.boxCost(box), pulls: count)
+        var filed = Set<String>()
+        var next = 0
+        for d in pulls {
+            let paid = shares.map { Array($0[next..<(next + d.qty)]).reduce(0, +) }
+            next += d.qty
+            var draft = d
+            draft.acquiredVia = .pulled
+            if await commitScan(draft, to: .tin, pricePaid: paid, acquiredAt: date, openedFrom: opened.id) {
+                filed.insert(d.id)
+            }
+        }
+        guard !filed.isEmpty else { return [] }
+        if let remaining { _ = await saveSealed(remaining) }
+        _ = await saveSealed(opened)
+        return filed
+    }
+
     func saveSealed(_ entry: SealedEntry) async -> Bool {
         if allSealed.contains(where: { $0.id == entry.id }) {
             return await write("save the sealed product") { try await repository.updateSealed(entry) }
@@ -822,7 +845,9 @@ final class CollectionModel {
 
     /// Commit a scanned draft into the owned collection. Returns false on write failure so the
     /// caller can keep the draft in staging and let the user retry. `.tin` = ungrouped (groupId "").
-    func commitScan(_ draft: ScanDraft, to destination: RouteDestination) async -> Bool {
+    func commitScan(_ draft: ScanDraft, to destination: RouteDestination,
+                    pricePaid: Double? = nil, acquiredAt: Date? = nil, acquiredFrom: String? = nil,
+                    openedFrom: String? = nil) async -> Bool {
         let groupId: String
         switch destination {
         case .group(let id): groupId = id
@@ -833,13 +858,14 @@ final class CollectionModel {
             groupId = id
         }
         let entryId = UUID().uuidString
-        let entry = CollectionEntry(id: entryId, cardId: draft.cardId, groupId: groupId,
+        var entry = CollectionEntry(id: entryId, cardId: draft.cardId, groupId: groupId,
                                     qty: draft.qty, condition: draft.condition.rawValue, grade: nil,
-                                    pricePaid: nil, acquiredAt: nil, acquiredFrom: nil, addedAt: Date(),
+                                    pricePaid: pricePaid, acquiredAt: acquiredAt, acquiredFrom: acquiredFrom, addedAt: Date(),
                                     variant: draft.variant.rawValue,
                                     acquiredVia: draft.acquiredVia?.rawValue,
                                     photos: adoptedPlate(draft, entryId: entryId),
                                     centering: draft.centering)
+        entry.openedFrom = openedFrom
         // Same merge rule as every other add path, but this one keeps its own error handling:
         // the review screen re-presents the failure and keeps the draft, so `write`'s global
         // alert would double up on it.

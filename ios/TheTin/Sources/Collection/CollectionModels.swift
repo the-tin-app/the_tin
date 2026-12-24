@@ -284,7 +284,14 @@ struct SealedEntry: Identifiable, Equatable, Codable {
     var soldAt: Date? = nil
     var soldFor: Double? = nil
 
-    var isSold: Bool { soldAt != nil }
+    /// When this box was opened (opening log). An opened box is history, like a sold one: it no
+    /// longer counts as sealed you own. Optional for the usual decode reason.
+    var openedAt: Date? = nil
+
+    /// Sold OR opened — either way it is no longer a sealed box on the shelf. Every "what do I
+    /// own" filter reads this, so an opened box can't keep counting toward the sealed total.
+    var isSold: Bool { soldAt != nil || openedAt != nil }
+    var isOpened: Bool { openedAt != nil }
     var acquiredViaValue: AcquiredVia? { acquiredVia.flatMap(AcquiredVia.init(rawValue:)) }
 }
 

@@ -107,3 +107,16 @@ struct EditCardTip: Tip {
     var message: Text? { Text(Self.body) }
     var image: Image? { Image(systemName: "pencil") }
 }
+
+/// "What does this graph show?" — collapsed under a chart, one short paragraph.
+struct GraphExplainer: View {
+    let text: String
+    var body: some View {
+        DisclosureGroup {
+            Text(text).font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text("What this shows").font(.footnote)
+        }
+    }
+}
