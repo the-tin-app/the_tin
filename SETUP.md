@@ -1,163 +1,163 @@
 # Turning on card pages, sync and price alerts — one sitting
 
-Written 2026-12-24 for the combined build on `testflight/all-in-one`. Everything in that build
-works on the phone today. Three features also need a server or Apple setup, and until it is done
-the app hides them (sync, price alerts) or explains they aren't available yet (Publish):
+Updated 2026-12-24, 15:05 UTC, from what Cloudflare and Apple actually show (read-only checks from
+the Mac mini). Tomas chose to **wait for the setup** before the next TestFlight build, so that build
+has card pages, sync and price alerts all working.
 
-| Feature | Needs Cloudflare | Needs Apple | Hidden until done? |
-|---|---|---|---|
-| **Card pages** (Publish a card's record) | Worker update + one lifecycle rule | — | No: Publish says "isn't available yet" |
-| **Sync** | Worker update + `tin-sync` bucket | — | Yes: `SyncFeature.available` is off |
-| **Price alerts** | Worker update + `PUSH_TOKENS` namespace + 2 secrets | Push key + new profile | Yes: `PushAlertsFeature.available` is off |
-| **Whole-tin view link** | Website update only (from main) | — | Yes: `TinViewLinkFeature.available` is off |
+Two local branches:
+- `testflight/all-in-one` — everything combined; sync, price alerts and the whole-tin view link
+  hidden in release builds. Builds and tests with no setup at all.
+- `testflight/all-in-one-switch-on` — one commit on top that switches all three on, adds the push
+  entitlement and background mode, and binds `tin-sync` and `PUSH_TOKENS`. It already archives and
+  signs with today's profile (checked locally; nothing uploaded).
 
-Do the steps in order. Some steps can only be done by **Tomas** (his accounts, his approval, or
-because the repo is public). The others can be done by **Claude** once Tomas says go.
+**Keys and secrets never go in chat or in the repo.** They are typed into `wrangler secret put`
+prompts and the NAS environment only. Every value written into a file below is an identifier.
 
-**Keys and secrets never go in chat or in the repo.** The APNs key (`.p8`) and the push trigger
-secret are typed straight into `wrangler secret put` prompts and the NAS environment. Every value
-below that is written into a file is an identifier, not a secret (bucket names, a KV namespace
-id, the APNs Key ID, the Team ID).
+Who: **Tomas** = only Tomas can do it (his accounts, his approval, or the repo is public).
+**Claude** = Claude can do it from the Mac mini as soon as Tomas says yes.
 
----
+## Where things stand
 
-## Part 1 — Apple (Tomas, in the developer portal) · about 15 minutes · price alerts only
+| | What | State |
+|---|---|---|
+| ✅ | Push Notifications on App ID `ai.reyes.thetin` | Already on |
+| ✅ | "The Tin App Store" profile (`U392497D53`) includes push | Already does (`aps-environment: production`); **no new profile needed** |
+| ✅ | `tin-shares` rule deleting `copy/` after 400 days (card pages) | Exists (`copy-expiry`) |
+| ✅ | `tin-sync` bucket, EU | Exists (created 2026-12-24 14:59 UTC) |
+| ✅ | `PUSH_TOKENS` KV namespace | Exists, id `81c57a0cd83b4f6fa59e7256df71362b`, already in the switch-on branch |
+| ⬜ | APNs key and its Key ID | Step 1 |
+| ⬜ | Worker secrets `APNS_KEY_P8`, `PUSH_TRIGGER_SECRET` | Step 2 (none set today) |
+| ⬜ | `APNS_KEY_ID` in `wrangler.jsonc` | Step 3 |
+| ⬜ | Privacy policy wording | Step 4 |
+| ⬜ | Code on main, Worker and site deployed | Step 5 (live Worker last deployed in December, before any of this) |
+| ⬜ | Nightly job settings on the NAS | Step 6 |
+| ⬜ | Checks, then the TestFlight build | Steps 7–8 |
+| ⬜ | Cloudflare data processing terms; App Store privacy label | Steps 9–10 (before the App Store, not before TestFlight) |
 
-Skip this whole part if price alerts can wait. Card pages and sync don't need it.
+## Step 1 — Create the APNs key · **Tomas** · 5 minutes
 
-1. **Create the push key.** developer.apple.com → Certificates, IDs & Profiles → **Keys** → `+` →
-   name it `The Tin APNs` → tick **Apple Push Notifications service (APNs)** → Continue → Register →
-   **Download** the `.p8`. You can only download it once. Keep it in your password manager, not in
-   the repo or iCloud Drive.
-   - Note the **Key ID** (10 characters, shown on the key's page). It goes in step 3.3.
-   - The **Team ID** is `GXP2X83CRN` (already in `ios/project.yml`).
-2. **Turn on Push for the app.** Identifiers → `ai.reyes.thetin` → tick **Push Notifications** →
-   Save. Leave the widget's ID (`ai.reyes.thetin.TheTinWidgets`) alone; it doesn't need push.
-3. **Regenerate the app's App Store profile.** Profiles → **The Tin App Store** (id `U392497D53`)
-   → Edit → Save → Download, then double-click it on the Mac mini so it lands in
-   `~/Library/MobileDevice/Provisioning Profiles`. The old one doesn't include Push, and a build
-   with the push entitlement won't sign with it. "The Tin Widgets App Store" stays as it is.
+The App Store Connect API can't create push keys, so this has to be the website.
 
-## Part 2 — Cloudflare (Tomas, terminal on the Mac mini) · about 10 minutes
+1. developer.apple.com → Account → **Certificates, IDs & Profiles** → **Keys** → `+`.
+2. Key name `The Tin APNs`. Tick **Apple Push Notifications service (APNs)**. Configure: if asked,
+   choose **Sandbox & Production**. Continue → Register.
+3. **Download** the `.p8` (only possible once). Save it on the Mac mini as
+   `~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8` next to the ASC key, and in your password
+   manager. Not in the repo, not iCloud Drive.
+4. Note the **Key ID** (10 characters, on the key's page). It's an identifier, fine to tell Claude.
 
-Run these in `workers/tin-backup`, logged in with `npx wrangler login` as the account that owns
-`backupthetin.reyes.ai`. None of them changes the live Worker; they only create storage.
+**Check:** the key is listed under Keys with "Apple Push Notifications service" enabled.
 
-1. **Card pages — expire old records.** Published records live under `copy/` in `tin-shares`.
-   ```
-   npx wrangler r2 bucket lifecycle list tin-shares -J eu
-   npx wrangler r2 bucket lifecycle add tin-shares copy-expiry copy/ --expire-days 400 -J eu
-   ```
-   The first command should already show `share-expiry` (90 days, `share/`). If it doesn't, add it
-   too: `npx wrangler r2 bucket lifecycle add tin-shares share-expiry share/ --expire-days 90 -J eu`.
-2. **Sync — create the bucket.**
-   ```
-   npx wrangler r2 bucket create tin-sync --jurisdiction eu
-   ```
-   There is no expiry rule for `tin-sync` yet, on purpose: a phone that never edits never
-   rewrites its snapshot, so "untouched for N days" would delete live tins. That rule comes later,
-   with a periodic refresh like the card pages have.
-3. **Price alerts — create the token registry.** (Skip if Part 1 was skipped.)
-   ```
-   npx wrangler kv namespace create PUSH_TOKENS
-   ```
-   It prints an `id`. That id is not a secret; tell Claude it, or paste it into step 3.2 yourself.
-4. **Plan.** The free Workers plan is fine for card pages and sync at today's size. Price alerts
-   read every registered phone each night; past a few thousand opted-in phones the free plan's
-   daily KV limits bind, so plan on the paid plan before alerts are announced (ALERTS.md, "Rate
-   limits"). Nothing to do today.
-5. **Data processing terms.** Sync makes Cloudflare a processor of (encrypted) personal data
-   (SYNC.md, "Legal"), so a Data Processing Addendum with Cloudflare is needed. Check in the
-   Cloudflare dashboard that it applies to this account (I couldn't check where it's shown, or
-   whether self-serve accounts accept it automatically).
+## Step 2 — Put the two secrets on the Worker · **Tomas** (or **Claude**, see below) · 3 minutes
 
-## Part 3 — The repo changes that switch things on (Claude, local commits) · Tomas says go
+In `workers/tin-backup` on the Mac mini (wrangler there is already signed in to Tomas@reyes.ai's
+account):
+```
+npx wrangler secret put APNS_KEY_P8 < ~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8
+openssl rand -base64 48 | tee /dev/tty | npx wrangler secret put PUSH_TRIGGER_SECRET
+```
+The second line shows the new trigger secret once on screen: put it in your password manager now;
+Step 6 needs the same value on the NAS.
 
-These are one small commit on top of `testflight/all-in-one`. They must come **after** Part 2:
-a Worker deploy that names a bucket or namespace that doesn't exist fails.
+Setting a secret makes a new version of the live Worker with today's code. That's harmless: the
+old code doesn't read these.
 
-1. `workers/tin-backup/wrangler.jsonc` — uncomment the sync binding:
-   `{ "binding": "SYNC", "bucket_name": "tin-sync", "jurisdiction": "eu" }`
-2. `workers/tin-backup/wrangler.jsonc` — uncomment `kv_namespaces` with the id from 2.3:
-   `"kv_namespaces": [{ "binding": "PUSH_TOKENS", "id": "<PUSH_TOKENS namespace id>" }]`
-3. `workers/tin-backup/wrangler.jsonc` — add to `vars`:
-   `"APNS_KEY_ID": "<Key ID from 1.1>", "APNS_TEAM_ID": "GXP2X83CRN"`
-4. `ios/project.yml` — add `remote-notification` to `UIBackgroundModes`;
-   `ios/TheTin/TheTin.entitlements` — add `aps-environment` = `production`.
-   **Only after Part 1.3**, or the TestFlight archive fails to sign.
-5. Turn the switches on for release builds: `SyncFeature.available`
-   (`ios/TheTin/Sources/Sync/SyncService.swift`), `PushAlertsFeature.available`
-   (`ios/TheTin/Sources/Services/PushRegistration.swift`) and `TinViewLinkFeature.available`
-   (`ios/TheTin/Sources/UI/Settings/CollectionShareSection.swift`). The last one, the whole-tin
-   view link, needs no Cloudflare or Apple setup, only the website from Part 4: the live `/l/`
-   page shows any link that isn't a trade list as a wanted list.
-6. The privacy policy edits in Part 8, once Tomas has signed off the wording.
+**Claude** can run the first line on your yes, given the file path; the key's contents never pass
+through the chat. The second line is better done by you, because its value has to reach the NAS.
 
-Any feature can be left out: skip its lines and its switch stays off.
+**Check:** `npx wrangler secret list` shows `APNS_KEY_P8` and `PUSH_TRIGGER_SECRET` (names only).
 
-## Part 4 — Getting it to main (Tomas) · the live server only updates from main
+## Step 3 — Fill in the Key ID · **Claude** · 1 minute
 
-The Worker and the website deploy from `main` (`.github/workflows/deploy-web.yml`): a push to
-`main` that touches `site/` or `workers/tin-backup/` runs the tests, then waits for approval of the
-**production** environment before deploying. The repo is public, so pushing publishes the code.
-Only Tomas pushes or merges.
+In the switch-on branch, `workers/tin-backup/wrangler.jsonc`: replace the commented
+`// "APNS_KEY_ID": "<APNS_KEY_ID>",` with `"APNS_KEY_ID": "<the Key ID from Step 1>",`. Then rerun the
+Worker tests and `wrangler deploy --dry-run`.
 
-What has to be on `main` before the live server can do each thing:
+**Check:** the dry run lists `env.APNS_KEY_ID` and `env.APNS_TEAM_ID ("GXP2X83CRN")`.
+
+## Step 4 — Sign off the privacy wording · **Tomas** · 10 minutes to read
+
+The drafts are at the end of this file. Say yes (or what to change) and **Claude** applies them to
+`site/privacy/index.html` in the switch-on branch with a new effective date, so they go live in the
+same deploy that turns the features on — not before.
+
+## Step 5 — Get it to main and deploy · **Tomas** · 15 minutes plus CI
+
+The Worker and the site deploy from `main` (`.github/workflows/deploy-web.yml`): a push to `main`
+touching `site/` or `workers/tin-backup/` runs the tests, then waits for approval of the
+**production** environment. The repo is public, so pushing publishes the code; only Tomas pushes
+or merges.
+
+1. Push `testflight/all-in-one-switch-on` (it contains all of `testflight/all-in-one`) and open a
+   pull request into `main`. Or into `staging` first for the site preview at
+   staging.thetinapp.pages.dev.
+2. Wait for CI: Worker tests and `wrangler deploy --dry-run`, site tests, functions tests.
+3. Merge, then GitHub → Actions → **Deploy web** → the run → **Review deployments** → approve
+   `production`.
+
+What each feature needs on main:
 
 | For | Must be on main |
 |---|---|
-| Card pages | `workers/tin-backup/src/share.ts` (`COPY_ROUTE`), `src/index.ts` routing `/copy/`, and the site's `copy-record.js` + `/c/` record section (all from `feat/physical-copies`) |
-| Whole-tin view links | the site's `/l/` collection renderer (`feat/web-viewer`); no Worker change |
-| Sync | `workers/tin-backup/src/sync.ts`, its routing, its rate limits in `wrangler.jsonc`, and the `SYNC` binding from 3.1 |
-| Price alerts | `workers/tin-backup/src/push.ts`, `src/apns.ts`, routing, `PUSH_REGISTER_IP_LIMITER`, 3.2 and 3.3; and `functions/scripts/push-fanout.ts` + `nightly-entrypoint.sh` for the nightly image |
+| Card pages | `workers/tin-backup/src/share.ts` (`COPY_ROUTE`) and `src/index.ts` routing `/copy/`; the site's `copy-record.js` and `/c/` record section |
+| Whole-tin view links | the site's `/l/` collection renderer; no Worker change |
+| Sync | `workers/tin-backup/src/sync.ts`, its routing and rate limits, the `SYNC` binding |
+| Price alerts | `src/push.ts`, `src/apns.ts`, routing, `PUSH_REGISTER_IP_LIMITER`, the `PUSH_TOKENS` binding and APNs vars; `functions/scripts/push-fanout.ts` and `nightly-entrypoint.sh` for the nightly image |
 
-Steps:
-1. Push `testflight/all-in-one` and open a pull request into `main` (or into `staging` first, if
-   you want the site preview at staging.thetinapp.pages.dev before production).
-2. Wait for CI (`ci.yml`: Worker tests + `wrangler deploy --dry-run`, site tests, functions).
-3. Merge. `Deploy web` starts; **approve the production environment** in GitHub Actions.
-4. If the Worker must go live before a merge, `Deploy web` → Run workflow → branch
-   `testflight/all-in-one`, target `production`, what `worker`. It still needs the approval.
+**Check:** Step 7.
 
-## Part 5 — Secrets (Tomas, terminal, after the Part 4 deploy) · price alerts only
+## Step 6 — The nightly job · **Tomas** (or the NAS session) · 15 minutes
 
-In `workers/tin-backup`:
-```
-npx wrangler secret put APNS_KEY_P8
-npx wrangler secret put PUSH_TRIGGER_SECRET
-```
-- `APNS_KEY_P8`: paste the whole contents of the `.p8` file, including the BEGIN and END lines,
-  at the prompt.
-- `PUSH_TRIGGER_SECRET`: make one with `openssl rand -base64 48` and paste it. Keep it for Part 6.
-
-Without these, `/push/register` still works and `/push/fanout` refuses every call, so nothing is
-sent. That's the safe failure.
-
-## Part 6 — The nightly job (Tomas, or the NAS session) · price alerts only
-
-The nightly container calls `/push/fanout` after each catalog release. It needs two environment
-variables on the NAS (not in the repo):
+The nightly container calls `/push/fanout` after each catalog release. On the NAS, add to the
+`catalog-pipeline` container's environment (not the repo):
 - `PUSH_FANOUT_URL=https://backupthetin.reyes.ai/push/fanout`
-- `PUSH_TRIGGER_SECRET=<the same value as Part 5>`
+- `PUSH_TRIGGER_SECRET=<the value from Step 2>`
 
-Then rebuild `catalog-pipeline:latest` from `main`. **Re-apply the local `notify-reyes.patch`
-before building**, or the nightly alerts to notify.reyes.ai silently stop. Tag the current image
-`rollback-<date>` first. Without the variables the job logs "push price alerts SKIPPED" and
-carries on.
+Then rebuild `catalog-pipeline:latest` from `main`, after tagging the current image
+`rollback-<date>`. **Re-apply the local `notify-reyes.patch` before building**, or the nightly
+alerts to notify.reyes.ai silently stop.
 
-## Part 7 — Check it from a terminal (anyone) · 2 minutes
+**Check:** the next night's log has no "push price alerts SKIPPED" line.
 
-| Check | Before setup | After |
+## Step 7 — Check the live server · **Claude** · 2 minutes
+
+| Request | Today | After Step 5 |
 |---|---|---|
-| `curl -s -o /dev/null -w '%{http_code}\n' https://backupthetin.reyes.ai/copy/x` | `401` (no route yet) | `404` |
-| `curl -s -o /dev/null -w '%{http_code}\n' https://backupthetin.reyes.ai/sync/x` | `401` or `503` | `404` |
-| `curl -s -o /dev/null -w '%{http_code}\n' https://backupthetin.reyes.ai/push/register` | `401` or `503` | `405` |
+| `curl -s -o /dev/null -w '%{http_code}\n' https://backupthetin.reyes.ai/copy/x` | `401` | `404` |
+| `curl -s -o /dev/null -w '%{http_code}\n' https://backupthetin.reyes.ai/sync/x` | `401` | `404` |
+| `curl -s -o /dev/null -w '%{http_code}\n' https://backupthetin.reyes.ai/push/register` | `401` | `405` |
 
-Then on a phone with the next TestFlight build: publish a card and open its label from another
-phone (COPIES.md, "Trying it with a real card"); turn sync on, then join on a second device with
-the recovery code; turn price alerts on and set a wishlist target just under today's price.
+A `503` after Step 5 means a binding is missing from the deployed config.
 
-## Part 8 — Privacy policy and App Store wording (Tomas signs off)
+## Step 8 — The TestFlight build · **Claude**, on Tomas's yes · 20 minutes
+
+From `testflight/all-in-one-switch-on` on the Mac mini:
+`ASC_ISSUER=… ASC_KEY_ID=ZZ789323B4 ios/scripts/deploy-testflight.sh 57`. Version 1.0.8, build 57.
+
+Then on a phone (make a backup in the app first): publish a card and open its label from another
+phone (COPIES.md, "Trying it with a real card"); turn on sync, then join on a second device with
+the recovery code; turn on price alerts and set a wishlist target just under today's price — the
+alert comes after the next nightly run, if iOS lets the silent push through.
+
+## Step 9 — Cloudflare data processing terms · **Tomas** · before the App Store
+
+Sync makes Cloudflare a processor of (encrypted) personal data (SYNC.md, "Legal"), so a Data
+Processing Addendum with Cloudflare is needed. Check in the Cloudflare dashboard that it applies to
+this account. I couldn't check where it's shown, or whether self-serve accounts accept it
+automatically.
+
+## Step 10 — App Store version and privacy label · **Tomas** · before submitting
+
+Create the **1.0.8** version record in App Store Connect (none exists; TestFlight didn't need one)
+and update App Privacy as drafted below. **Claude** can create the version record through the ASC
+API on your yes; the privacy label answers are yours.
+
+Later, not needed now: the Workers paid plan once several thousand phones have alerts on (ALERTS.md,
+"Rate limits"), and an expiry rule for abandoned sync spaces once the app refreshes them
+periodically (SYNC.md).
+
+## Drafts for Step 4 and Step 10 — privacy policy and App Store wording
 
 The live policy (`site/privacy/index.html`, effective December 21, 2026) describes shared lists
 only. It should change **in the same deploy** that turns each feature on, not before. Drafts:
@@ -207,9 +207,3 @@ line adds "push notifications for price alerts, if you turn them on".
 - Sync and card records: encrypted end to end so we can't read them; our reading is that this
   is not "collected" in Apple's sense, but confirm against Apple's current definitions.
 
-## Part 9 — The app build
-
-- TestFlight: `ios/scripts/deploy-testflight.sh <build>` on the Mac mini, after Part 3 if the
-  switches should be on, or as it stands with sync and alerts hidden.
-- App Store: create the **1.0.8** version record in App Store Connect before submitting (none
-  exists; the TestFlight upload didn't need one), and update the privacy label (Part 8).
