@@ -299,7 +299,23 @@ Photos are not synced (decided above). The iCloud backup keeps running unchanged
    merge (two devices editing different fields of one card both survive). *Recommend as built* until
    someone reports a real lost edit; the format can add it later without a version bump.
 
-### What is needed from Tomas to turn it on
+### Printable recovery page (2026-12-24, Tomas: "have it be a QR code restore as well that someone can print out")
+
+- **Where:** the recovery code sheet (shown when sync is turned on, and from Settings → Sync →
+  Show Recovery Code) has **Print or Save a Recovery Page**: one Letter page with the code as a QR,
+  the same code typed out, the date, how to restore, and "Anyone holding this page can open your
+  synced tin." It goes to the share sheet (Print, Save to Files, AirDrop). The temporary PDF is
+  written with complete file protection and deleted when the share sheet closes.
+- **Restoring:** Join With a Recovery Code is now a sheet: type the code, or **Scan Recovery
+  Page**, which uses the label scanner (`QRScannerView`). A card label, another app's QR and a
+  damaged code each get their own message, and the camera keeps reading.
+- **The QR is `TINSYNC:1:<the typed code>`, not a link.** The phone's own camera shows it as text
+  and sends it nowhere. Error correction Q (25%). `RecoveryQR` reads it; `RecoveryQRTests`
+  renders the page, finds the QR in the image and gets the same key back.
+- **Privacy policy:** unchanged. The printed page is the recovery code on paper; the policy
+  already says the key is held only by the person's devices and their recovery code.
+
+
 
 1. `npx wrangler r2 bucket create tin-sync --jurisdiction eu`, then uncomment the `SYNC` binding in
    `workers/tin-backup/wrangler.jsonc`, then deploy.

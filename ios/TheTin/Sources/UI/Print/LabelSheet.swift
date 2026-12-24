@@ -119,9 +119,15 @@ enum LabelSheet {
     /// Correction level M: the standard trade-off, and the payload is short enough that it costs
     /// no extra version. Raise to Q only if a real print scans unreliably.
     static func qrImage(for url: URL, size: CGFloat) -> UIImage? {
+        qrImage(text: url.absoluteString, size: size, correction: "M")
+    }
+
+    /// Any text as a QR. The sync recovery page uses Q (25% recoverable): it is one code on a
+    /// whole page, so the extra modules cost nothing, and a page kept in a drawer gets creased.
+    static func qrImage(text: String, size: CGFloat, correction: String = "Q") -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(url.absoluteString.utf8)
-        filter.correctionLevel = "M"
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = correction
         guard let output = filter.outputImage, output.extent.width > 0 else { return nil }
         let scale = size / output.extent.width
         let scaled = output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))

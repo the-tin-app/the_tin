@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Settings → Sync (preview). Shown only when `AppModel.sync` exists, i.e. debug builds with the
-/// `syncPreview` default set, until the `tin-sync` bucket is live.
+/// Settings → Sync. Shown only when `AppModel.sync` exists (`SyncFeature.available`).
 ///
 /// Copy follows SYNC.md's one unavoidable cost, said up front rather than buried: lose the
 /// recovery code and every device, and the tin is gone — nobody, including us, can get it back.
@@ -10,8 +9,6 @@ struct SyncSettingsSection: View {
 
     @State private var shownCode: String?
     @State private var joining = false
-    @State private var joinText = ""
-    @State private var joinFailed = false
     @State private var confirmDelete = false
     @State private var error: String?
 
@@ -28,7 +25,7 @@ struct SyncSettingsSection: View {
                 Button("Delete Synced Data…", role: .destructive) { confirmDelete = true }
             } else {
                 Button("Turn On Sync") { shownCode = sync.enable() }
-                Button("Join With a Recovery Code…") { joinText = ""; joining = true }
+                Button("Join With a Recovery Code…") { joining = true }
             }
         } header: {
             Text("Sync (preview)")
@@ -38,21 +35,12 @@ struct SyncSettingsSection: View {
         .sheet(item: Binding(get: { shownCode.map(CodeBox.init) }, set: { shownCode = $0?.code })) { box in
             RecoveryCodeSheet(code: box.code) { shownCode = nil }
         }
-        .alert("Join sync", isPresented: $joining) {
-            TextField("Recovery code", text: $joinText)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-            Button("Join") {
-                if sync.join(code: joinText) { Task { await sync.syncNow() } } else { joinFailed = true }
+        .sheet(isPresented: $joining) {
+            JoinSyncSheet { code in
+                guard sync.join(code: code) else { return false }
+                Task { await sync.syncNow() }
+                return true
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Enter the code from your other device. What's on this device is merged in, not replaced.")
-        }
-        .alert("That code isn't right", isPresented: $joinFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Check it against the one you saved. Letters and numbers only; dashes and spaces don't matter.")
         }
         .confirmationDialog("Delete synced data?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete From the Server", role: .destructive) {
@@ -87,6 +75,8 @@ struct SyncSettingsSection: View {
 private struct RecoveryCodeSheet: View {
     let code: String
     let done: () -> Void
+    @State private var pdf: SharePDF?
+    @State private var making = false
 
     var body: some View {
         NavigationStack {
@@ -100,12 +90,101 @@ private struct RecoveryCodeSheet: View {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
                 Text("Nobody else has a copy, including us.")
                     .foregroundStyle(.secondary)
+                Button {
+                    making = true
+                    Task {
+                        if let url = await RecoveryPageView.makePDF(code: code) { pdf = SharePDF(url: url) }
+                        making = false
+                    }
+                } label: {
+                    Label("Print or Save a Recovery Page", systemImage: "printer")
+                }
+                .disabled(making)
+                Text("A page with this code as a QR to scan when restoring, and typed out. Anyone holding it can open your synced tin.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Spacer()
             }
             .padding()
             .navigationTitle("Recovery code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) } }
+            // The PDF holds the key: delete it as soon as the share sheet closes.
+            .sheet(item: $pdf, onDismiss: { if let url = pdf?.url { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }) { item in
+                ActivityShareSheet(items: [item.url])
+            }
         }
     }
+}
+
+/// Join with a recovery code: typed, or scanned from the printed recovery page.
+private struct JoinSyncSheet: View {
+    /// Returns false when the code doesn't check out.
+    let join: (String) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var failed = false
+    @State private var scanning = false
+    @State private var scanHint: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Recovery code", text: $text, axis: .vertical)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .font(.system(.body, design: .monospaced))
+                    Button("Join") {
+                        if join(text) { dismiss() } else { failed = true }
+                    }
+                    .disabled(text.isEmpty)
+                } footer: {
+                    Text(failed
+                         ? "That code isn't right. Check it against the one you saved. Letters and numbers only; dashes and spaces don't matter."
+                         : "Enter the code from your other device. What's on this device is merged in, not replaced.")
+                }
+                Section {
+                    Button { scanHint = nil; scanning = true } label: {
+                        Label("Scan Recovery Page", systemImage: "qrcode.viewfinder")
+                    }
+                } footer: {
+                    Text("Point the camera at the QR code on a printed recovery page.")
+                }
+            }
+            .navigationTitle("Join sync")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .fullScreenCover(isPresented: $scanning) {
+                ZStack(alignment: .bottom) {
+                    QRScannerView { scanned in
+                        switch RecoveryQR.read(scanned) {
+                        case .root(let root):
+                            let code = RecoveryCode.encode(root: root)
+                            guard join(code) else { scanHint = Self.damaged; return false }
+                            scanning = false
+                            dismiss()
+                            return true
+                        case .damaged: scanHint = Self.damaged
+                        case .cardLabel: scanHint = "That's a card label, not a recovery page."
+                        case .notRecovery: scanHint = "That code isn't a recovery page from The Tin."
+                        }
+                        return false
+                    }
+                    .ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        Text(scanHint ?? "Point at the QR code on your recovery page.")
+                            .multilineTextAlignment(.center)
+                            .padding(12)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        Button("Cancel") { scanning = false }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding(.bottom, 40)
+                    .padding(.horizontal)
+                }
+            }
+        }
+    }
+
+    private static let damaged = "That recovery code didn't read cleanly. Try again in better light, or type the code printed under it."
 }
