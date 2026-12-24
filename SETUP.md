@@ -1,18 +1,19 @@
 # Turning on card pages, sync and price alerts — one sitting
 
-Updated 2026-12-24, 15:05 UTC, from what Cloudflare and Apple actually show (read-only checks from
-the Mac mini). Tomas chose to **wait for the setup** before the next TestFlight build, so that build
+Updated 2026-12-24, 15:20 UTC, from what Cloudflare and Apple actually show (read-only checks from
+the Mac mini) and Tomas's own terminal output. Tomas chose to **wait for the setup** before the next TestFlight build, so that build
 has card pages, sync and price alerts all working.
 
 Two local branches:
 - `testflight/all-in-one` — everything combined; sync, price alerts and the whole-tin view link
   hidden in release builds. Builds and tests with no setup at all.
-- `testflight/all-in-one-switch-on` — one commit on top that switches all three on, adds the push
-  entitlement and background mode, and binds `tin-sync` and `PUSH_TOKENS`. It already archives and
-  signs with today's profile (checked locally; nothing uploaded).
+- `testflight/all-in-one-switch-on` — two commits on top: one switches all three on, adds the push
+  entitlement and background mode, and binds `tin-sync` and `PUSH_TOKENS`; the other is the
+  approved privacy policy. It already archives and signs with today's profile (checked locally;
+  nothing uploaded).
 
 **Keys and secrets never go in chat or in the repo.** They are typed into `wrangler secret put`
-prompts and the NAS environment only. Every value written into a file below is an identifier.
+prompts and the nightly job's environment only. Every value written into a file below is an identifier.
 
 Who: **Tomas** = only Tomas can do it (his accounts, his approval, or the repo is public).
 **Claude** = Claude can do it from the Mac mini as soon as Tomas says yes.
@@ -23,15 +24,16 @@ Who: **Tomas** = only Tomas can do it (his accounts, his approval, or the repo i
 |---|---|---|
 | ✅ | Push Notifications on App ID `ai.reyes.thetin` | Already on |
 | ✅ | "The Tin App Store" profile (`U392497D53`) includes push | Already does (`aps-environment: production`); **no new profile needed** |
-| ✅ | `tin-shares` rule deleting `copy/` after 400 days (card pages) | Exists (`copy-expiry`) |
-| ✅ | `tin-sync` bucket, EU | Exists (created 2026-12-24 14:59 UTC) |
-| ✅ | `PUSH_TOKENS` KV namespace | Exists, id `81c57a0cd83b4f6fa59e7256df71362b`, already in the switch-on branch |
+| ✅ | `tin-shares` rule deleting `copy/` after 400 days (card pages) | Tomas, 2026-12-24 (`copy-expiry`) |
+| ✅ | `tin-sync` bucket, EU | Tomas, 2026-12-24 14:59 UTC; bound as `SYNC` with `jurisdiction: eu` in the switch-on branch |
+| ✅ | `PUSH_TOKENS` KV namespace | Tomas, 2026-12-24; id `81c57a0cd83b4f6fa59e7256df71362b`, bound in the switch-on branch |
+| ✅ | Privacy policy wording | Tomas approved the summary ("Yes, use that"); in the switch-on branch. Read the exact text before the pull request |
 | ⬜ | APNs key and its Key ID | Step 1 |
 | ⬜ | Worker secrets `APNS_KEY_P8`, `PUSH_TRIGGER_SECRET` | Step 2 (none set today) |
 | ⬜ | `APNS_KEY_ID` in `wrangler.jsonc` | Step 3 |
-| ⬜ | Privacy policy wording | Step 4 |
 | ⬜ | Code on main, Worker and site deployed | Step 5 (live Worker last deployed in December, before any of this) |
-| ⬜ | Nightly job settings on the NAS | Step 6 |
+| ⬜ | Privacy policy effective date | Step 4 (on the day it goes live) |
+| ⬜ | Nightly job settings on the SSDNodes box | Step 6 |
 | ⬜ | Checks, then the TestFlight build | Steps 7–8 |
 | ⬜ | Cloudflare data processing terms; App Store privacy label | Steps 9–10 (before the App Store, not before TestFlight) |
 
@@ -58,13 +60,13 @@ npx wrangler secret put APNS_KEY_P8 < ~/.appstoreconnect/private_keys/AuthKey_<K
 openssl rand -base64 48 | tee /dev/tty | npx wrangler secret put PUSH_TRIGGER_SECRET
 ```
 The second line shows the new trigger secret once on screen: put it in your password manager now;
-Step 6 needs the same value on the NAS.
+Step 6 needs the same value on the SSDNodes box.
 
 Setting a secret makes a new version of the live Worker with today's code. That's harmless: the
 old code doesn't read these.
 
 **Claude** can run the first line on your yes, given the file path; the key's contents never pass
-through the chat. The second line is better done by you, because its value has to reach the NAS.
+through the chat. The second line is better done by you, because its value has to reach the SSDNodes box.
 
 **Check:** `npx wrangler secret list` shows `APNS_KEY_P8` and `PUSH_TRIGGER_SECRET` (names only).
 
@@ -76,11 +78,11 @@ Worker tests and `wrangler deploy --dry-run`.
 
 **Check:** the dry run lists `env.APNS_KEY_ID` and `env.APNS_TEAM_ID ("GXP2X83CRN")`.
 
-## Step 4 — Sign off the privacy wording · **Tomas** · 10 minutes to read
+## Step 4 — The policy's effective date · **Claude** · 1 minute, on the day it goes live
 
-The drafts are at the end of this file. Say yes (or what to change) and **Claude** applies them to
-`site/privacy/index.html` in the switch-on branch with a new effective date, so they go live in the
-same deploy that turns the features on — not before.
+The approved wording is in the switch-on branch with `Effective [GO-LIVE DATE]`. A site test
+(`site/tests/privacy-date.test.mjs`) fails until a real date is there, so CI blocks the pull
+request until this is done. Set it to the day of Step 5's deploy, right before pushing.
 
 ## Step 5 — Get it to main and deploy · **Tomas** · 15 minutes plus CI
 
@@ -107,16 +109,19 @@ What each feature needs on main:
 
 **Check:** Step 7.
 
-## Step 6 — The nightly job · **Tomas** (or the NAS session) · 15 minutes
+## Step 6 — The nightly job · **Tomas** (or the session with access to that box) · 15 minutes
 
-The nightly container calls `/push/fanout` after each catalog release. On the NAS, add to the
-`catalog-pipeline` container's environment (not the repo):
+The nightly catalog job runs on the **SSDNodes box** (since 2026-12-17; ALERTS.md says so too) and
+publishes to the NAS. After each catalog release it calls `/push/fanout`. Add to the job's
+container environment on the SSDNodes box (not the repo):
 - `PUSH_FANOUT_URL=https://backupthetin.reyes.ai/push/fanout`
 - `PUSH_TRIGGER_SECRET=<the value from Step 2>`
 
-Then rebuild `catalog-pipeline:latest` from `main`, after tagging the current image
-`rollback-<date>`. **Re-apply the local `notify-reyes.patch` before building**, or the nightly
-alerts to notify.reyes.ai silently stop.
+Then rebuild the `catalog-pipeline` image from `main` there, after tagging the current one
+`rollback-<date>`. In October the NAS build needed a local `notify-reyes.patch` re-applied, or
+run notifications silently stopped. Today's `nightly-entrypoint.sh` sends notifications to
+`NTFY_URL` instead, so check whether the SSDNodes box's setup still uses that patch before you
+rebuild. I can't see that box from here.
 
 **Check:** the next night's log has no "push price alerts SKIPPED" line.
 
@@ -151,55 +156,16 @@ automatically.
 
 Create the **1.0.8** version record in App Store Connect (none exists; TestFlight didn't need one)
 and update App Privacy as drafted below. **Claude** can create the version record through the ASC
-API on your yes; the privacy label answers are yours.
+API on your yes; the privacy label answers are yours, as drafted below.
 
 Later, not needed now: the Workers paid plan once several thousand phones have alerts on (ALERTS.md,
 "Rate limits"), and an expiry rule for abandoned sync spaces once the app refreshes them
 periodically (SYNC.md).
 
-## Drafts for Step 4 and Step 10 — privacy policy and App Store wording
+## Privacy policy and App Store wording
 
-The live policy (`site/privacy/index.html`, effective December 21, 2026) describes shared lists
-only. It should change **in the same deploy** that turns each feature on, not before. Drafts:
-
-**Short version** (replace the sentence about shared lists):
-> If you choose to share a list, your whole tin, or a card's record by link, or to turn on sync,
-> an encrypted copy is stored with us; we can't read it, and you can delete it from the app. If
-> you turn on price alerts, we store your phone's notification address so Apple can wake the app,
-> and nothing about your cards.
-
-**What we collect** — add three bullets after "Shared lists":
-> - **Your whole tin, view-only — only if you share it.** Works exactly like a shared list: encrypted
->   on your phone, key only in the link, no prices or purchase details, deleted when you stop
->   sharing or 90 days after your last change.
-> - **A card's record — only if you publish it.** When you publish a card, the app encrypts that
->   card's details and history on your phone and uploads them under a random identifier. The key is
->   in the link printed on the card's label, so anyone holding the label can read the record. It is
->   kept up while the app is in use, taken down when you unpublish or delete the card, and deleted
->   400 days after the app last refreshed it. Stored by Cloudflare in the European Union.
-> - **Sync — only if you turn it on.** Your tin is encrypted on your phone with a key only your
->   devices and your recovery code hold, and stored by Cloudflare in the European Union. We can see
->   how many devices use a sync space, when they write and how large the writes are, but not what
->   is in them. Photos are not synced.
-> - **Price alerts — only if you turn them on.** Your phone's push notification token (an
->   identifier Apple issues for sending notifications to this app on this phone) and whether it is
->   a test or App Store build, with the date it was registered. Your wishlist and target prices
->   never leave your phone: the nightly notification only wakes the app, which checks your targets
->   itself. Deleted when you turn alerts off, or 180 days after the app last renewed it.
-
-**What we don't collect** — change "with one exception you control: a list you choose to share by
-link" to "with exceptions you control: a list, your tin, or a card's record that you share or
-publish by link, and sync if you turn it on — all of which reach us only in encrypted form".
-
-**Third-party services** — Cloudflare's line becomes "(content delivery for card data; storage of
-encrypted shared lists, card records and synced tins, in the EU; the price alert registry)". Apple's
-line adds "push notifications for price alerts, if you turn them on".
-
-**Data deletion** — add:
-> Unpublishing a card, or deleting it, deletes its record. Deleting synced data in Settings → Sync
-> removes your synced tin from our storage immediately. Turning off price alerts
-> deletes your notification token. If you no longer have the app, email us and we'll explain what
-> we need to find the data without the key.
+The approved policy text is in `site/privacy/index.html` on `testflight/all-in-one-switch-on`
+(commit "docs(privacy): …"). It goes live in the same deploy that turns the features on.
 
 **App Store privacy label** (App Store Connect → App Privacy), to confirm before submitting:
 - Price alerts: **Identifiers → Device ID**, used for **App Functionality**, **not linked to the
