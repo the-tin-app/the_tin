@@ -286,10 +286,6 @@ final class SyncService {
 /// binds it (ALERTS.md / SYNC.md); until then every request would get 503.
 enum SyncFeature {
     static var available: Bool {
-        #if DEBUG
-        UserDefaults.standard.bool(forKey: "syncPreview")
-        #else
-        false
-        #endif
+        true
     }
 }

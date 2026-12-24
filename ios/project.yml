@@ -179,7 +179,7 @@ targets:
         # Opportunistic background catalog refresh (wishlist price alerts spec 2026-07-14).
         # "fetch" backs the BGAppRefreshTask manifest check; "processing" backs the
         # BGProcessingTask tiered download. Best-effort — iOS schedules these when it likes.
-        UIBackgroundModes: [fetch, processing]
+        UIBackgroundModes: [fetch, processing, remote-notification]
         BGTaskSchedulerPermittedIdentifiers:
           - ai.reyes.thetin.catalog-refresh
           - ai.reyes.thetin.catalog-download

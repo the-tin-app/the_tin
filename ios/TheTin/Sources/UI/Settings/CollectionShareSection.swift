@@ -11,11 +11,7 @@ import SwiftUI
 /// can preview it with the `viewerPreview` default.
 enum TinViewLinkFeature {
     static var available: Bool {
-        #if DEBUG
-        UserDefaults.standard.bool(forKey: "viewerPreview")
-        #else
-        false
-        #endif
+        true
     }
 }
 

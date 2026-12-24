@@ -61,11 +61,7 @@ enum PushEnvironment {
 /// Debug builds can preview it with the `pushPreview` default, as sync does with `syncPreview`.
 enum PushAlertsFeature {
     static var available: Bool {
-        #if DEBUG
-        UserDefaults.standard.bool(forKey: "pushPreview")
-        #else
-        false
-        #endif
+        true
     }
 }
 

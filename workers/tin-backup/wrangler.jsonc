@@ -7,16 +7,20 @@
     // Living share links (SHARING.md). Create once with:
     //   wrangler r2 bucket create tin-shares --jurisdiction eu
     // and give it the expiry lifecycle rule described in SHARING.md.
-    { "binding": "SHARES", "bucket_name": "tin-shares", "jurisdiction": "eu" }
-    // Encrypted sync (SYNC.md). LEFT OFF until the bucket exists: /sync/* answers 503
-    // "sync_not_configured" without it, and a binding to a missing bucket fails the deploy.
-    // Create once:  npx wrangler r2 bucket create tin-sync --jurisdiction eu
-    // then add this entry to the array:
-    // { "binding": "SYNC", "bucket_name": "tin-sync", "jurisdiction": "eu" }
+    { "binding": "SHARES", "bucket_name": "tin-shares", "jurisdiction": "eu" },
+    // Encrypted sync (SYNC.md). Created 2026-12-24 with
+    //   npx wrangler r2 bucket create tin-sync --jurisdiction eu
+    { "binding": "SYNC", "bucket_name": "tin-sync", "jurisdiction": "eu" }
   ],
   "vars": {
     "FIREBASE_PROJECT_NUMBER": "309630708573",
-    "FIREBASE_APP_ID": "1:309630708573:ios:6906a3000898331f6a16b4"
+    "FIREBASE_APP_ID": "1:309630708573:ios:6906a3000898331f6a16b4",
+    // Push price alerts (ALERTS.md). The Team ID is from ios/project.yml. APNS_KEY_ID is the one
+    // value still to come: the 10-character Key ID of the APNs key (SETUP.md, Part 1). Until it is
+    // here, sending answers "apns_not_configured" and nothing is pushed. It is an identifier, not
+    // a secret; the key itself is the APNS_KEY_P8 secret, set with `wrangler secret put`.
+    // "APNS_KEY_ID": "<APNS_KEY_ID>",
+    "APNS_TEAM_ID": "GXP2X83CRN"
   },
   // Share-list abuse limits (src/shareLimits.ts). Per Cloudflare location, approximate.
   // period must be 10 or 60. Needs wrangler >= 4.36.
@@ -31,13 +35,9 @@
     // Push price alerts (ALERTS.md): device-token registrations per client IP.
     { "name": "PUSH_REGISTER_IP_LIMITER", "namespace_id": "1104", "simple": { "limit": 10, "period": 60 } }
   ],
-  // Push price alerts (ALERTS.md). LEFT OFF until the namespace exists: /push/* answers 503
-  // "push_not_configured" without it, and a placeholder id would fail the production deploy.
-  // Create once:  npx wrangler kv namespace create PUSH_TOKENS
-  // then uncomment this and paste the id it prints:
-  // "kv_namespaces": [{ "binding": "PUSH_TOKENS", "id": "<ID FROM wrangler kv namespace create>" }],
-  // Vars to add when the APNs key exists (APNS_KEY_P8 and PUSH_TRIGGER_SECRET are SECRETS, set with
-  // `wrangler secret put`, never written here):
-  //   "APNS_KEY_ID": "<10-char Key ID>", "APNS_TEAM_ID": "<10-char Team ID>"
+  // Push price alerts (ALERTS.md): the device-token registry. Created with
+  //   npx wrangler kv namespace create PUSH_TOKENS
+  // APNS_KEY_P8 and PUSH_TRIGGER_SECRET are SECRETS, set with `wrangler secret put`, never written here.
+  "kv_namespaces": [{ "binding": "PUSH_TOKENS", "id": "81c57a0cd83b4f6fa59e7256df71362b" }],
   "routes": [{ "pattern": "backupthetin.reyes.ai", "custom_domain": true }]
 }
