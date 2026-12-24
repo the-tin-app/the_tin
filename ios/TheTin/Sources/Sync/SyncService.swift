@@ -136,7 +136,11 @@ final class SyncService {
     }
 
     private(set) var status: Status = .off
-    var isOn: Bool { keyStore.load() != nil }
+    /// Whether this device holds a sync key. Stored, not read from the keychain on demand, so
+    /// SwiftUI sees it change: as a computed keychain read, Settings never redrew after "Turn On
+    /// Sync" and kept offering it, and a second tap would have replaced the key behind the
+    /// recovery code just shown (TestFlight 57). Set wherever the key is saved or cleared.
+    private(set) var isOn = false
 
     private let keyStore: SyncKeyStore
     private let makeLocal: () -> SyncLocal
@@ -156,7 +160,7 @@ final class SyncService {
          now: @escaping () -> Date = { Date() }) {
         self.keyStore = keyStore; self.makeLocal = local; self.makeTransport = transport
         self.stateURL = stateURL; self.debounce = debounce; self.now = now
-        if keyStore.load() != nil { status = .idle(lastSynced: nil) }
+        if keyStore.load() != nil { isOn = true; status = .idle(lastSynced: nil) }
     }
 
     nonisolated static var defaultStateURL: URL {
@@ -169,9 +173,14 @@ final class SyncService {
 
     /// Start a new sync space for this tin. Returns the recovery code, which the caller must show
     /// exactly once and the person must keep: SYNC.md's guarantee means nobody can recover it.
+    ///
+    /// Already on: returns the existing code and changes nothing. A new key would silently orphan
+    /// the recovery code the person already wrote down.
     func enable() -> String {
+        if let existing = keyStore.load() { isOn = true; return RecoveryCode.encode(root: existing) }
         let root = SyncCrypto.newRootKey()
         keyStore.save(root)
+        isOn = true
         resetState()
         status = .idle(lastSynced: nil)
         return RecoveryCode.encode(root: root)
@@ -182,6 +191,7 @@ final class SyncService {
     func join(code: String) -> Bool {
         guard let root = RecoveryCode.decode(code) else { return false }
         keyStore.save(root)
+        isOn = true
         resetState()
         status = .idle(lastSynced: nil)
         return true
@@ -199,6 +209,7 @@ final class SyncService {
             try await makeTransport(SyncCrypto.derive(root: root)).deleteSpace()
         }
         keyStore.clear()
+        isOn = false
         resetState()
         engine = nil
         status = .off

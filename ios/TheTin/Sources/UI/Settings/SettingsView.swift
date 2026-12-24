@@ -10,6 +10,9 @@ struct SettingsView: View {
     @State private var model = SettingsModel()
     @State private var confirmingClear = false
     @State private var editingPriceTiers = false
+    // Presentation state for the Sync and "Share your tin" sections, presented from the List.
+    @State private var syncUI = SyncSettingsUI()
+    @State private var collectionShareUI = CollectionShareUI()
     /// Mirrors `AppConfig.priceTiers` so the row updates the moment the sheet saves.
     @State private var priceTiers = AppConfig.priceTiers
     #if DEBUG
@@ -189,6 +192,8 @@ struct SettingsView: View {
                 }
             }
             .sheet(item: $importSummary) { ImportResultSheet(summary: $0) }
+            .syncSettingsPresentations(sync: app.sync, ui: syncUI)
+            .collectionSharePresentations(shares: app.liveShares, ui: collectionShareUI)
             // ⚠️ Attached HERE, on the List, not on the Section that owns the row. A `Section` is
             // re-identified whenever its siblings change — and this screen has sections that appear
             // and disappear (scanner pack, debug) — which detaches an attached sheet and dismisses
@@ -724,9 +729,9 @@ struct SettingsView: View {
             }
         }
         if TinViewLinkFeature.available, let collection = app.collection, let store = app.store {
-            CollectionShareSection(shares: app.liveShares, collection: collection, store: store)
+            CollectionShareSection(shares: app.liveShares, collection: collection, store: store, ui: collectionShareUI)
         }
-        if let sync = app.sync { SyncSettingsSection(sync: sync) }
+        if let sync = app.sync { SyncSettingsSection(sync: sync, ui: syncUI) }
     }
 
     private static func backupStatusText(_ status: BackupService.Status) -> String {

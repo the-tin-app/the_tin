@@ -7,6 +7,11 @@ final class SearchModel {
     private let store: CatalogStore
     private(set) var results: [CardRecord] = []
     private(set) var prices: [String: PriceRecord] = [:]
+    /// Cards opened recently, in the order they were viewed, shown when there is no query.
+    private(set) var recents: [CardRecord] = []
+    /// Raw prices for `recents`, same source as the results' prices. `prices` only covers the
+    /// current query, so without this every recents row said "no data" (TestFlight 57).
+    private(set) var recentPrices: [String: Double] = [:]
     /// setId → "Set name · 2016". Loaded once (a few hundred rows) so every result row can say
     /// which set it's from — without it a search for "Charizard" is sixty identical-looking rows.
     private var setCaptions: [String: String] = [:]
@@ -42,6 +47,17 @@ final class SearchModel {
         results = (try? store.search(query)) ?? []
         prices = (try? store.prices(cardIds: results.map(\.id))) ?? [:]
     }
+
+    /// Resolve recently viewed ids into catalog rows, with their prices. `cards(ids:)` answers a
+    /// SET — it neither preserves the id order nor returns a row for an id the catalog has since
+    /// dropped — so the list is rebuilt from the id order and anything missing simply falls out.
+    func loadRecents(ids: [String] = AppConfig.recentCardIds) {
+        guard !ids.isEmpty else { recents = []; recentPrices = [:]; return }
+        let byId = Dictionary(((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) },
+                              uniquingKeysWith: { first, _ in first })
+        recents = ids.compactMap { byId[$0] }
+        recentPrices = ((try? store.prices(cardIds: recents.map(\.id))) ?? [:]).compactMapValues(\.rawUsd)
+    }
 }
 
 struct SearchView: View {
@@ -51,12 +67,8 @@ struct SearchView: View {
     var collection: CollectionModel? = nil
     var wants: WantsModel? = nil
 
-    /// Cards opened recently, resolved once per appearance. `AppConfig.recentCardIds` is a plain
-    /// UserDefaults array, so this is where it becomes catalog rows.
-    @State private var recents: [CardRecord] = []
-
     /// Recents earn the screen only when there is no query to answer.
-    private var showsRecents: Bool { model.text.isEmpty && !recents.isEmpty }
+    private var showsRecents: Bool { model.text.isEmpty && !model.recents.isEmpty }
 
     var body: some View {
         // Hoisted out of the row: built per row it would be an O(entries) map and Set build for
@@ -65,8 +77,8 @@ struct SearchView: View {
         List {
             if showsRecents {
                 Section("Recently viewed") {
-                    ForEach(recents) { card in
-                        row(card, owned: owned, price: nil)
+                    ForEach(model.recents) { card in
+                        row(card, owned: owned, price: model.recentPrices[card.id])
                     }
                 }
             }
@@ -85,7 +97,8 @@ struct SearchView: View {
             }
         }
         .searchable(text: $model.text, prompt: "Name, move, hp:…, 58/112")
-        .task { recents = orderedRecents() }
+        // Resolved once per appearance: `AppConfig.recentCardIds` is a plain UserDefaults array.
+        .task { model.loadRecents() }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: CardID.self) { cardID in
@@ -129,16 +142,5 @@ struct SearchView: View {
                 PriceLabel(value: price)
             }
         }
-    }
-
-    /// Recents in the order they were viewed. `cards(ids:)` answers a SET — it neither preserves
-    /// the id order nor returns a row for an id the catalog has since dropped — so the list is
-    /// rebuilt from the id order and anything missing simply falls out.
-    private func orderedRecents() -> [CardRecord] {
-        let ids = AppConfig.recentCardIds
-        guard !ids.isEmpty else { return [] }
-        let byId = Dictionary(uniqueKeysWithValues:
-            ((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) })
-        return ids.compactMap { byId[$0] }
     }
 }

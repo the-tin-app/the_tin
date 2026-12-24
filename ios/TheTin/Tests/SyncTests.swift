@@ -1,5 +1,6 @@
 import CryptoKit
 import XCTest
+import Observation
 @testable import TheTin
 
 // MARK: - Fakes
@@ -430,5 +431,50 @@ final class SyncServiceTests: XCTestCase {
                             stateURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         await s.syncNow()
         XCTAssertEqual(s.status, .failed("Sync isn't available yet."))
+    }
+    // TestFlight 57: Settings drew "Turn On Sync" from `isOn`, a keychain read SwiftUI couldn't
+    // observe, so after turning sync on the row stayed and a second tap replaced the key.
+    private func observedChange(of service: SyncService, _ change: () async throws -> Void) async rethrows -> Bool {
+        var fired = false
+        withObservationTracking { _ = service.isOn } onChange: { fired = true }
+        try await change()
+        return fired
+    }
+
+    private func makeService(_ keys: InMemorySyncKeyStore) -> SyncService {
+        SyncService(keyStore: keys, local: { FakeSyncLocal() },
+                    transport: { _ in FakeSyncTransport(server: FakeSyncServer()) },
+                    stateURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    func testIsOnIsObservedThroughEnableJoinAndTurnOff() async throws {
+        let s = makeService(InMemorySyncKeyStore())
+        XCTAssertFalse(s.isOn)
+        let enabled = await observedChange(of: s) { _ = s.enable() }
+        XCTAssertTrue(enabled, "enable() must tell observers isOn changed")
+        XCTAssertTrue(s.isOn)
+
+        let off = try await observedChange(of: s) { try await s.turnOff(deleteCloudData: false) }
+        XCTAssertTrue(off, "turnOff must tell observers isOn changed")
+        XCTAssertFalse(s.isOn)
+
+        let code = RecoveryCode.encode(root: SyncCrypto.newRootKey())
+        let joined = await observedChange(of: s) { XCTAssertTrue(s.join(code: code)) }
+        XCTAssertTrue(joined, "join must tell observers isOn changed")
+        XCTAssertTrue(s.isOn)
+    }
+
+    func testIsOnStartsTrueWhenAKeyIsAlreadyStored() {
+        XCTAssertTrue(makeService(InMemorySyncKeyStore(Data(repeating: 1, count: 32))).isOn)
+    }
+
+    func testEnablingTwiceKeepsTheFirstKeyAndCode() {
+        let keys = InMemorySyncKeyStore()
+        let s = makeService(keys)
+        let first = s.enable()
+        let root = keys.root
+        let second = s.enable()
+        XCTAssertEqual(second, first, "a second enable() must not replace the key behind the shown code")
+        XCTAssertEqual(keys.root, root)
     }
 }
