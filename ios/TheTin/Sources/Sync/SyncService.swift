@@ -228,7 +228,8 @@ final class SyncService {
             }
         }
         streamTasks = [watch(collection.groupsStream), watch(collection.entriesStream),
-                       watch(collection.sealedStream), watch { wants.stream(uid: uid) }]
+                       watch(collection.sealedStream), watch(collection.placesStream),
+                       watch { wants.stream(uid: uid) }]
     }
 
     /// Something changed. Coalesced: a burst of edits is one run `debounce` after the last.

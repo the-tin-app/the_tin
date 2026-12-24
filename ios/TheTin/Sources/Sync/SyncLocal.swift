@@ -27,6 +27,7 @@ final class RepositorySyncLocal: SyncLocal {
         var sealed: [SealedEntry] = []
         var wants: [String: WantEntry] = [:]
         var goals: Set<String> = []
+        var places: [Place] = []
     }
 
     private func snapshot() async -> Snapshot {
@@ -35,6 +36,7 @@ final class RepositorySyncLocal: SyncLocal {
         for await v in collection.entriesStream() { s.entries = v; break }
         for await v in collection.sealedStream() { s.sealed = v; break }
         for await v in wants.stream(uid: uid) { s.wants = v; break }
+        for await v in collection.placesStream() { s.places = v; break }
         s.goals = setGoals?.setIds ?? []
         return s
     }
@@ -52,8 +54,20 @@ final class RepositorySyncLocal: SyncLocal {
         for e in s.entries { add(.entry, e.id, e) }
         for e in s.sealed { add(.sealed, e.id, e) }
         for (id, w) in s.wants { add(.want, id, w) }
+        for p in s.places { add(.place, p.id, p) }
         if setGoals != nil { for id in s.goals { out["\(SyncKind.goal.rawValue)/\(id)"] = Self.goalValue } }
         return out
+    }
+
+    func outgoing(_ kind: SyncKind, local: String, held: String) -> String {
+        switch kind {
+        case .group: SyncCodec.carryingUnknownFields(CardGroup.self, local: local, held: held)
+        case .entry: SyncCodec.carryingUnknownFields(CollectionEntry.self, local: local, held: held)
+        case .sealed: SyncCodec.carryingUnknownFields(SealedEntry.self, local: local, held: held)
+        case .want: SyncCodec.carryingUnknownFields(WantEntry.self, local: local, held: held)
+        case .place: SyncCodec.carryingUnknownFields(Place.self, local: local, held: held)
+        case .goal: local
+        }
     }
 
     func write(_ live: [SyncKind: [String: String]]) async throws {
@@ -91,6 +105,15 @@ final class RepositorySyncLocal: SyncLocal {
                 groups: groups.values.sorted { ($0.sortOrder, $0.id) < ($1.sortOrder, $1.id) },
                 entries: ordered(entries, s.entries.map(\.id), \.addedAt),
                 sealed: ordered(sealed, s.sealed.map(\.id), \.addedAt))
+        }
+
+        // Places after cards: a card that arrives pointing at a new binder is fine for the moment
+        // between the two writes (the app shows an unknown place as none), and a deleted binder's
+        // cards arrive with their place already cleared by the device that deleted it.
+        let placesNow = Dictionary(uniqueKeysWithValues: s.places.map { ($0.id, $0) })
+        let places = merged(.place, placesNow, Place.self)
+        if changed(places, placesNow) {
+            try await collection.replacePlaces(places.values.sorted { ($0.sortOrder, $0.id) < ($1.sortOrder, $1.id) })
         }
 
         let wantMap = merged(.want, s.wants, WantEntry.self)

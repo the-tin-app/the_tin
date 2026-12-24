@@ -32,6 +32,13 @@ protocol SyncLocal {
     func read() async -> [String: String]
     /// Replace local state with exactly these live values. Called only when they differ.
     func write(_ live: [SyncKind: [String: String]]) async throws
+    /// The value to upload for a local edit, given the version this device last held. The real
+    /// adapter puts back fields a newer build added (`SyncCodec.carryingUnknownFields`).
+    func outgoing(_ kind: SyncKind, local: String, held: String) -> String
+}
+
+extension SyncLocal {
+    func outgoing(_ kind: SyncKind, local: String, held: String) -> String { local }
 }
 
 /// Everything the engine persists between runs. Device-local, plain JSON in Application Support —
@@ -126,7 +133,11 @@ final class SyncEngine {
         for (key, value) in before.sorted(by: { $0.key < $1.key }) {
             let h = Self.hash(value)
             guard state.shadow[key] != h, let (kind, id) = Self.split(key) else { continue }
-            let rec = SyncRecord(k: kind, id: id, clk: state.hlc.tick(device: state.device, nowMs: nowMs()), v: value)
+            var outgoing = value
+            if let held = merge.records[key], !held.isDeleted, let heldValue = held.v {
+                outgoing = local.outgoing(kind, local: value, held: heldValue)
+            }
+            let rec = SyncRecord(k: kind, id: id, clk: state.hlc.tick(device: state.device, nowMs: nowMs()), v: outgoing)
             merge.fold(rec); state.pending.append(rec); state.shadow[key] = h
         }
         for key in state.shadow.keys.sorted() where before[key] == nil {

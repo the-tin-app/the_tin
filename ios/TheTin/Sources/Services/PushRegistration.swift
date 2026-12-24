@@ -55,6 +55,20 @@ enum PushEnvironment {
     }
 }
 
+/// The switch for showing price alerts in Settings. Off in shipping builds until Tomas has done
+/// the Apple and Cloudflare setup (SETUP.md): the app has no `aps-environment` entitlement yet,
+/// so a token never arrives, and `/push/*` answers 503 without the `PUSH_TOKENS` namespace.
+/// Debug builds can preview it with the `pushPreview` default, as sync does with `syncPreview`.
+enum PushAlertsFeature {
+    static var available: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "pushPreview")
+        #else
+        false
+        #endif
+    }
+}
+
 /// The opt-in for price alerts: permission, device-token registration, and opting back out.
 ///
 /// Off by default. Nothing is asked and nothing leaves the phone until the person turns it on.

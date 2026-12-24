@@ -10,8 +10,14 @@ import Gzip
 /// associative and idempotent: devices can fold the same segments in any order, any number of
 /// times, and arrive at the same tin. A delete is a record with `del: true` (a tombstone), so it
 /// propagates exactly like an edit instead of looking like "never heard of it".
+///
+/// New kinds are added at the end and never renamed. A build that meets a kind it doesn't know
+/// (a newer build's) keeps those records in its merged state and its snapshots, so they reach other
+/// devices intact, and leaves them out of the tin it writes — see `SyncRecord.k`.
 enum SyncKind: String, Codable, CaseIterable {
     case group, entry, sealed, want, goal
+    /// A binder, box or display (COPIES.md). Cards point at one through `entry.place.placeId`.
+    case place
 }
 
 /// Hybrid logical clock stamp: wall-clock milliseconds, a counter for events in the same
@@ -28,7 +34,10 @@ struct SyncClock: Codable, Hashable, Comparable {
 }
 
 struct SyncRecord: Codable, Equatable {
-    var k: SyncKind
+    /// The kind's raw name, kept as a string so a document holding a kind this build doesn't know
+    /// still decodes: an enum here would make one future record fail the whole segment, and every
+    /// sync after it. `kind` is nil for such a record; it is carried, never applied.
+    var k: String
     var id: String
     var clk: SyncClock
     /// Present and true only on tombstones; omitted otherwise to keep segments small.
@@ -37,7 +46,12 @@ struct SyncRecord: Codable, Equatable {
     /// writer hashed. nil on tombstones.
     var v: String?
 
-    var key: String { "\(k.rawValue)/\(id)" }
+    init(k: SyncKind, id: String, clk: SyncClock, del: Bool? = nil, v: String? = nil) {
+        self.k = k.rawValue; self.id = id; self.clk = clk; self.del = del; self.v = v
+    }
+
+    var kind: SyncKind? { SyncKind(rawValue: k) }
+    var key: String { "\(k)/\(id)" }
     var isDeleted: Bool { del == true }
 }
 
@@ -75,11 +89,11 @@ struct SyncMerge {
         return true
     }
 
-    /// Live (non-deleted) values, by kind then id.
+    /// Live (non-deleted) values of the kinds this build knows, by kind then id.
     func live() -> [SyncKind: [String: String]] {
         var out: [SyncKind: [String: String]] = [:]
         for rec in records.values where !rec.isDeleted {
-            if let v = rec.v { out[rec.k, default: [:]][rec.id] = v }
+            if let kind = rec.kind, let v = rec.v { out[kind, default: [:]][rec.id] = v }
         }
         return out
     }
@@ -125,5 +139,26 @@ enum SyncCodec {
 
     static func value<T: Decodable>(_ type: T.Type, _ string: String) -> T? {
         try? decoder().decode(type, from: Data(string.utf8))
+    }
+
+    /// `local` with the top-level fields of `held` that this build's `T` can't represent put back.
+    ///
+    /// A newer build may add a field to a card (it did: places, copy IDs, history). An older build
+    /// decodes that card, drops the field, and on its next edit would upload a version without it —
+    /// which then wins on every device. So before an edit is sent, any field the held version has
+    /// and `T` would drop is copied across. A field `T` knows is never copied: clearing it locally
+    /// is a real edit. Only top-level fields are carried; one nested inside a known field is not.
+    static func carryingUnknownFields<T: Codable>(_ type: T.Type, local: String, held: String) -> String {
+        func object(_ s: String) -> [String: Any]? {
+            (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any]
+        }
+        guard let heldObject = object(held), let model = value(T.self, held),
+              let known = string(model).flatMap(object), var out = object(local) else { return local }
+        let unknown = Set(heldObject.keys).subtracting(known.keys)
+        guard !unknown.isEmpty else { return local }
+        for key in unknown where out[key] == nil { out[key] = heldObject[key] }
+        guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
+              let s = String(data: data, encoding: .utf8) else { return local }
+        return s
     }
 }
