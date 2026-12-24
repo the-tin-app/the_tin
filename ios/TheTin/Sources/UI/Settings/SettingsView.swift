@@ -657,7 +657,7 @@ struct SettingsView: View {
         }
     }
 
-    private var dataSection: some View {
+    @ViewBuilder private var dataSection: some View {
         Section("Data") {
             LabeledContent("Card catalog", value: model.catalogText)
             Button("Collection report (PDF)") { showingReport = true }
@@ -703,6 +703,7 @@ struct SettingsView: View {
                 Button("Restore from backup…") { Task { await prepareManualRestore(backup) } }
             }
         }
+        if let sync = app.sync { SyncSettingsSection(sync: sync) }
     }
 
     private static func backupStatusText(_ status: BackupService.Status) -> String {

@@ -86,6 +86,7 @@ struct TheTin: App {
             // foreground instead of waiting for the next cold launch.
             if scenePhase == .active {
                 Task { await model.refreshIfStale() }
+                Task { await model.sync?.syncNow() }
                 // A day of use for the support row's timing. Skipped under XCTest like the tips.
                 if !BackgroundRefresh.isTesting { SupportAsk.recordActiveDay() }
             }

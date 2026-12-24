@@ -353,6 +353,9 @@ final class AppModel {
     /// iCloud backup of the local collection/wishlist. nil in catalog-only unit tests
     /// (`skipFirebase`) — every consumer must tolerate nil.
     private(set) var backup: BackupService?
+    /// Encrypted sync (SYNC.md). nil unless `SyncFeature.available` — a debug-only preview until
+    /// the `tin-sync` bucket exists. Every consumer must tolerate nil.
+    private(set) var sync: SyncService?
     let network = NetworkMonitor()
     /// Create-once local repository instances (see the guard in `start()`): `BackupService`
     /// subscribes to whichever instances exist on first entry, so `retry()` re-entering `start()`
@@ -550,6 +553,18 @@ final class AppModel {
                 backupService.start()
                 self.backup = backupService
                 Task { await backupService.offerRestoreIfEligible() }
+            }
+            if sync == nil, SyncFeature.available {
+                let goals = setGoals
+                let syncService = SyncService(local: { [repository, wantsRepository, uid] in
+                    RepositorySyncLocal(collection: repository, wants: wantsRepository, setGoals: goals, uid: uid)
+                })
+                syncService.observe(collection: repository, wants: wantsRepository, uid: uid)
+                // BackupService.start() already took the goals callback; chain rather than replace.
+                let previous = setGoals?.onChange
+                setGoals?.onChange = { [weak syncService] in previous?(); syncService?.changed() }
+                self.sync = syncService
+                Task { await syncService.syncNow() }
             }
 
             // Photos are keyed by entry id and nothing deletes them per-entry. One sweep per

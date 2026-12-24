@@ -180,8 +180,8 @@ export async function handleSync<E extends SyncEnv>(
   const existing = owner ? await listSpace(bucket, space) : [];
   const current = existing.find((o) => o.key === key);
   // Segments are append-only: a device never rewrites one, and nobody rewrites another's.
-  // A retry after a lost response gets 409; the client treats 409 on its own next seq as
-  // "already stored" and moves on (it wrote those bytes itself, so they are the same ops).
+  // A retry after a lost response gets 409; the client then moves to its next seq and sends
+  // everything still pending, since the stored segment may predate later edits.
   if (isSeg && current) return json(409, { error: "exists" });
   const bytesAfter = existing.reduce((n, o) => n + o.size, 0) - (current?.size ?? 0) + body.byteLength;
   const countAfter = existing.length + (current ? 0 : 1);
