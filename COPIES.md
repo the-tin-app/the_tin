@@ -269,6 +269,25 @@ sends and results and condition changes, opened by when and how it was got; neve
 fees, prices or sales. A hand-written acquisition has a "How" choice that is published and a
 details line that never is.
 
+## Binders from dividers (2026-12-24, Tomas: "Build both")
+
+Answer to "how do I turn an existing divider into a binder that I can organize and map?"
+
+- **Divider → "Put these cards in a binder…"** (`BinderFill`, `BinderFillSheet`): pick a binder or
+  make one (named after the divider, 3 × 3 by default), choose the order (set order oldest first by
+  default; set newest, Pokédex, A to Z, newest, value), the start page, and two switches —
+  **One pocket per copy** (on: a ×3 takes three pockets and splits into single copies) and **Also
+  move cards kept somewhere else** (off: a card already in another binder or place stays). Cards
+  already in a pocket of this binder never move. "See the pages" previews every page. Optionally
+  the binder becomes the divider's home for new cards.
+- **Binder check files what you own** (`BinderCheck.fileOwned`): a photographed pocket showing a
+  card you own but haven't put in a pocket offers **File your copy here**; **File all** does every
+  one where it can't matter which copy; where copies differ (printing, condition, grade, a copy ID
+  or history, or where they're kept) it asks which. **Add it** remains for cards not in the tin.
+- **Rules for both:** a pocket holding a card is never filled again; a stack split shares out its
+  price paid and grading fee so totals don't move; one write, one **Undo** (removes split-off
+  copies, restores every card and the divider's home). The check sheet carries its own Undo.
+
 ## Decisions
 
 1. A divider can name a default place, opt-in per divider — **built**.

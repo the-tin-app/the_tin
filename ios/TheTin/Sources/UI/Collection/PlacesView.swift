@@ -257,7 +257,7 @@ struct BinderCheckView: View {
                 } footer: {
                     Text(auto.needsChoice.isEmpty
                          ? "Cards you already have are filed, not added again. You can undo it."
-                         : "Cards you already have are filed, not added again. \(auto.needsChoice.count) need you to choose which copy — they're below.")
+                         : "Cards you already have are filed, not added again. \(auto.needsChoice.count == 1 ? "1 needs" : "\(auto.needsChoice.count) need") you to choose which copy — \(auto.needsChoice.count == 1 ? "it's" : "they're") below.")
                 }
             }
             ForEach(problems) { row in
