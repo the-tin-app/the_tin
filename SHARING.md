@@ -99,6 +99,30 @@ Not built (a product call): a single "match me" link that carries both lists (ne
 kind, which older apps would bounce to the browser, and a site update), and a short-lived
 rendezvous code so two phones at a table can swap links without pasting.
 
+## Read-only web viewer — built 2026-12-23 (`feat/web-viewer`)
+
+**Settings → Data → "Share a view-only link to your tin"** makes a third living link, kind
+`collection`: every unsold card, grouped by divider in the app's order, with quantity, condition
+and grade. The `/l/<id>#<key>` page renders it with divider headings ("A tin of 240 cards").
+
+- **Same transport, same guarantee.** Per-link key in the fragment, ciphertext on `tin-shares`,
+  revocable, 90-day expiry after the last update, kept current by the same debounced refresh as
+  the other two lists. No Worker change and no new endpoint.
+- **Deliberately not the sync key.** Rendering a sync snapshot would mean giving the browser the
+  sync root key: full read access to the space, every future edit included, revocable only by
+  re-keying every device. A separate living link can be stopped with one tap.
+- **No prices of any kind**, no purchase details, photos or sealed products. `ShareList` already
+  keeps a collection total out of every link; a link to the whole tin is where that matters most.
+- **Older apps** fail to decode the new kind and hand the link to the browser, which is where a
+  collection link should open anyway. The app itself also opens received tin links in the browser.
+- **Payload additions** are optional fields on `ShareList.Item`: `g` (grade label) and `b` (divider
+  name); want and trade links are byte-identical to before.
+
+Limits and open calls for Tomas: the 256 KiB share cap holds roughly 10–15k copies after gzip
+(estimate, not measured); a larger tin gets "too large" — raise the cap for this kind, or
+paginate. Whether market values should be an opt-in toggle is a product call (recommend: no).
+The privacy policy's sharing paragraph should mention that a whole tin can now be shared.
+
 ## Follow-ups (not built)
 
 - Rotate a link ("new link, old one stops working") as one action instead of stop + share.

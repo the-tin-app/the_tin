@@ -657,7 +657,7 @@ struct SettingsView: View {
         }
     }
 
-    private var dataSection: some View {
+    @ViewBuilder private var dataSection: some View {
         Section("Data") {
             LabeledContent("Card catalog", value: model.catalogText)
             Button("Collection report (PDF)") { showingReport = true }
@@ -702,6 +702,9 @@ struct SettingsView: View {
                 Button("Back Up Now") { Task { await backup.backUpNow() } }
                 Button("Restore from backup…") { Task { await prepareManualRestore(backup) } }
             }
+        }
+        if let collection = app.collection, let store = app.store {
+            CollectionShareSection(shares: app.liveShares, collection: collection, store: store)
         }
     }
 

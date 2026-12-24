@@ -786,6 +786,16 @@ private struct LiveShareSync: ViewModifier {
                 guard collection.hasLoadedEntries else { return }
                 model.liveShares.listChanged(.trade) { ShareItems.trades(collection, store: store) }
             }
+            // The view-only tin link: any edit to the tin or a divider name. Debounced and skipped
+            // when unchanged inside LiveShareModel, and a no-op unless that link exists.
+            .onChange(of: collection.entries) {
+                guard collection.hasLoadedEntries else { return }
+                model.liveShares.listChanged(.collection) { ShareItems.collection(collection, store: store) }
+            }
+            .onChange(of: collection.groups) {
+                guard collection.hasLoadedEntries else { return }
+                model.liveShares.listChanged(.collection) { ShareItems.collection(collection, store: store) }
+            }
             .onChange(of: model.wantListRouteToken) { onWantListRoute() }
     }
 }

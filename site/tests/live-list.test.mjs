@@ -88,3 +88,28 @@ assert.deepEqual(
   { i: [{ c: "base1-4", n: "Charizard", p: "high", s: "Base Set", t: 250 }], k: "want", v: 1 },
   "opens the vector the Swift tests open",
 );
+
+// --- a whole collection (the read-only web viewer) ------------------------------------------------
+{
+  const tin = {
+    v: 1, k: "collection",
+    i: [
+      { c: "base1-4", n: "Charizard", s: "Base Set", q: 2, d: "nm", b: "Grails" },
+      { c: "base1-2", n: "Blastoise", s: "Base Set", q: 1, d: "lp", g: "PSA 9", b: "Grails" },
+      { c: "sv1-1", n: "<b>Sprigatito</b>", q: 3, d: "nm" },
+    ],
+  };
+  // Through the real format, so the collection kind survives the same seal/open as a list.
+  const tinId = b64url(randomBytes(16));
+  const opened = await openShare(seal(tin, keyBytes, tinId), key, tinId);
+  const { title, items } = renderLiveList(opened);
+  assert.equal(title, "A tin of 6 cards", "counts copies, not rows");
+  assert.equal((items.match(/class="div"/g) || []).length, 2, "one heading per divider run");
+  assert.ok(items.indexOf("Grails") < items.indexOf("Charizard"));
+  assert.ok(items.includes("No divider"));
+  assert.ok(items.includes("PSA 9") && !items.includes("LP"), "a grade replaces the raw condition");
+  assert.ok(items.includes("×2") && items.includes("NM"));
+  assert.ok(!items.includes("$"), "a collection link never shows a price");
+  assert.ok(!items.includes("<b>Sprigatito"), "names are escaped");
+  assert.equal(renderLiveList({ k: "collection", i: [{ c: "x" }] }).title, "A tin of 1 card");
+}

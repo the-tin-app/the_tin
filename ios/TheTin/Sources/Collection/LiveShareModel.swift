@@ -70,7 +70,7 @@ final class LiveShareModel {
          now: @escaping () -> Date = { Date() },
          debounce: Duration = .seconds(3)) {
         self.store = store; self.transport = transport; self.now = now; self.debounce = debounce
-        for kind in [ShareList.Kind.want, .trade] {
+        for kind in [ShareList.Kind.want, .trade, .collection] {
             if let json = store.get(Self.storageKey(kind)),
                let link = try? JSONDecoder().decode(LiveShare.Link.self, from: Data(json.utf8)) {
                 links[kind] = link

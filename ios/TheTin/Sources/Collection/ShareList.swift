@@ -28,6 +28,10 @@ enum ShareList {
     /// lives in `l.js`.
     enum Kind: String, Codable, Hashable {
         case want, trade
+        /// The whole tin, view-only (the web viewer). Living links only — never a snapshot, it
+        /// wouldn't fit in a URL. An app that predates this kind fails to decode it and hands the
+        /// link to the browser, which is exactly where it should open.
+        case collection
     }
 
     /// Field names are single letters because they're repeated per card. Gzip would squeeze long
@@ -46,8 +50,12 @@ enum ShareList {
         var p: String?
         /// Trade: how many you'll part with. Want: unused.
         var q: Int?
-        /// Trade: condition ("NM"). Want: unused.
+        /// Trade, collection: condition ("NM"). Want: unused.
         var d: String?
+        /// Collection: grade label ("Grade 9"), for graded copies. Otherwise unused.
+        var g: String? = nil
+        /// Collection: the divider's name, so the page can group by it. Otherwise unused.
+        var b: String? = nil
     }
 
     struct Payload: Codable, Equatable, Hashable {

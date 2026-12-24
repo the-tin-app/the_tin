@@ -255,6 +255,9 @@ final class AppModel {
         switch payload.k {
         case .trade: openTradeOffer(payload)
         case .want: openWantList(payload)
+        // Someone's whole tin is a web page (the viewer), not a screen in this app. A living link
+        // is handed back to the browser in `openLiveLink`; a snapshot of one is never made.
+        case .collection: break
         }
     }
 
@@ -282,7 +285,9 @@ final class AppModel {
                     self.openInBrowser(url)   // revoked or expired: the page says so
                     return
                 }
-                self.openSharedList(try LiveShare.openPayload(blob, id: id, key: key))
+                let payload = try LiveShare.openPayload(blob, id: id, key: key)
+                if payload.k == .collection { self.openInBrowser(url); return }
+                self.openSharedList(payload)
             } catch {
                 guard !Task.isCancelled else { return }
                 self.openInBrowser(url)
