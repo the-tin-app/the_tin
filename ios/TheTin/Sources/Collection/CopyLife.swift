@@ -290,7 +290,12 @@ struct BinderCheckRow: Equatable, Identifiable {
 enum BinderCheck {
     /// Compares every pocket either side knows about. Nothing is changed — this is a report, and
     /// each row's fix is one tap in the view.
-    static func compare(scan: BinderScan, place: Place, entries: [CollectionEntry]) -> [BinderCheckRow] {
+    ///
+    /// `firstPage` is the binder page (0-based) the scan's first photographed page is. The lens
+    /// numbers its photos from the start of the scan, not from the binder's front cover, so a
+    /// scan of pages 4–6 would otherwise be compared with pages 1–3 — and filing from the check
+    /// would put cards in the wrong pockets.
+    static func compare(scan: BinderScan, place: Place, entries: [CollectionEntry], firstPage: Int = 0) -> [BinderCheckRow] {
         let shape = place.shape ?? scan.shape
         var expected: [String: CollectionEntry] = [:]
         for e in entries where e.place?.placeId == place.id {
@@ -300,7 +305,8 @@ enum BinderCheck {
         var seen: [String: (page: Int, pocket: Int, card: String?)] = [:]
         for s in scan.entries where s.slot.page < scan.pagesCaptured {
             let pocket = s.slot.row * shape.cols + s.slot.col
-            seen["\(s.slot.page).\(pocket)"] = (s.slot.page, pocket, s.cardId)
+            let page = s.slot.page + firstPage
+            seen["\(page).\(pocket)"] = (page, pocket, s.cardId)
         }
         var rows: [BinderCheckRow] = []
         let keys = Set(expected.keys).union(seen.keys)
@@ -308,7 +314,7 @@ enum BinderCheck {
             let parts = key.split(separator: ".").compactMap { Int($0) }
             let page = parts[0], pocket = parts[1]
             // A pocket on a page that wasn't photographed can't be judged.
-            guard page < scan.pagesCaptured else { continue }
+            guard page >= firstPage, page < firstPage + scan.pagesCaptured else { continue }
             let want = expected[key]
             let got = seen[key]
             let result: BinderCheckRow.Result
@@ -325,5 +331,19 @@ enum BinderCheck {
             rows.append(BinderCheckRow(page: page, pocket: pocket, seen: got?.card, expected: want, result: result))
         }
         return rows.sorted { ($0.page, $0.pocket) < ($1.page, $1.pocket) }
+    }
+
+    /// The binder page the scan most likely starts on: the offset where the most photographed
+    /// pockets show the card the tin has there. 0 when nothing matches anywhere (a binder with no
+    /// pockets recorded yet starts at its front), and the earliest page on a tie.
+    static func likelyFirstPage(scan: BinderScan, place: Place, entries: [CollectionEntry]) -> Int {
+        let lastRecorded = entries.filter { $0.place?.placeId == place.id }.compactMap { $0.place?.page }.max() ?? 0
+        var best = (page: 0, matches: 0)
+        for first in 0...lastRecorded {
+            let n = compare(scan: scan, place: place, entries: entries, firstPage: first)
+                .filter { $0.result == .match }.count
+            if n > best.matches { best = (first, n) }
+        }
+        return best.page
     }
 }

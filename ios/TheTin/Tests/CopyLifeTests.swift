@@ -120,6 +120,31 @@ final class CopyLifeTests: XCTestCase {
         XCTAssertEqual(rows.map(\.result), [.match, .mismatch, .missing, .notLogged])
         XCTAssertEqual(rows.map(\.pocket), [0, 1, 2, 3])
     }
+
+    func testBinderCheckLinesUpAScanThatStartsPartwayThroughTheBinder() {
+        let place = Place(id: "b", name: "Binder", kind: .binder, shape: BinderShape(rows: 3, cols: 3), sortOrder: 0, createdAt: t0)
+        func at(_ id: String, _ card: String, page: Int, _ pocket: Int) -> CollectionEntry {
+            var e = entry(id, card: card); e.place = PlaceRef(placeId: "b", page: page, pocket: pocket); return e
+        }
+        // The tin has cards on the binder's pages 1 and 4 (0-based 0 and 3).
+        let entries = [at("1", "A", page: 0, 0), at("2", "D", page: 3, 0), at("3", "E", page: 3, 1)]
+        // The person photographed only page 4 — the lens calls it its page 0.
+        var scan = BinderScan(shape: BinderShape(rows: 3, cols: 3), createdAt: t0, pagesCaptured: 1)
+        scan.entries = [
+            BinderSlotEntry(slot: BinderSlot(page: 0, row: 0, col: 0), cardId: "D"),
+            BinderSlotEntry(slot: BinderSlot(page: 0, row: 0, col: 1), cardId: "E"),
+            BinderSlotEntry(slot: BinderSlot(page: 0, row: 0, col: 2), cardId: "N"),
+        ]
+        // Counted from the front, it would be all wrong.
+        XCTAssertEqual(BinderCheck.compare(scan: scan, place: place, entries: entries).map(\.result),
+                       [.mismatch, .notLogged, .notLogged])
+        XCTAssertEqual(BinderCheck.likelyFirstPage(scan: scan, place: place, entries: entries), 3)
+        let rows = BinderCheck.compare(scan: scan, place: place, entries: entries, firstPage: 3)
+        XCTAssertEqual(rows.map(\.result), [.match, .match, .notLogged])
+        XCTAssertEqual(rows.map(\.page), [3, 3, 3], "rows carry the binder's page, which filing writes")
+        // A binder with nothing recorded yet starts at its front.
+        XCTAssertEqual(BinderCheck.likelyFirstPage(scan: scan, place: place, entries: []), 0)
+    }
 }
 
 @MainActor

@@ -117,7 +117,7 @@ struct PlaceDetailView: View {
     let store: CatalogStore
     let placeId: String
     @State private var editing = false
-    @State private var checking: [BinderCheckRow]?
+    @State private var checking: BinderScan?
     @State private var noScan = false
 
     private var place: Place? { model.place(placeId) }
@@ -146,8 +146,10 @@ struct PlaceDetailView: View {
             } label: { Image(systemName: "ellipsis.circle") }
         }
         .sheet(isPresented: $editing) { NavigationStack { PlaceEditor(model: model, place: place) } }
-        .sheet(item: Binding(get: { checking.map(CheckResults.init) }, set: { checking = $0?.rows })) { r in
-            NavigationStack { BinderCheckView(model: model, store: store, placeId: placeId, rows: r.rows) }
+        .sheet(isPresented: Binding(get: { checking != nil }, set: { if !$0 { checking = nil } })) {
+            if let scan = checking, let place {
+                NavigationStack { BinderCheckView(model: model, store: store, place: place, scan: scan) }
+            }
         }
         .alert("No recent binder scan", isPresented: $noScan) {
             Button("OK", role: .cancel) {}
@@ -157,8 +159,8 @@ struct PlaceDetailView: View {
     }
 
     private func runCheck() {
-        guard let place, let scan = BinderCache.shared.load() else { noScan = true; return }
-        checking = BinderCheck.compare(scan: scan, place: place, entries: model.entries)
+        guard place != nil, let scan = BinderCache.shared.load() else { noScan = true; return }
+        checking = scan
     }
 
     @ViewBuilder private func binder(_ place: Place, _ here: [CollectionEntry]) -> some View {
@@ -210,18 +212,22 @@ struct PlaceDetailView: View {
     }
 }
 
-private struct CheckResults: Identifiable {
-    let rows: [BinderCheckRow]
-    var id: Int { rows.count }
-}
-
 /// The binder against the record, pocket by pocket. Nothing changes without a tap.
 struct BinderCheckView: View {
     let model: CollectionModel
     let store: CatalogStore
-    let placeId: String
-    let rows: [BinderCheckRow]
+    let place: Place
+    let scan: BinderScan
     @Environment(\.dismiss) private var dismiss
+    /// Which binder page (0-based) the scan's first photo is. Guessed from the best match, and
+    /// changeable: filing puts cards in pockets by this number.
+    @State private var firstPage: Int?
+    private var placeId: String { place.id }
+    private var start: Int { firstPage ?? BinderCheck.likelyFirstPage(scan: scan, place: place, entries: model.entries) }
+    /// Recomputed from the live tin, so a pocket that was just filed reads as a match.
+    private var rows: [BinderCheckRow] {
+        BinderCheck.compare(scan: scan, place: place, entries: model.entries, firstPage: start)
+    }
     @State private var done: Set<String> = []
     /// Rows the last filing handled, so its Undo can bring them back. The app's undo toast sits
     /// under this sheet, so the sheet offers the same undo itself.
@@ -233,8 +239,15 @@ struct BinderCheckView: View {
         let auto = BinderCheck.fileOwned(problems, binder: placeId, entries: model.entries)
         List {
             Section {
+                Stepper(value: Binding(get: { start + 1 }, set: { firstPage = max(0, $0 - 1); done = [] }), in: 1...999) {
+                    Text(scan.pagesCaptured > 1
+                         ? "Your photos are pages \(start + 1)–\(start + scan.pagesCaptured)"
+                         : "Your photo is page \(start + 1)")
+                }
                 LabeledContent("Pockets that match", value: "\(matches)")
                 LabeledContent("To look at", value: "\(problems.count)")
+            } footer: {
+                Text("Pages are counted from the front of the binder. Change this if you started photographing partway through.")
             }
             if !lastFiled.isEmpty, let offer = model.undoable {
                 Section {
@@ -295,6 +308,8 @@ struct BinderCheckView: View {
             }
         }
         .navigationTitle("Binder check")
+        // Pin the guess once, so filing (which changes what matches) never moves the pages.
+        .onAppear { if firstPage == nil { firstPage = BinderCheck.likelyFirstPage(scan: scan, place: place, entries: model.entries) } }
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 
