@@ -15,11 +15,10 @@
   "vars": {
     "FIREBASE_PROJECT_NUMBER": "309630708573",
     "FIREBASE_APP_ID": "1:309630708573:ios:6906a3000898331f6a16b4",
-    // Push price alerts (ALERTS.md). The Team ID is from ios/project.yml. APNS_KEY_ID is the one
-    // value still to come: the 10-character Key ID of the APNs key (SETUP.md, Part 1). Until it is
-    // here, sending answers "apns_not_configured" and nothing is pushed. It is an identifier, not
-    // a secret; the key itself is the APNS_KEY_P8 secret, set with `wrangler secret put`.
-    // "APNS_KEY_ID": "<APNS_KEY_ID>",
+    // Push price alerts (ALERTS.md). Key ID of the APNs key made 2026-12-24 (an identifier, not a
+    // secret; the key itself is the APNS_KEY_P8 secret, set with `wrangler secret put`). Team ID
+    // from ios/project.yml.
+    "APNS_KEY_ID": "AULV27D479",
     "APNS_TEAM_ID": "GXP2X83CRN"
   },
   // Share-list abuse limits (src/shareLimits.ts). Per Cloudflare location, approximate.
