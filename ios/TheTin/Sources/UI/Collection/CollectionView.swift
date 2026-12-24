@@ -358,6 +358,8 @@ final class CollectionModel {
         let message: String
         let groups: [CardGroup]
         let entries: [CollectionEntry]
+        /// Rows the change CREATED (a stack split into pocket-sized copies), removed on undo.
+        var mintedIds: [String] = []
         /// When this offer lapses. Stamped by `offerUndo`, and carried on the offer rather than
         /// left to the toast so the countdown bar stays HONEST: SwiftUI can tear the toast down
         /// and rebuild it mid-window (the entries stream re-evaluates that subtree right after a
@@ -414,8 +416,10 @@ final class CollectionModel {
         undoable = nil
 
         var restoredGroups = groups
-        for group in undone.groups where !restoredGroups.contains(where: { $0.id == group.id }) {
-            restoredGroups.append(group)
+        for group in undone.groups {
+            // Replace when it still exists: filing a divider into a binder can change its settings.
+            if let i = restoredGroups.firstIndex(where: { $0.id == group.id }) { restoredGroups[i] = group }
+            else { restoredGroups.append(group) }
         }
         // The snapshot carries the original sortOrder, so a restored divider lands back in its
         // old position rather than at the end.
@@ -424,7 +428,8 @@ final class CollectionModel {
         // `allEntries`, NOT `entries`: this hands `replaceAll` the complete file. Built from the
         // sold-filtered list it would rewrite the collection without a single sold row in it —
         // pressing Undo would silently delete your entire sale history.
-        var restoredEntries = allEntries
+        let minted = Set(undone.mintedIds)
+        var restoredEntries = allEntries.filter { !minted.contains($0.id) }
         for entry in undone.entries {
             // Overwrite rather than append when the row still exists: deleting a divider "keeping
             // its cards" leaves them behind with groupId "", and this is what files them back.
@@ -653,6 +658,52 @@ final class CollectionModel {
         guard let updated = try? await copyPublisher.publish(e, cardName: inputs.name, setName: inputs.set,
                                                              pulledFrom: inputs.pulledFrom), updated != e else { return }
         _ = await write("save the card") { try await repository.updateEntry(updated) }
+    }
+
+    // MARK: Filing into binders (BinderFiling.swift)
+
+    /// Write a filing in one go and offer it back. The undo restores every changed row as it was
+    /// and removes the copies split off stacks, so the tin is exactly as before.
+    @discardableResult
+    func applyFiling(_ r: FilingResult, message: String, groupsBefore: [CardGroup] = []) async -> Bool {
+        guard !r.isEmpty else { return true }
+        let ok = await write("file the cards") { try await repository.applyEntryEdits(updated: r.changed, deletedIds: []) }
+        guard ok else { return false }
+        offerUndo(UndoableDelete(message: message, groups: groupsBefore, entries: r.originals, mintedIds: r.minted))
+        return true
+    }
+
+    /// The plan for "Put these cards in a binder…": the divider's cards in `options.order`.
+    func binderFillPlan(divider groupId: String, binder: Place, options: BinderFill.Options) -> BinderFill.Plan {
+        let cards = entries(in: groupId)
+        let ids = Array(Set(cards.map(\.cardId)))
+        let records = Dictionary(((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var dates: [String: String?] = [:]
+        let dex = options.order == .dex
+            ? ((try? store.dexIds(forCards: ids)) ?? [:]).compactMapValues { $0.min() } : [:]
+        let sorted = TinSorting.sorted(cards, by: options.order, card: { records[$0] },
+                                       setDate: { id in
+                                           if let d = dates[id] { return d }
+                                           let d = (try? self.store.set(id: id))?.releaseDate
+                                           dates[id] = d
+                                           return d
+                                       },
+                                       value: entryValue, dex: { dex[$0] })
+        return BinderFill.plan(sorted, into: binder, all: allEntries, options: options)
+    }
+
+    /// Carry out a fill plan, and optionally make the binder the divider's home for new cards.
+    @discardableResult
+    func fillBinder(_ plan: BinderFill.Plan, binder: Place, divider: CardGroup?, makeHome: Bool) async -> Bool {
+        var before: [CardGroup] = []
+        if makeHome, var g = divider, !g.isSmart, g.defaultPlaceId != binder.id {
+            before = [g]
+            g.defaultPlaceId = binder.id
+            await saveGroup(g)
+        }
+        let n = plan.cardCount
+        return await applyFiling(plan.result, message: "Filed \(n) \(n == 1 ? "card" : "cards") in \(binder.name)",
+                                 groupsBefore: before)
     }
 
     // MARK: Places
@@ -1143,6 +1194,7 @@ struct CollectionView: View {
     @State private var showingPlaces = false
     @State private var showingStories = false
     @State private var dividerSettings: DividerSettingsRequest?
+    @State private var binderFill: BinderFillRequest?
     @State private var showingGrading = false
     @State private var deletingGroup: CardGroup?
     /// Second-stage confirmation for the one action that destroys cards rather than just a
@@ -1411,6 +1463,9 @@ struct CollectionView: View {
         }
         .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store) }
         .navigationDestination(isPresented: $showingStories) { YearRecapView(model: model, store: store) }
+        .sheet(item: $binderFill) { req in
+            BinderFillSheet(model: model, store: store, group: req.group)
+        }
         .sheet(item: $dividerSettings) { req in
             NavigationStack { DividerSettingsSheet(model: model, store: store, group: req.group) }
         }
@@ -1628,6 +1683,9 @@ struct CollectionView: View {
                     label: { Label("Rename", systemImage: "pencil") }
                 Button { dividerSettings = DividerSettingsRequest(group: group) }
                     label: { Label(group.isSmart ? "Edit rule…" : "Divider settings…", systemImage: "slider.horizontal.3") }
+                Button { binderFill = BinderFillRequest(group: group) }
+                    label: { Label("Put these cards in a binder…", systemImage: "book.closed") }
+                    .disabled(model.entries(in: group.id).isEmpty)
                 NavigationLink(value: TinPagerRoute(groupId: group.id)) {
                     Label("Flip through cards", systemImage: "rectangle.stack")
                 }

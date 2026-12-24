@@ -223,21 +223,62 @@ struct BinderCheckView: View {
     let rows: [BinderCheckRow]
     @Environment(\.dismiss) private var dismiss
     @State private var done: Set<String> = []
+    /// Rows the last filing handled, so its Undo can bring them back. The app's undo toast sits
+    /// under this sheet, so the sheet offers the same undo itself.
+    @State private var lastFiled: Set<String> = []
 
     var body: some View {
         let problems = rows.filter { $0.result != .match && !done.contains($0.id) }
         let matches = rows.filter { $0.result == .match }.count
+        let auto = BinderCheck.fileOwned(problems, binder: placeId, entries: model.entries)
         List {
             Section {
                 LabeledContent("Pockets that match", value: "\(matches)")
                 LabeledContent("To look at", value: "\(problems.count)")
             }
+            if !lastFiled.isEmpty, let offer = model.undoable {
+                Section {
+                    Button {
+                        let rows = lastFiled
+                        lastFiled = []
+                        done.subtract(rows)
+                        Task { await model.undoLastDelete() }
+                    } label: { Label("Undo: \(offer.message)", systemImage: "arrow.uturn.backward") }
+                }
+            }
+            if !auto.filed.isEmpty {
+                Section {
+                    Button {
+                        fileAll(auto.result, rows: auto.filed)
+                    } label: {
+                        Label("File all \(auto.filed.count) — your copies go in the pockets they're in",
+                              systemImage: "tray.and.arrow.down")
+                    }
+                } footer: {
+                    Text(auto.needsChoice.isEmpty
+                         ? "Cards you already have are filed, not added again. You can undo it."
+                         : "Cards you already have are filed, not added again. \(auto.needsChoice.count) need you to choose which copy — they're below.")
+                }
+            }
             ForEach(problems) { row in
                 Section(position(row)) {
                     switch row.result {
                     case .notLogged:
-                        Text("\(name(row.seen)) is in the binder but not in your tin.")
-                        Button("Add it, filed in this pocket") { addSeen(row) }
+                        let copies = row.seen.map { BinderCheck.unpocketedCopies(of: $0, binder: placeId, entries: model.entries) } ?? []
+                        if copies.isEmpty {
+                            Text("\(name(row.seen)) is in the binder but not in your tin.")
+                            Button("Add it, filed in this pocket") { addSeen(row) }
+                        } else if BinderCheck.interchangeable(copies) {
+                            Text("You have \(name(row.seen)), but it isn't recorded in a pocket.")
+                            Button("File your copy here") { fileCopy(copies[0], row) }
+                            Button("It's another copy — add it") { addSeen(row) }.font(.footnote)
+                        } else {
+                            Text("You have \(copies.reduce(0) { $0 + $1.qty }) copies of \(name(row.seen)) not in a pocket. Which one is this?")
+                            ForEach(copies) { c in
+                                Button(describe(c)) { fileCopy(c, row) }
+                            }
+                            Button("None of these — add it") { addSeen(row) }.font(.footnote)
+                        }
                     case .mismatch:
                         Text("The photo shows \(name(row.seen)); your tin says \(name(row.expected?.cardId)).")
                         Button("Take \(name(row.expected?.cardId)) out of this pocket") { unfile(row) }
@@ -265,6 +306,29 @@ struct BinderCheckView: View {
     private func name(_ id: String?) -> String {
         guard let id else { return "nothing" }
         return (try? store.card(id: id))?.name ?? id
+    }
+
+    /// "Holo · NM · PSA 10 · ×2 · in Storage box" — enough to tell copies apart.
+    private func describe(_ e: CollectionEntry) -> String {
+        let grade = e.gradeValue.map { "\(e.graderValue?.label ?? "PSA") \($0.rawValue.dropFirst(3))" }
+        let whereKept = e.place.flatMap { model.place($0.placeId)?.name }.map { "in \($0)" } ?? "no place recorded"
+        return [e.variantValue?.label, e.condition, grade, e.qty > 1 ? "×\(e.qty)" : nil, whereKept]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func fileCopy(_ copy: CollectionEntry, _ row: BinderCheckRow) {
+        var r = FilingResult()
+        BinderCheck.file(copy, at: PlaceRef(placeId: placeId, page: row.page, pocket: row.pocket), into: &r)
+        done.insert(row.id)
+        lastFiled = [row.id]
+        Task { await model.applyFiling(r, message: "Filed \(name(copy.cardId)) in \(position(row))") }
+    }
+
+    private func fileAll(_ r: FilingResult, rows: [String]) {
+        done.formUnion(rows)
+        lastFiled = Set(rows)
+        let n = rows.count
+        Task { await model.applyFiling(r, message: "Filed \(n) \(n == 1 ? "card" : "cards") in their pockets") }
     }
 
     private func addSeen(_ row: BinderCheckRow) {
