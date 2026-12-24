@@ -98,9 +98,14 @@ export async function readCapped(req: Request, max = SHARE_MAX_BYTES): Promise<U
   return out;
 }
 
-export function isExpired(uploaded: Date, now: number = Date.now()): boolean {
-  return now - uploaded.getTime() > SHARE_TTL_DAYS * DAY_MS;
+export function isExpired(uploaded: Date, now: number = Date.now(), ttlDays: number = SHARE_TTL_DAYS): boolean {
+  return now - uploaded.getTime() > ttlDays * DAY_MS;
 }
+
+/// Published copy records (`/copy/<id>`, COPIES.md §4) live much longer than share lists: a label
+/// stuck on a slab should keep working for years. The app re-uploads a published record well
+/// before this (`CopyPublishing.refreshAfter`), so only a record whose phone is gone expires.
+export const COPY_TTL_DAYS = 400;
 
 export function expiresAt(uploaded: Date): Date {
   return new Date(uploaded.getTime() + SHARE_TTL_DAYS * DAY_MS);

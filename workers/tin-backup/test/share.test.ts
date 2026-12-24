@@ -138,3 +138,37 @@ describe("share links", () => {
     expect((await handle(req, env, yes)).status).toBe(405);
   });
 });
+
+describe("published copy records (/copy/<id>)", () => {
+  const putCopy = (body: Uint8Array, secret = SECRET) =>
+    new Request(`https://x/copy/${ID}`, { method: "PUT", body, headers: { "X-Share-Write": secret, "X-Firebase-AppCheck": "ok" } });
+  const getCopy = () => new Request(`https://x/copy/${ID}`);
+
+  it("stores under copy/, never under share/, and serves it to anyone", async () => {
+    const { env, bucket } = envWith();
+    expect((await handle(putCopy(blob()), env, yes)).status).toBe(204);
+    expect(bucket.objects.has(`copy/${ID}`)).toBe(true);
+    expect(bucket.objects.has(`share/${ID}`)).toBe(false);
+    expect((await handle(getCopy(), env, no)).status).toBe(200);
+    expect((await handle(get(), env, no)).status).toBe(404); // a copy id is not a share
+  });
+
+  it("outlives the 90-day share expiry, but not 400 days", async () => {
+    const { env, bucket } = envWith();
+    await handle(putCopy(blob()), env, yes);
+    const day = 24 * 60 * 60 * 1000;
+    bucket.objects.get(`copy/${ID}`)!.uploaded = new Date(Date.now() - 200 * day);
+    expect((await handle(getCopy(), env, no)).status).toBe(200);
+    bucket.objects.get(`copy/${ID}`)!.uploaded = new Date(Date.now() - 401 * day);
+    expect((await handle(getCopy(), env, no)).status).toBe(404);
+  });
+
+  it("unpublishing needs the write secret and works without App Check", async () => {
+    const { env, bucket } = envWith();
+    await handle(putCopy(blob()), env, yes);
+    const delCopy = (s: string) => new Request(`https://x/copy/${ID}`, { method: "DELETE", headers: { "X-Share-Write": s } });
+    expect((await handle(delCopy(OTHER), env, no)).status).toBe(403);
+    expect((await handle(delCopy(SECRET), env, no)).status).toBe(204);
+    expect(bucket.objects.has(`copy/${ID}`)).toBe(false);
+  });
+});
