@@ -1073,6 +1073,64 @@ final class CatalogStore {
             .map { $0 }
     }
 
+    // MARK: Long windows (3–12 months) from `price_history` — see `LongMoves`
+
+    /// The newest week in the history table — what "now" means for a long window. nil when the
+    /// table is empty (the Small catalog).
+    func historyAsOf() throws -> Date? {
+        let d = try dbQueue.read { db in try String.fetchOne(db, sql: "SELECT MAX(date) FROM price_history") }
+        return d.flatMap(Self.historyDate)
+    }
+
+    private static func historyDate(_ s: String) -> Date? {
+        let fmt = DateFormatter(); fmt.dateFormat = "yyyy-MM-dd"; fmt.timeZone = TimeZone(identifier: "UTC")
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        return fmt.date(from: s)
+    }
+
+    /// Long-window change for each of these cards that has one.
+    func longDeltas(cardIds: [String], window: LongWindow) throws -> [String: LongDelta] {
+        guard let asOf = try historyAsOf() else { return [:] }
+        return try priceHistory(cardIds: cardIds).compactMapValues { LongMoves.delta($0, window: window, asOf: asOf) }
+    }
+
+    /// The catalog's biggest movers over a long window. One pass: each card's latest week, and the
+    /// week nearest the window's start, both by primary-key seeks. Cards whose history doesn't
+    /// reach back are absent, never shown on a shorter window.
+    func topLongMovers(window: LongWindow, minUsd: Double, limit: Int) throws -> [Movers.MarketRow] {
+        guard let asOfDate = try historyAsOf() else { return [] }
+        let fmt = DateFormatter(); fmt.dateFormat = "yyyy-MM-dd"; fmt.timeZone = TimeZone(identifier: "UTC")
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        let fresh = fmt.string(from: asOfDate.addingTimeInterval(-Double(LongMoves.toleranceDays) * 86_400))
+        // Integers from a closed enum and a constant — never caller text — so interpolating the
+        // date modifiers is safe.
+        let back = "-\(window.days) days", far = "-\(window.days + LongMoves.toleranceDays) days"
+        let rows = try dbQueue.read { db in
+            try Row.fetchAll(db, sql: """
+                WITH last AS (
+                    SELECT card_id, MAX(date) AS d FROM price_history GROUP BY card_id HAVING MAX(date) >= ?
+                ), ends AS (
+                    SELECT l.card_id AS card_id,
+                      (SELECT raw_usd FROM price_history WHERE card_id = l.card_id AND date = l.d) AS to_usd,
+                      (SELECT raw_usd FROM price_history WHERE card_id = l.card_id
+                         AND date <= date(l.d, '\(back)') AND date >= date(l.d, '\(far)')
+                         ORDER BY date DESC LIMIT 1) AS from_usd
+                    FROM last l
+                )
+                SELECT card_id, to_usd, from_usd FROM ends
+                WHERE from_usd > 0 AND to_usd >= ?
+                """, arguments: [fresh, minUsd])
+        }
+        return rows.compactMap { r -> Movers.MarketRow? in
+            let to: Double = r["to_usd"], from: Double = r["from_usd"]
+            let pct = to / from - 1
+            guard abs(pct) <= Movers.implausiblePct, abs(pct) >= 0.0005 else { return nil }
+            return Movers.MarketRow(cardId: r["card_id"], printing: nil, pct: pct, usd: to)
+        }
+        .sorted { abs($0.pct) == abs($1.pct) ? $0.cardId < $1.cardId : abs($0.pct) > abs($1.pct) }
+        .prefix(limit).map { $0 }
+    }
+
     // MARK: row mapping
 
     private static func setRecord(_ r: Row) -> SetRecord {
