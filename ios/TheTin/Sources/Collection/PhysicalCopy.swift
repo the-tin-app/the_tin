@@ -77,6 +77,12 @@ enum GradingCompany: String, Codable, CaseIterable, Identifiable {
 struct CopyEvent: Equatable, Codable {
     enum Kind: String, Codable {
         case sentForGrading, returnedFromGrading, moved, note
+        /// The owner changed the copy's condition. `condition` is the new one, `previousCondition`
+        /// the old — so the timeline can say what it was *then*, not what it is now.
+        case conditionChanged
+        /// A past acquisition the owner wrote in by hand ("pulled 2019-12-25, NM"). Normally the
+        /// acquisition comes from the entry's own `acquiredAt`/`acquiredVia`; see `CopyTimeline`.
+        case acquired
         /// Unknown kinds (from a newer build) read as `.note` and are kept, not dropped.
         init(from decoder: any Decoder) throws {
             let raw = try? decoder.singleValueContainer().decode(String.self)
@@ -92,6 +98,20 @@ struct CopyEvent: Equatable, Codable {
     /// The grade that came back ("psa10"), on `.returnedFromGrading`.
     var result: String? = nil
     var text: String? = nil
+    /// The copy's condition at the time of this event (CardCondition rawValue). Recorded when the
+    /// event is written, so a later condition change never rewrites the past.
+    var condition: String? = nil
+    var previousCondition: String? = nil
+    /// `.moved`: where it went (and `fromPlaceId`, where from). Place names are looked up when
+    /// shown, so renaming a binder renames it in the history too.
+    var placeId: String? = nil
+    var fromPlaceId: String? = nil
+    /// Stable identity, so one event can be edited or deleted from the history screen. Optional
+    /// for the usual decode reason; `CopyHistory` fills it in when it writes an event.
+    var id: String? = nil
+    /// Written by the app (a move, a condition change) rather than typed by the owner. Both are
+    /// editable; this only lets the history say which is which.
+    var automatic: Bool? = nil
 }
 
 extension CollectionEntry {
@@ -105,6 +125,20 @@ extension CollectionEntry {
         guard let last = (events ?? []).last(where: { $0.kind == .sentForGrading || $0.kind == .returnedFromGrading })
         else { return false }
         return last.kind == .sentForGrading
+    }
+
+    /// The catalog's graded prices are PSA's. A slab from anyone else is valued as a raw Near Mint
+    /// copy until the catalog carries that grader (COPIES.md §3, decided 2026-12-23) — never a
+    /// number we don't have. `valuedAtRawPrice` is what the UI checks to say so on the card.
+    var valuedAtRawPrice: Bool { (graderValue ?? .psa) != .psa }
+
+    /// What to look the price up as. Identity for raw cards and PSA slabs.
+    var pricedAs: CollectionEntry {
+        guard valuedAtRawPrice else { return self }
+        var raw = self
+        raw.grade = nil
+        raw.condition = CardCondition.nm.rawValue
+        return raw
     }
 
     /// Facts that belong to exactly one physical card. A copy carrying any of them is its own row

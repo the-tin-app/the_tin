@@ -43,6 +43,17 @@ assert.ok(panel.includes("Pulled from Evolving Skies &lt;box&gt;"), "escaped");
 assert.ok(panel.includes("Near Mint") && panel.includes("own"), "condition framed as the owner's opinion");
 assert.ok(!renderCopyRecord({ ...record, gr: "<script>", d: "bogus" }).includes("<script>"), "unknown codes dropped");
 
+// history: only the public kinds, escaped, dated
+const withHistory = renderCopyRecord({ ...record, d0: "NM", d: "LP", h: [
+  { k: "sent", at: "2024-01-02", gr: "tag" },
+  { k: "graded", at: "2024-03-01", gr: "tag", gl: "Pristine 10 <b>" },
+  { k: "moved", at: "2024-04-01" },
+  { k: "sent", at: "not-a-date" },
+] });
+assert.ok(withHistory.includes("Sent to TAG for grading") && withHistory.includes("Pristine 10 &lt;b&gt; by TAG"));
+assert.ok(withHistory.includes("When acquired") && withHistory.includes("Lightly Played"));
+assert.equal((withHistory.match(/<li>/g) || []).length, 2, "unknown kinds and bad dates are dropped");
+
 // the card page
 const plain = renderCardHTML({ id: "swsh7-215", name: "Umbreon", set: "", img: "", origin: "https://thetinapp.com" });
 assert.ok(!plain.includes('id="record"') && !plain.includes("copy-record.js"), "no copy ID → ordinary page, no script");

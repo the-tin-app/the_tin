@@ -71,17 +71,16 @@ enum CopyPublishing {
     static func record(for e: CollectionEntry, cardName: String?, setName: String?,
                        pulledFrom: String?, now: Date = Date()) throws -> CopyRecord {
         guard let copyId = e.copyId else { throw PublishError.noCopyID }
-        let day: (Date) -> String = {
-            let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian)
-            f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyy-MM-dd"
-            return f.string(from: $0)
-        }
+        let day = CopyRecord.day
+        let history = CopyTimeline.publishable(e)
         return CopyRecord(i: copyId, c: e.cardId, n: cardName, s: setName,
                           p: e.variant, d: e.condition,
                           g: e.gradeValue.map { String($0.rawValue.dropFirst(3)) },
                           gr: e.graderValue?.rawValue, gl: e.gradeLabel, cert: e.certNumber,
                           via: e.acquiredVia, from: pulledFrom,
-                          on: e.acquiredAt.map(day), pub: day(now))
+                          on: e.acquiredAt.map(day), pub: day(now),
+                          d0: CopyTimeline.conditionAtAcquisition(e).flatMap { $0 == e.condition ? nil : $0 },
+                          h: history.isEmpty ? nil : history)
     }
 }
 
@@ -132,6 +131,25 @@ struct CopyRecord: Codable, Equatable {
     var from: String?        // sealed product it was pulled from
     var on: String?          // acquired, yyyy-MM-dd
     var pub: String          // published, yyyy-MM-dd
+    var d0: String? = nil    // condition when acquired, when it differs from `d` now
+    /// The copy's public history (`CopyTimeline.publishable`): grading sends and results, and
+    /// condition changes. Never moves, notes, prices or sales.
+    var h: [Event]? = nil
+
+    struct Event: Codable, Equatable {
+        var k: String         // sent / graded / condition
+        var at: String        // yyyy-MM-dd
+        var gr: String? = nil // grader
+        var g: String? = nil  // grade number
+        var gl: String? = nil // grader's own label
+        var d: String? = nil  // condition at the time
+    }
+
+    static func day(_ date: Date) -> String {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
 
     func encoded() throws -> Data {
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys

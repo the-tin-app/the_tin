@@ -90,6 +90,9 @@ ${ogImage}
   .record h2{font-size:1rem;margin:0 0 8px;color:#f4c542}
   .record dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:.9rem}
   .record dt{color:#aeb9d4}.record dd{margin:0}
+  .record h3{font-size:.9rem;margin:12px 0 4px;color:#aeb9d4}
+  .record .history{margin:0;padding-left:18px;font-size:.85rem}
+  .record .history span{color:#8794b4}
   .record .note{font-size:.75rem;color:#8794b4;margin:10px 0 0}
 </style>
 </head>

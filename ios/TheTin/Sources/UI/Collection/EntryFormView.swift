@@ -63,13 +63,27 @@ struct EntryFormView: View {
     @State private var baseline: [String] = []
     @State private var confirmingDiscard = false
     @State private var confirmingRemove = false
+    // The physical copy (COPIES.md).
+    @State private var placeId: String = ""
+    @State private var inPocket = false
+    @State private var page = 1
+    @State private var pocket = 1
+    @State private var grader: GradingCompany = .psa
+    @State private var gradeLabel = ""
+    @State private var certNumber = ""
+    @State private var note = ""
+
+    private var collection: CollectionModel? { app?.collection }
+    private var places: [Place] { collection?.places ?? [] }
+    private var selectedPlace: Place? { places.first { $0.id == placeId } }
 
     private var snapshot: [String] {
         [groupId, newGroupName, String(qty), condition.rawValue, variant.rawValue,
          grade.map(String.init(describing:)) ?? "", pricePaidText, gradingFeeText,
          hasAcquiredDate ? acquiredAt.description : "", acquiredFrom, String(forTrade),
          acquiredVia?.rawValue ?? "", photos.all.joined(separator: ","),
-         centering?.summary ?? ""]
+         centering?.summary ?? "", placeId, String(inPocket), String(page), String(pocket),
+         grader.rawValue, gradeLabel, certNumber, note]
     }
     private var isDirty: Bool { snapshot != baseline }
 
@@ -131,6 +145,55 @@ struct EntryFormView: View {
                 // nothing to clear and the keyboard stays up (a Form gives no tap-outside).
                 TextField("Acquired from (shop, show, trade…)", text: $acquiredFrom)
                     .focused($fieldFocused)
+            }
+            if grade != nil {
+                Section {
+                    Picker("Graded by", selection: $grader) {
+                        ForEach(GradingCompany.allCases) { Text($0.label).tag($0) }
+                    }
+                    TextField("Grader's label (e.g. 9.5, Pristine 10)", text: $gradeLabel)
+                        .focused($fieldFocused)
+                    TextField("Cert number", text: $certNumber)
+                        .focused($fieldFocused)
+                } header: {
+                    Text("Slab")
+                } footer: {
+                    if grader != .psa {
+                        Text("Valued at the raw Near Mint price until the catalog has \(grader.label) prices, so this can undervalue the slab.")
+                    }
+                }
+            }
+            if !places.isEmpty {
+                Section {
+                    Picker("Where it is", selection: $placeId) {
+                        Text("Not recorded").tag("")
+                        ForEach(places) { Text($0.name).tag($0.id) }
+                    }
+                    if let place = selectedPlace, place.kind == .binder, qty == 1 {
+                        Toggle("In a specific pocket", isOn: $inPocket)
+                        if inPocket {
+                            Stepper("Page \(page)", value: $page, in: 1...500)
+                            Stepper("Pocket \(pocket) \(pocketPosition(place))", value: $pocket,
+                                    in: 1...max(1, (place.shape ?? .default).rows * (place.shape ?? .default).cols))
+                        }
+                    }
+                } footer: {
+                    if selectedPlace?.kind == .binder, qty > 1 {
+                        Text("A pocket holds one card. Split this stack to file each copy in its own pocket.")
+                    }
+                }
+            }
+            Section("Story") {
+                TextField("Where it came from, why it matters…", text: $note, axis: .vertical)
+                    .lineLimit(2...6)
+                    .focused($fieldFocused)
+                if let existing, qty == 1 {
+                    NavigationLink {
+                        CopyHistoryView(entryId: existing.id, cardName: card.name)
+                    } label: {
+                        Label("History", systemImage: "clock.arrow.circlepath")
+                    }
+                }
             }
             Section {
                 Toggle("Available to trade", isOn: $forTrade)
@@ -267,6 +330,12 @@ struct EntryFormView: View {
         return c.rawValue
     }
 
+    /// "(row 2, col 1)" for the pocket stepper — people count pockets by where they sit.
+    private func pocketPosition(_ place: Place) -> String {
+        let cols = (place.shape ?? .default).cols
+        return "· row \((pocket - 1) / cols + 1), col \((pocket - 1) % cols + 1)"
+    }
+
     private func populate() {
         entryId = existing?.id ?? UUID().uuidString
         photos = existing?.photos ?? EntryPhotos()
@@ -285,6 +354,14 @@ struct EntryFormView: View {
             forTrade = existing.isForTrade
             wasForTrade = existing.isForTrade
             acquiredVia = existing.acquiredViaValue
+            placeId = existing.place?.placeId ?? ""
+            inPocket = existing.place?.pocket != nil
+            page = (existing.place?.page ?? 0) + 1
+            pocket = (existing.place?.pocket ?? 0) + 1
+            grader = existing.graderValue ?? .psa
+            gradeLabel = existing.gradeLabel ?? ""
+            certNumber = existing.certNumber ?? ""
+            note = existing.note ?? ""
         } else {
             // New entries default to the tin itself, matching the scanner — filing behind a
             // divider is a choice, never a requirement.
@@ -311,7 +388,12 @@ struct EntryFormView: View {
                 // is lost and Save can be retried.
                 guard !resolvedGroupId.isEmpty else { return }
             }
-            let entry = CollectionEntry(
+            // Start from the copy AS STORED NOW, not as it was when the form opened: the history
+            // screen pushed from this form writes events straight to the model, and a fresh
+            // `CollectionEntry` here would silently drop every field the form doesn't show —
+            // place, cert, copy ID, history, the published record link.
+            let base = collection?.allEntries.first { $0.id == entryId } ?? existing
+            var entry = CollectionEntry(
                 id: entryId,
                 cardId: card.id,
                 groupId: resolvedGroupId,
@@ -345,6 +427,26 @@ struct EntryFormView: View {
                 // Same nil-when-absent rule as `photos`: an unmeasured entry stays byte-identical
                 // to what it was before this field existed.
                 centering: centering)
+            if let base {
+                entry.copyId = base.copyId
+                entry.copyLink = base.copyLink
+                entry.events = base.events
+                entry.openedFrom = base.openedFrom
+            }
+            entry.place = placeId.isEmpty ? nil
+                : PlaceRef(placeId: placeId,
+                           page: inPocket && selectedPlace?.kind == .binder && qty == 1 ? page - 1 : nil,
+                           pocket: inPocket && selectedPlace?.kind == .binder && qty == 1 ? pocket - 1 : nil)
+            if grade != nil {
+                // nil for PSA, so a row that was never given a grader stays byte-identical.
+                entry.grader = grader == .psa ? nil : grader.rawValue
+                entry.gradeLabel = gradeLabel.isEmpty ? nil : gradeLabel
+                entry.certNumber = certNumber.isEmpty ? nil : certNumber
+            } else {
+                entry.certNumber = nil
+            }
+            let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry.note = trimmedNote.isEmpty ? nil : trimmedNote
             guard await onSave(entry) else { return }
             // Fired here, not via `.sensoryFeedback`: this view is torn down by the next line, and
             // a trigger on a dismissing view never plays.

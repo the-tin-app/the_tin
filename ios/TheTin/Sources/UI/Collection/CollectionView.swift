@@ -13,6 +13,8 @@ final class CollectionModel {
     var photoStore: PhotoStore = .live()
     var stagingPlatesDir: URL = ScanStagingPaths.default().platesDir
     private(set) var groups: [CardGroup] = []
+    /// Where cards physically live — binders, the display case, storage (COPIES.md §1).
+    private(set) var places: [Place] = []
     /// The cards you own. **Sold copies are filtered out of this**, which is what gives roughly
     /// forty consumers — GroupStats, Movers, PortfolioHistory, ScanKnowledge, set completion, the
     /// widget, every grid badge — the right answer without knowing the feature exists.
@@ -98,6 +100,10 @@ final class CollectionModel {
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.groupsStream() else { return }
             for await groups in stream { self?.groups = groups }
+        })
+        streamTasks.append(Task { [weak self] in
+            guard let stream = self?.repository.placesStream() else { return }
+            for await places in stream { self?.places = places.sorted { $0.sortOrder < $1.sortOrder } }
         })
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.entriesStream() else { return }
@@ -444,10 +450,13 @@ final class CollectionModel {
         // `allEntries`: a sold row edited from the Gone section is not in `entries`, and looking
         // there would send an existing id down the *add* path — minting a duplicate of a row that
         // already exists rather than updating it.
-        if allEntries.contains(where: { $0.id == entry.id }) {
-            await write("save the card") { try await repository.updateEntry(entry) }
+        if let old = allEntries.first(where: { $0.id == entry.id }) {
+            // The one save every edit passes through, so it's where a move or a condition change
+            // becomes a dated event in the copy's history (COPIES.md, Tomas 2026-12-23).
+            let entry = CopyHistory.recordingChanges(from: old, to: entry)
+            return await write("save the card") { try await repository.updateEntry(entry) }
         } else {
-            await write("save the card") { try await addOrIncrement(entry) }
+            return await write("save the card") { try await addOrIncrement(entry) }
         }
     }
 
@@ -480,6 +489,41 @@ final class CollectionModel {
         var bumped = entry
         bumped.qty += 1
         await saveEntry(bumped)
+    }
+
+    // MARK: Places
+
+    func place(_ id: String?) -> Place? { id.flatMap { id in places.first { $0.id == id } } }
+
+    /// Owned copies filed at a place, in page/pocket order.
+    func entries(atPlace id: String) -> [CollectionEntry] {
+        entries.filter { $0.place?.placeId == id }.sorted {
+            ($0.place?.page ?? .max, $0.place?.pocket ?? .max) < ($1.place?.page ?? .max, $1.place?.pocket ?? .max)
+        }
+    }
+
+    @discardableResult
+    func savePlace(_ place: Place) async -> Bool {
+        await write("save the place") { try await repository.savePlace(place) }
+    }
+
+    func createPlace(name: String, kind: PlaceKind, shape: BinderShape?) async -> Place? {
+        let p = Place(id: UUID().uuidString, name: name, kind: kind, shape: kind == .binder ? (shape ?? .default) : nil,
+                      sortOrder: (places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date())
+        return await savePlace(p) ? p : nil
+    }
+
+    /// Cards there keep everything else; they just no longer say where they are.
+    func deletePlace(id: String) async {
+        await write("delete the place") { try await repository.deletePlace(id: id) }
+    }
+
+    /// Put one copy in a pocket (or a place without a pocket). Through `saveEntry`, so the move is
+    /// recorded in the copy's history.
+    func file(_ entry: CollectionEntry, at ref: PlaceRef?) async {
+        var moved = entry
+        moved.place = ref
+        await saveEntry(moved)
     }
 
     func moveEntry(_ entry: CollectionEntry, toGroup groupId: String) async {
@@ -903,6 +947,8 @@ struct CollectionView: View {
     @State private var showingLabelScanner = false
     @State private var labelScanError: String?
     @State private var showingReport = false
+    @State private var showingPlaces = false
+    @State private var showingGrading = false
     @State private var deletingGroup: CardGroup?
     /// Second-stage confirmation for the one action that destroys cards rather than just a
     /// divider. Set only from the first alert's destructive button.
@@ -1027,6 +1073,10 @@ struct CollectionView: View {
                             Label("Settings", systemImage: "gearshape")
                         }
                     }
+                    Button { showingPlaces = true }
+                        label: { Label("Places", systemImage: "books.vertical") }
+                    Button { showingGrading = true }
+                        label: { Label("Grading tracker", systemImage: "shippingbox") }
                     Button { showingReport = true }
                         label: { Label("Collection report (PDF)", systemImage: "doc.text") }
                         .disabled(model.entries.isEmpty)
@@ -1160,6 +1210,8 @@ struct CollectionView: View {
                              onExecuted: onExecutedTrade)
                 .keepsPrices()
         }
+        .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store) }
+        .navigationDestination(isPresented: $showingGrading) { GradingTrackerView(model: model, store: store) }
         .navigationDestination(for: TinAllCardsRoute.self) { _ in
             GroupDetailView(model: model, group: nil, store: store, onGetStarted: onGetStarted)
         }

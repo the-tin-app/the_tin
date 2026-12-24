@@ -63,13 +63,30 @@ export function renderCopyRecord(r) {
   }
   row("Cert", r.cert);
   row("Condition", CONDITIONS[r.d]);
+  if (CONDITIONS[r.d0]) row("When acquired", CONDITIONS[r.d0]);
   const via = VIA[r.via];
   if (via) row("How it was got", r.from && r.via === "pulled" ? `${via} from ${r.from}` : via);
   row("Since", r.on);
+  const history = Array.isArray(r.h) ? r.h.map(historyLine).filter(Boolean) : [];
+  const historyHTML = history.length ? `<h3>History</h3><ol class="history">${history.join("")}</ol>` : "";
   return `<h2>Owner's record</h2>
-<dl>${rows.join("")}</dl>
+<dl>${rows.join("")}</dl>${historyHTML}
 <p class="note">Written by the card's owner in The Tin, as of ${esc(r.pub)}. Condition is their own
 opinion, not a grading company's. A cert number can be checked on the grader's own site.</p>`;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** One public history event (CopyTimeline.publishable): sent, graded, condition. */
+export function historyLine(ev) {
+  if (!ev || !DAY.test(ev.at || "")) return "";
+  const grader = GRADERS[ev.gr];
+  let text;
+  if (ev.k === "sent") text = grader ? `Sent to ${grader} for grading` : "Sent for grading";
+  else if (ev.k === "graded") text = ["Graded", ev.gl || ev.g, grader && `by ${grader}`].filter(Boolean).join(" ");
+  else if (ev.k === "condition" && CONDITIONS[ev.d]) text = `Condition now ${CONDITIONS[ev.d]}`;
+  else return "";
+  return `<li><span>${esc(ev.at)}</span> ${esc(text)}</li>`;
 }
 
 // ---- browser only below -------------------------------------------------------------------------
