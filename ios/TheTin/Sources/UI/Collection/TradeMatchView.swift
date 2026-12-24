@@ -87,10 +87,11 @@ struct TradeMatchView: View {
         defer { resolving = false }
         do {
             let payload = try await SharedLinkResolver.resolve(pasted)
-            switch payload.k {
-            case .want: want = payload
-            case .trade: trade = payload
-            }
+            // Not a `switch`: other list kinds (a view-only collection link) aren't matchable,
+            // and an exhaustive switch would break the build the day one is added.
+            if payload.k == .want { want = payload }
+            else if payload.k == .trade { trade = payload }
+            else { pasteError = "That link is a different kind of list. Paste their wishlist or trade list link."; return }
             pasted = ""; pasteError = nil
         } catch SharedLinkResolver.Failure.gone {
             pasteError = "That link isn't shared any more."
