@@ -372,6 +372,9 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     var note: String? = nil
     /// Optional owner-issued ID for this physical card ("TT-7K3M-Q9XD"); see `CopyID`.
     var copyId: String? = nil
+    /// The copy's record link (minted with `copyId`): what its label's QR points at, and whether
+    /// that record is published. See `CopyPublishing`.
+    var copyLink: CopyLink? = nil
     /// Dated history: sent for grading, returned, moved. Append-only.
     var events: [CopyEvent]? = nil
     /// The `SealedEntry` this copy was pulled from (opening log).
