@@ -152,6 +152,30 @@ final class AppModel {
         pinnedRouteToken += 1
     }
 
+    /// Someone else's published copy record, from a label just scanned or opened. RootView shows
+    /// it over the card page. nil = nothing to show (not published, or the copy is in my tin).
+    var presentedCopyRecord: PreviewedRecord?
+    /// Injectable for tests; production reads `/copy/<id>` on the Worker.
+    var copyRecordFetch: (String) async throws -> Data? = { try await CopyPublishing.fetch(id: $0) }
+
+    /// Every way into a printed label — the system Camera's universal link and both in-app
+    /// scanners — lands here: the card opens as it always has, and if the label carries a record
+    /// link for a copy that isn't mine, its owner's published record is fetched and shown on top.
+    /// Not published (404), offline, or a bad key: only the card page, exactly as before.
+    func openLabel(_ payload: LabelPayload) {
+        openCard(id: payload.cardId,
+                 highlight: CardHighlight(printing: payload.printing, condition: payload.condition))
+        guard let link = payload.record else { return }
+        // My own copy: its full history is already in the app, under the card.
+        if collection?.allEntries.contains(where: { $0.copyLink?.id == link.id }) == true { return }
+        let fetch = copyRecordFetch
+        Task { @MainActor in
+            if let record = await CopyPublishing.lookUp(payload, fetch: fetch) {
+                presentedCopyRecord = PreviewedRecord(record: record)
+            }
+        }
+    }
+
     func openCard(id: String, highlight: CardHighlight? = nil) {
         // Recorded HERE so every route in is captured, not just the deep-link one. A trail with a
         // preceding "handleDeepLink" line came from a universal link; one without came from an
@@ -345,10 +369,8 @@ final class AppModel {
         // printed contract, and tightening the deep-link handler to match is a behaviour change
         // this feature has no business making.
         let payload = LabelPayload.parse(url)
-        let id = payload?.cardId ?? parts[2]
-        openCard(id: id,
-                 highlight: payload.flatMap { CardHighlight(printing: $0.printing,
-                                                            condition: $0.condition) })
+        if let payload { openLabel(payload); return }
+        openCard(id: parts[2])
     }
     /// iCloud backup of the local collection/wishlist. nil in catalog-only unit tests
     /// (`skipFirebase`) — every consumer must tolerate nil.

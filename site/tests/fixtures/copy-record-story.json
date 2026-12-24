@@ -1,0 +1,87 @@
+{
+  "note": "One card's whole public story. Checked by site/tests/copy-record.test.mjs AND ios/TheTin/Tests/CopyRecordStoryTests.swift — the web page and the app must read it the same way. `sealed` was made by node:crypto, so the Swift test proves CryptoKit opens what a browser-side encoder makes. Test key only.",
+  "record": {
+    "v": 1,
+    "i": "TT-7K3M-Q9XD",
+    "c": "swsh7-215",
+    "n": "Umbreon VMAX",
+    "s": "Evolving Skies",
+    "p": "holofoil",
+    "d": "NM",
+    "g": "10",
+    "gr": "psa",
+    "gl": "GEM MT 10",
+    "cert": "12345678",
+    "via": "pulled",
+    "from": "Evolving Skies Booster Box",
+    "on": "2021-08-27",
+    "pub": "2026-12-23",
+    "h": [
+      {
+        "k": "acquired",
+        "at": "2021-08-27",
+        "d": "NM",
+        "via": "pulled"
+      },
+      {
+        "k": "sent",
+        "at": "2025-02-10",
+        "gr": "psa",
+        "d": "NM"
+      },
+      {
+        "k": "graded",
+        "at": "2025-05-02",
+        "gr": "psa",
+        "g": "10",
+        "gl": "GEM MT 10"
+      }
+    ]
+  },
+  "sealed": {
+    "id": "C7Xs57yBHhTxEjJyLwfLGg",
+    "key": "h3_oxob9N1BlAm0qGgooYFVKCEI4iIVAVxhhn6nDxbs",
+    "blob": "Ach4Hkweo1JscqydZ4/JG9C3nOx2/cZ1Q+oas6yEpEuN5qW2YSfHHZ7Zmmgie8sSuhmaqA6CzS3zeqp0jHLg45YjU/ODNyX66nuhJ6jYIAPIE3YoUJW35/wH/Evz1yAIkr+m2/P5/2TNBrKpwKp24qy6/uZtsdkNPRAUqGAaUQExg3WWCnPqBMTILHwLUWzvgsTNc0WxC9Gxpv95jal7OnCar/mj5SzOGyljvJ1FKuBU7qfzcAksXmZztrd86yfO87FN3ax3WdoZkxpgZzBcKZ2XGMvhTOKyA2oiLze1g15nPwoHiYTCIvSI5nYdihK/E1uiQWn0zePJ8KGwmh9BApUjUnmeT7EJ+8s5uI6ePzoDBmMGPt4PnWjh+3EEgjAFFAYB/GQ="
+  },
+  "expected": {
+    "rows": [
+      {
+        "label": "Copy ID",
+        "value": "TT-7K3M-Q9XD"
+      },
+      {
+        "label": "Grade",
+        "value": "PSA GEM MT 10"
+      },
+      {
+        "label": "Cert",
+        "value": "12345678"
+      },
+      {
+        "label": "Condition",
+        "value": "Near Mint"
+      }
+    ],
+    "certHint": "Check this number on PSA's website.",
+    "history": [
+      {
+        "day": "2021-08-27",
+        "text": "Pulled from Evolving Skies Booster Box",
+        "detail": "Near Mint (owner's opinion)",
+        "gap": null
+      },
+      {
+        "day": "2025-02-10",
+        "text": "Sent to PSA for grading",
+        "detail": "Sent as Near Mint",
+        "gap": "3 yr 5 mo later"
+      },
+      {
+        "day": "2025-05-02",
+        "text": "Graded GEM MT 10 by PSA",
+        "detail": null,
+        "gap": "2 mo later"
+      }
+    ]
+  }
+}

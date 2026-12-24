@@ -555,6 +555,14 @@ final class CollectionModel {
         return (card?.name, set, box)
     }
 
+    /// The record exactly as publishing this copy would upload it — for the preview the owner sees
+    /// first. Built from the same inputs as `publishCopy`, so the preview can't drift from it.
+    func previewRecord(_ entry: CollectionEntry) -> CopyRecord? {
+        let inputs = publishInputs(entry)
+        return try? CopyPublishing.record(for: CopyPublishing.issueID(entry), cardName: inputs.name,
+                                          setName: inputs.set, pulledFrom: inputs.pulledFrom)
+    }
+
     /// Publish (or bring up to date) one copy's record. Saves the entry only after the upload
     /// succeeded, so the switch never says "published" for a record that isn't there.
     @discardableResult
@@ -1052,7 +1060,7 @@ struct CollectionView: View {
     /// Where a scanned label goes. Routed through the host (and so through `AppModel.openCard`)
     /// rather than pushed straight onto the path, so scanning a sticker in-app and scanning the
     /// SAME sticker with the system Camera cannot end up behaving differently.
-    var onOpenLabel: ((String, CardHighlight?) -> Void)? = nil
+    var onOpenLabel: ((LabelPayload) -> Void)? = nil
     /// Opens the settings sheet, which the host owns.
     ///
     /// The gear used to be a SECOND `.toolbar` applied by `RootView` over this view. On iPadOS 18
@@ -1416,8 +1424,7 @@ struct CollectionView: View {
             return false
         }
         showingLabelScanner = false
-        onOpenLabel?(payload.cardId,
-                     CardHighlight(printing: payload.printing, condition: payload.condition))
+        onOpenLabel?(payload)
         return true
     }
 

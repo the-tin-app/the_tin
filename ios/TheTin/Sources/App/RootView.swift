@@ -169,9 +169,7 @@ private struct MainTabView: View {
                                onExecutedTrade: { selection = .scan },
                                // A scanned label takes the same route a deep link does, so the
                                // in-app scanner and the system Camera land in the same place.
-                               onOpenLabel: { id, highlight in
-                                   model.openCard(id: id, highlight: highlight)
-                               },
+                               onOpenLabel: { model.openLabel($0) },
                                // The gear belongs to CollectionView's own toolbar. Applying it
                                // here as a second `.toolbar` is what lost it on iPadOS 18.
                                onOpenSettings: { showingSettings = true })
@@ -186,9 +184,7 @@ private struct MainTabView: View {
             NavigationStack {
                 ScanTabContainer(store: store, collection: collection, wants: model.wants,
                                  pack: pack, network: model.network,
-                                 onOpenLabel: { id, highlight in
-                                     model.openCard(id: id, highlight: highlight)
-                                 },
+                                 onOpenLabel: { model.openLabel($0) },
                                  onSearchInstead: { selection = .search },
                                  staging: staging)
                     .statusBanners(model: model, store: store)
@@ -229,6 +225,8 @@ private struct MainTabView: View {
         // and Discover too) and from the entry form — and that last one is a sheet that dismisses
         // itself, taking any flow it owned with it. Same reasoning as the alert below.
         .labelPrintFlow($model.labelRequest, store: store)
+        // Someone else's label with a published record (`AppModel.openLabel`), over the card page.
+        .sheet(item: $model.presentedCopyRecord) { OwnerRecordSheet(record: $0.record) }
         // …and the screens that ask for one are four layers down, so they reach the model through
         // the environment rather than having it threaded through every initialiser between here
         // and them. Read as an OPTIONAL (`AppModel?`) everywhere — the non-optional form traps

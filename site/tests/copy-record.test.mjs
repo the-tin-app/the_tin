@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { randomBytes, createCipheriv } from "node:crypto";
-import { parseRecordFragment, openCopyRecord, renderCopyRecord } from "../assets/copy-record.js";
+import { readFileSync } from "node:fs";
+import { parseRecordFragment, openCopyRecord, renderCopyRecord, recordRows, historyLines, certHint, gap }
+  from "../assets/copy-record.js";
 import { renderCardHTML, onRequest } from "../functions/c/[id].js";
 
 // Independent encoder (node:crypto) — what CopyPublishing.swift produces with CryptoKit.
@@ -53,6 +55,23 @@ const withHistory = renderCopyRecord({ ...record, d0: "NM", d: "LP", h: [
 assert.ok(withHistory.includes("Sent to TAG for grading") && withHistory.includes("Pristine 10 &lt;b&gt; by TAG"));
 assert.ok(withHistory.includes("When acquired") && withHistory.includes("Lightly Played"));
 assert.equal((withHistory.match(/<li>/g) || []).length, 2, "unknown kinds and bad dates are dropped");
+
+// The shared story fixture: the same record, opened and read word for word as the app reads it
+// (ios/TheTin/Tests/CopyRecordStoryTests.swift checks the same file).
+const story = JSON.parse(readFileSync(new URL("./fixtures/copy-record-story.json", import.meta.url), "utf8"));
+const fromBlob = await openCopyRecord(Buffer.from(story.sealed.blob, "base64"), story.sealed.key, story.sealed.id);
+assert.deepEqual(fromBlob, story.record);
+assert.deepEqual(recordRows(story.record), story.expected.rows, "summary rows: how/since are left to the history");
+assert.equal(certHint(story.record), story.expected.certHint);
+assert.deepEqual(historyLines(story.record), story.expected.history);
+const storyPanel = renderCopyRecord(story.record);
+assert.ok(storyPanel.includes("History, as recorded by the owner") && storyPanel.includes("doesn't check it"));
+assert.ok(storyPanel.includes("3 yr 5 mo later"));
+for (const never of ["Binder", "$", "paid", "eBay"]) assert.ok(!storyPanel.includes(never), `never shows ${never}`);
+// gap edges
+assert.equal(gap("2024-01-01", "2024-01-02"), null);
+assert.equal(gap("2024-01-01", "2024-01-20"), "19 days later");
+assert.equal(gap("2020-03-15", "2021-03-15"), "1 yr later");
 
 // the card page
 const plain = renderCardHTML({ id: "swsh7-215", name: "Umbreon", set: "", img: "", origin: "https://thetinapp.com" });

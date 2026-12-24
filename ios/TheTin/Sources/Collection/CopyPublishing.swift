@@ -84,14 +84,44 @@ enum CopyPublishing {
         guard let copyId = e.copyId else { throw PublishError.noCopyID }
         let day = CopyRecord.day
         let history = CopyTimeline.publishable(e)
+        // A card added to the app years after it was pulled usually has its acquisition written
+        // in by hand, not in the entry's own fields — the record's summary follows that too.
+        let hand = CopyTimeline.handAcquisition(e)
         return CopyRecord(i: copyId, c: e.cardId, n: cardName, s: setName,
                           p: e.variant, d: e.condition,
                           g: e.gradeValue.map { String($0.rawValue.dropFirst(3)) },
                           gr: e.graderValue?.rawValue, gl: e.gradeLabel, cert: e.certNumber,
-                          via: e.acquiredVia, from: pulledFrom,
-                          on: e.acquiredAt.map(day), pub: day(now),
+                          via: e.acquiredVia ?? hand?.via, from: pulledFrom,
+                          on: (e.acquiredAt ?? hand?.at).map(day), pub: day(now),
                           d0: CopyTimeline.conditionAtAcquisition(e).flatMap { $0 == e.condition ? nil : $0 },
                           h: history.isEmpty ? nil : history)
+    }
+}
+
+extension CopyPublishing {
+    /// GET `/copy/<id>`. nil = 404: never published, unpublished, or expired — the label then
+    /// just opens the card. No auth: reading is public by design; the key never leaves the phone.
+    static func fetch(id: String, base: URL = AppConfig.backupBaseURL,
+                      http: HTTPClient = URLSessionHTTPClient()) async throws -> Data? {
+        var req = URLRequest(url: base.appendingPathComponent("copy").appendingPathComponent(id))
+        req.timeoutInterval = 10
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, res) = try await http.send(req)
+        if res.statusCode == 404 { return nil }
+        guard (200..<300).contains(res.statusCode) else { throw LiveShareTransportError.status(res.statusCode) }
+        return data
+    }
+
+    /// The record a scanned label points at, or nil. Checked against the label itself: a record
+    /// that names another copy or card isn't shown, whatever key opened it.
+    static func lookUp(_ payload: LabelPayload,
+                       fetch: (String) async throws -> Data? = { try await CopyPublishing.fetch(id: $0) }) async -> CopyRecord? {
+        guard let link = payload.record,
+              let blob = try? await fetch(link.id),
+              let record = try? open(blob, id: link.id, key: link.key),
+              record.c == payload.cardId,
+              payload.copyId == nil || payload.copyId == record.i else { return nil }
+        return record
     }
 }
 
@@ -143,17 +173,18 @@ struct CopyRecord: Codable, Equatable {
     var on: String?          // acquired, yyyy-MM-dd
     var pub: String          // published, yyyy-MM-dd
     var d0: String? = nil    // condition when acquired, when it differs from `d` now
-    /// The copy's public history (`CopyTimeline.publishable`): grading sends and results, and
-    /// condition changes. Never moves, notes, prices or sales.
+    /// The copy's public history (`CopyTimeline.publishable`): how and when it was got, grading
+    /// sends and results, and condition changes. Never moves, notes, prices, sellers or sales.
     var h: [Event]? = nil
 
     struct Event: Codable, Equatable {
-        var k: String         // sent / graded / condition
+        var k: String         // acquired / sent / graded / condition
         var at: String        // yyyy-MM-dd
         var gr: String? = nil // grader
         var g: String? = nil  // grade number
         var gl: String? = nil // grader's own label
         var d: String? = nil  // condition at the time
+        var via: String? = nil // acquired: pulled / bought / traded / gift
     }
 
     static func day(_ date: Date) -> String {

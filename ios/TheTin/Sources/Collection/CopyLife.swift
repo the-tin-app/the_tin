@@ -66,6 +66,9 @@ enum CopyTimeline {
     /// The condition the copy had when it arrived: the `previousCondition` of its first recorded
     /// condition change, else what it is now.
     static func conditionAtAcquisition(_ e: CollectionEntry) -> String? {
+        // A hand-written acquisition that says what condition it was in is the owner's direct
+        // statement about then, and beats working it back from later changes.
+        if let said = handAcquisition(e)?.condition { return said }
         let changes = (e.events ?? []).filter { $0.kind == .conditionChanged }.sorted { $0.at < $1.at }
         return changes.first?.previousCondition ?? e.condition
     }
@@ -101,17 +104,23 @@ enum CopyTimeline {
         raw.flatMap(CardCondition.init(rawValue:))?.rawValue
     }
 
+    /// "Pulled from Evolving Skies Booster Box", "Bought"… nil when how is unknown and there's no
+    /// sealed product to name.
+    static func viaTitle(_ via: AcquiredVia?, from: String?) -> String? {
+        switch via {
+        case .pulled?: return from.map { "Pulled from \($0)" } ?? "Pulled"
+        case .bought?: return "Bought"
+        case .traded?: return "Traded for"
+        case .gift?: return "Received as a gift"
+        case nil: return from.map { "Pulled from \($0)" }
+        }
+    }
+
     static func acquisition(_ e: CollectionEntry, names: Names) -> TimelineItem {
         let cond = conditionText(conditionAtAcquisition(e))
         let from = e.openedFrom.flatMap(names.sealed)
-        let title: String
-        switch e.acquiredViaValue {
-        case .pulled?: title = from.map { "Pulled from \($0)" } ?? "Pulled"
-        case .bought?: title = "Bought"
-        case .traded?: title = "Traded for"
-        case .gift?: title = "Received as a gift"
-        case nil: title = from.map { "Pulled from \($0)" } ?? (e.acquiredAt == nil ? "Added to the tin" : "Acquired")
-        }
+        let title = viaTitle(e.acquiredViaValue, from: from)
+            ?? (e.acquiredAt == nil ? "Added to the tin" : "Acquired")
         // No acquisition date recorded: the date it was added is the honest fallback ONLY when
         // the item says "Added to the tin" — never under "Pulled" or "Bought".
         let dated = e.acquiredAt ?? (e.acquiredViaValue == nil && from == nil ? e.addedAt : nil)
@@ -140,7 +149,7 @@ enum CopyTimeline {
             title = "Condition now \(conditionText(ev.condition) ?? "?")"
             detail = conditionText(ev.previousCondition).map { "Was \($0)" }
         case .acquired:
-            title = ev.text ?? "Acquired"
+            title = ev.text ?? viaTitle(ev.via.flatMap(AcquiredVia.init(rawValue:)), from: nil) ?? "Acquired"
             detail = conditionText(ev.condition).map { "\($0) (owner's opinion)" }
         case .note:
             title = ev.text ?? "Note"
@@ -163,6 +172,15 @@ enum CopyTimeline {
     static func publishable(_ e: CollectionEntry) -> [CopyRecord.Event] {
         let day = CopyRecord.day
         var out: [CopyRecord.Event] = []
+        // The story opens with how it was got: the owner's hand-written acquisition if there is
+        // one (its date, condition and how — never its free text, which may name a seller), else
+        // the entry's own acquisition date. No date, no line: an undated start can't anchor
+        // "kept for 4 years".
+        if let hand = handAcquisition(e) {
+            out.append(.init(k: "acquired", at: day(hand.at), d: hand.condition, via: hand.via))
+        } else if let at = e.acquiredAt {
+            out.append(.init(k: "acquired", at: day(at), d: conditionAtAcquisition(e), via: e.acquiredVia))
+        }
         for ev in (e.events ?? []).sorted(by: { $0.at < $1.at }) {
             switch ev.kind {
             case .sentForGrading:
@@ -178,6 +196,11 @@ enum CopyTimeline {
             }
         }
         return out
+    }
+
+    /// The owner's hand-written acquisition, if any (the earliest, should there be two).
+    static func handAcquisition(_ e: CollectionEntry) -> CopyEvent? {
+        (e.events ?? []).filter { $0.kind == .acquired }.min { $0.at < $1.at }
     }
 }
 

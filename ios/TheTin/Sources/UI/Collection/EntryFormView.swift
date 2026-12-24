@@ -79,6 +79,8 @@ struct EntryFormView: View {
     /// The copy as stored right now (publishing writes straight to the model, not through Save).
     private var stored: CollectionEntry? { collection?.allEntries.first { $0.id == entryId } }
     @State private var publishing = false
+    /// The record shown before publishing (or, once published, what the label shows).
+    @State private var previewing: PreviewedRecord?
 
     private var snapshot: [String] {
         [groupId, newGroupName, String(qty), condition.rawValue, variant.rawValue,
@@ -346,9 +348,12 @@ struct EntryFormView: View {
                 Toggle(isOn: Binding(
                     get: { e.copyLink?.isPublished == true },
                     set: { on in
+                        // On goes through the preview first: nothing is uploaded until the owner
+                        // has seen the page and pressed Publish. Off takes it down at once.
+                        if on { previewing = collection?.previewRecord(e).map(PreviewedRecord.init) ; return }
                         publishing = true
                         Task {
-                            if on { await collection?.publishCopy(e) } else { await collection?.unpublishCopy(e) }
+                            await collection?.unpublishCopy(e)
                             publishing = false
                         }
                     })) {
@@ -358,6 +363,9 @@ struct EntryFormView: View {
                     }
                 }
                 .disabled(publishing)
+                if e.copyLink?.isPublished == true {
+                    Button("See the public page") { previewing = collection?.previewRecord(e).map(PreviewedRecord.init) }
+                }
             } else {
                 Button("Give this card an ID") {
                     Task { _ = await collection?.issueCopyIDs([e]) }
@@ -367,8 +375,18 @@ struct EntryFormView: View {
             Text("Copy ID")
         } footer: {
             Text(e.copyLink?.isPublished == true
-                 ? "Anyone who scans this card's label sees its name, set, printing, your condition, grade, grader, cert, how you got it and its grading history. Never where it's kept, what you paid, who from, or your notes. Turn off to take it down; the label goes back to the ordinary card page."
-                 : "Off: scanning this card's label shows the ordinary card page. Turn on to let anyone holding the label see this card's record. Labels you've already printed start showing it — no reprint.")
+                 ? "Anyone who scans this card's label sees its name, set, printing, your condition, grade, grader, cert, when and how you got it, and its grading and condition history. Never where it's kept, what you paid, who from, or your notes. Turn off to take it down; the label goes back to the ordinary card page."
+                 : "Off: scanning this card's label shows the ordinary card page. Turn on to see the page first, then publish it for anyone holding the label. Labels you've already printed start showing it — no reprint.")
+        }
+        .sheet(item: $previewing) { p in
+            PublishPreviewSheet(record: p.record, alreadyPublished: e.copyLink?.isPublished == true) {
+                publishing = true
+                // Publish the copy as stored now, not the one this section was drawn with.
+                if let current = collection?.allEntries.first(where: { $0.id == e.id }) {
+                    await collection?.publishCopy(current)
+                }
+                publishing = false
+            }
         }
     }
 
@@ -515,4 +533,10 @@ struct EntryFormView: View {
         return (try? Double(t, format: .number))
             ?? Double(t.replacingOccurrences(of: ",", with: "."))
     }
+}
+
+/// `CopyRecord` for `.sheet(item:)`.
+struct PreviewedRecord: Identifiable {
+    let record: CopyRecord
+    var id: String { record.i }
 }

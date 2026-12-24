@@ -170,5 +170,7 @@ describe("published copy records (/copy/<id>)", () => {
     expect((await handle(delCopy(OTHER), env, no)).status).toBe(403);
     expect((await handle(delCopy(SECRET), env, no)).status).toBe(204);
     expect(bucket.objects.has(`copy/${ID}`)).toBe(false);
+    // The label's scan goes straight back to the ordinary card page.
+    expect((await handle(getCopy(), env, no)).status).toBe(404);
   });
 });

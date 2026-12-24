@@ -19,7 +19,7 @@ struct ScanTabContainer: View {
     /// Where a scanned label goes. Routed through the host (and so through `AppModel.openCard`)
     /// rather than pushed from here, so a label read in this tab, one read from the Tin's toolbar
     /// and one read by the system Camera all land in the same place.
-    var onOpenLabel: ((String, CardHighlight?) -> Void)? = nil
+    var onOpenLabel: ((LabelPayload) -> Void)? = nil
     /// Switches to the Search tab from the pack-setup screen — the way out of this tab for someone
     /// who isn't going to download half a gigabyte on the strength of a first impression. The host
     /// owns tab selection, so it comes in as a closure.
@@ -242,8 +242,7 @@ struct ScanTabContainer: View {
             withAnimation { labelScanError = "That isn't a Tin label." }
             return false
         }
-        onOpenLabel?(payload.cardId,
-                     CardHighlight(printing: payload.printing, condition: payload.condition))
+        onOpenLabel?(payload)
         return true
     }
 

@@ -112,6 +112,9 @@ struct CopyEvent: Equatable, Codable {
     /// Written by the app (a move, a condition change) rather than typed by the owner. Both are
     /// editable; this only lets the history say which is which.
     var automatic: Bool? = nil
+    /// `.acquired`: how (AcquiredVia rawValue). Kept apart from `text` because `text` is free
+    /// writing that may name a seller or a price, and only this is ever published.
+    var via: String? = nil
 }
 
 extension CollectionEntry {

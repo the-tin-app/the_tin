@@ -140,19 +140,55 @@ publish it."** Built as **per-card publishing**:
 - **Only label holders can read it.** The record is AES-256-GCM sealed under the key in the
   fragment (never sent to any server) with AAD `thetin-copy-v1:<id>` — the living-share construction
   with its own AAD. The server holds ciphertext under a random id; typing a copy ID finds nothing.
-  The alternative — a plaintext lookup by typed ID, so a buyer without the label can check — is
-  **[Tomas 3b]**, not built.
+  **Decided by Tomas (2026-12-23): "Label is enough."** No lookup by typed ID: the label (or its
+  link) is the only way in.
 - **Transport.** SHARING.md's living-share route fits, but its 90-day expiry doesn't. `/copy/` is
   the same handler (`handleShare`) under its own prefix with a **400-day** lifetime
   (`COPY_TTL_DAYS`); the app re-uploads an unchanged record after 300 days. One R2 object per
   *published* card (~300 bytes), so cost tracks what owners choose to publish, not collection size.
 - **Published fields** (`CopyRecord`, mirrored by `site/assets/copy-record.js`): copy ID, card id,
   name, set, printing, condition (labelled the owner's opinion), grade, grader, the grader's own
-  label, cert number, how it was got (pulled/bought/traded/gift), the sealed product it was pulled
-  from, date acquired, date published.
+  label, cert number (with "check this number on PSA's website"), how it was got
+  (pulled/bought/traded/gift), the sealed product it was pulled from, date acquired, condition when
+  acquired, date published, and the **history**: acquired (date, how, condition), sent for grading
+  (date, grader, condition sent as), graded (date, grader, grade, grader's label), condition
+  changes (date, new condition). The page heads it "History, as recorded by the owner" and says
+  The Tin doesn't check it.
 - **Never published:** where it is kept (a public page locating a valuable card is a burglary aid),
-  price paid, who it came from, private notes, photos, sale details, event fees. **[Tomas 3c]** —
-  change the list if you want any of these the other way.
+  price paid, who it came from, private notes, the free-text details of a hand-written acquisition,
+  moves, photos, sale details, event fees, Grade It's guess. **[Tomas 3c]** — change the list if
+  you want any of these the other way.
+- **Preview before publishing.** Turning Publish on opens the page as a stranger will read it, with
+  the never-shown list under it; nothing is uploaded until **Publish** is pressed there. Once
+  published, "See the public page" shows it again. Editing the card or its history re-uploads.
+- **In the app, too.** Someone with The Tin who scans a published label (system Camera or either
+  in-app scanner) gets the card page with the owner's record over it (`AppModel.openLabel`). A
+  label for a copy in your own tin just opens it. The record must name the scanned card and copy
+  ID, or it isn't shown.
+- **One wording, two readers.** `CopyRecordText` (app) and `copy-record.js` (web) are checked
+  against the same fixture, `site/tests/fixtures/copy-record-story.json`, which also carries a blob
+  sealed by node that the Swift tests open with CryptoKit.
+
+### Going live — what it needs (nothing here has been done)
+
+1. Deploy `workers/tin-backup` with the `/copy` route to `<TIN_BACKUP_WORKER>`.
+2. An R2 lifecycle rule on `<TIN_BACKUP_BUCKET>` deleting `copy/` objects after 400 days (the
+   Worker already 404s them past that; the rule is what frees the storage).
+3. Deploy the site (`copy-record.js`, the `/c/` record section and its CSP). If the Worker isn't at
+   the default origin, set `SHARE_API=<WORKER_ORIGIN>` for the Pages project.
+4. An app build with this branch. Labels printed with a copy ID before then already carry the
+   record link, so they need no reprint.
+5. Re-read the never-published list (3c) and the sold-card rule: a sold card stays published until
+   unpublished.
+
+### Trying it with a real card
+
+Edit screen → Story → History → **Add a past event**: "Acquired" with its date, how and condition
+(the details line stays on the phone); "Sent for grading" and "Back from grading" with their dates,
+grader and grade. Fill in the Slab section (grader, label, cert). Print its label. Then Copy ID →
+Publish → check the preview → Publish. Scan the label with another phone (or open the link in a
+private browser window): the record and history show. Turn Publish off and scan again: the
+ordinary card page.
 
 ## 5. The rest of the round
 
@@ -220,14 +256,17 @@ the box it came from, and the condition *at the time* — the first recorded con
 when an edit is saved; sending and returning from grading come from the tracker; anything else can
 be added or corrected by hand. Unknown dates stay blank — a pull is never dated by when it was typed
 in. Single cards only: a ×3 row is three cards on one record. A published record shows grading
-sends and results and condition changes; never moves, notes, fees, prices or sales.
+sends and results and condition changes, opened by when and how it was got; never moves, notes,
+fees, prices or sales. A hand-written acquisition has a "How" choice that is published and a
+details line that never is.
 
 ## Decisions
 
 1. A divider can name a default place, opt-in per divider — **built**.
 2. Non-PSA slabs valued at raw NM until the catalog has that grader; the edit screen says so — **built**.
-3. Copy IDs: only what the owner publishes, per card (§4) — **built**. Open: 3b key-only vs typed
-   lookup (*recommend key-only*), 3c the published field list.
+3. Copy IDs: only what the owner publishes, per card (§4) — **built**. 3b: label only, no typed
+   lookup — **decided by Tomas, "Label is enough"**. Open: 3c the published field list; whether
+   selling a card should unpublish it.
 4. Opening log spreads the box price over the pulls, editable per card — **built**.
 5. Grading tips: vintage and centering kept as rules of thumb; "hard to get 7+" replaced by the
    card's own PSA population — **built**. ⚠️ The PSA centering and TAG scale wording is from the

@@ -85,7 +85,8 @@ final class CopyLifeTests: XCTestCase {
         e = GradingTracker.send(e, to: .psa, fee: 75, predicted: nil, at: t0)
         e = GradingTracker.returned(e, grade: .psa9, label: nil, cert: nil, place: nil, at: t0)
         let r = try CopyPublishing.record(for: e, cardName: nil, setName: nil, pulledFrom: nil)
-        XCTAssertEqual(r.h?.map(\.k), ["sent", "graded"])
+        // The story opens with when it was got (the entry's acquiredAt), then the grading.
+        XCTAssertEqual(r.h?.map(\.k), ["acquired", "sent", "graded"])
         let json = String(decoding: try r.encoded().gunzipped(), as: UTF8.self)
         for secret in ["safe", "brother", "75"] { XCTAssertFalse(json.contains(secret), secret) }
     }

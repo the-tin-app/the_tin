@@ -93,14 +93,21 @@ struct CopyHistoryView: View {
         var events = e.events ?? []
         if let i = events.firstIndex(where: { $0.id == ev.id }) { events[i] = ev } else { events.append(ev) }
         e.events = events
-        Task { await collection.saveEntry(e) }
+        Task { await Self.saveAndRefresh(e, in: collection) }
+    }
+
+    /// A published card's record follows its history: a past event written in here reaches the
+    /// label without a trip through the edit form.
+    private static func saveAndRefresh(_ e: CollectionEntry, in collection: CollectionModel) async {
+        await collection.saveEntry(e)
+        if e.copyLink?.isPublished == true { await collection.refreshPublishedCopy(id: e.id) }
     }
 
     private func delete(_ ev: CopyEvent) {
         guard var e = entry, let collection else { return }
         e.events = (e.events ?? []).filter { $0.id != ev.id }
         if e.events?.isEmpty == true { e.events = nil }
-        Task { await collection.saveEntry(e) }
+        Task { await Self.saveAndRefresh(e, in: collection) }
     }
 }
 
@@ -125,6 +132,7 @@ struct CopyEventEditor: View {
     @State private var grader: GradingCompany = .psa
     @State private var result: Grade? = nil
     @State private var placeId = ""
+    @State private var via: AcquiredVia? = nil
     @State private var populated = false
 
     private static let kinds: [(CopyEvent.Kind, String)] = [
@@ -140,8 +148,17 @@ struct CopyEventEditor: View {
             DatePicker("When", selection: $at, displayedComponents: .date)
             switch kind {
             case .acquired:
-                TextField("How (e.g. Pulled from a Base Set booster)", text: $text)
+                Picker("How", selection: $via) {
+                    Text("Not recorded").tag(AcquiredVia?.none)
+                    ForEach(AcquiredVia.allCases) { Text($0.label).tag(AcquiredVia?.some($0)) }
+                }
                 conditionPicker
+                Section {
+                    TextField("Details (e.g. from a Base Set booster)", text: $text)
+                } footer: {
+                    // The one thing a published record must not carry from here.
+                    Text("Details stay on your phone. If you publish this card, its record shows only the date, how and the condition.")
+                }
             case .conditionChanged, .sentForGrading:
                 conditionPicker
                 if kind == .sentForGrading { graderPicker }
@@ -178,6 +195,7 @@ struct CopyEventEditor: View {
                 grader = event.grader.flatMap(GradingCompany.init(rawValue:)) ?? .psa
                 result = event.result.flatMap(Grade.init(rawValue:))
                 placeId = event.placeId ?? ""
+                via = event.via.flatMap(AcquiredVia.init(rawValue:))
             } else {
                 condition = entry?.conditionValue
             }
@@ -205,6 +223,7 @@ struct CopyEventEditor: View {
         ev.grader = [.sentForGrading, .returnedFromGrading].contains(kind) ? grader.rawValue : nil
         ev.result = kind == .returnedFromGrading ? result?.rawValue : nil
         ev.placeId = kind == .moved && !placeId.isEmpty ? placeId : nil
+        ev.via = kind == .acquired ? via?.rawValue : nil
         return ev
     }
 }
