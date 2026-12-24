@@ -460,7 +460,13 @@ final class CollectionModel {
         let group = groups.first { $0.id == id }
         // Snapshot BEFORE the write: with `keepingEntries` these rows survive with groupId "",
         // and the pre-delete copies are what remember which divider they belonged to.
-        let affected = entries.filter { $0.groupId == id }
+        var affected = entries.filter { $0.groupId == id }
+        if !keepingEntries {
+            // Sold rows behind it go too, so check every row, not just the owned ones.
+            let removing = allEntries.filter { $0.groupId == id }
+            guard let off = await takeDownRecords(removing) else { return }
+            affected = affected.map { e in off.first { $0.id == e.id } ?? e }
+        }
         let ok = await write("delete the divider") {
             try await repository.deleteGroup(id: id, keepingEntries: keepingEntries)
         }
@@ -578,6 +584,40 @@ final class CollectionModel {
         }
         guard published != entry else { return true }
         return await write("save the card") { try await repository.updateEntry(published) }
+    }
+
+    /// Before published copies leave the tin, take their records down. Once a row is deleted its
+    /// write secret goes with it, and the label would keep showing the record for up to 400 days
+    /// with no way left to stop it. Returns the rows as unpublished (and saved that way, so an
+    /// undo or a failed delete never claims a record that isn't there), or nil — after saying why
+    /// — if a take-down failed, in which case the caller removes nothing.
+    func takeDownRecords(_ rows: [CollectionEntry]) async -> [CollectionEntry]? {
+        var out: [CollectionEntry] = []
+        var changed: [CollectionEntry] = []
+        for e in rows {
+            guard e.copyLink?.isPublished == true else { out.append(e); continue }
+            guard let off = try? await copyPublisher.unpublish(e) else {
+                writeError = WriteError(message: "Couldn't take the public record of \(cardName(e.cardId)) down, so nothing was removed. Check your connection and try again.")
+                return nil
+            }
+            out.append(off); changed.append(off)
+        }
+        if !changed.isEmpty {
+            _ = await write("save the card") { try await repository.applyEntryEdits(updated: changed, deletedIds: []) }
+        }
+        return out
+    }
+
+    /// Keep every published record alive, sold cards included (Tomas, 2026-12-23: "Leave it up").
+    /// The server forgets a record 400 days after its last upload; this re-uploads any older than
+    /// `CopyPublishing.refreshAfter` (300 days). Runs on launch and on every foreground; cheap —
+    /// `publish` returns without a network call for anything recent and unchanged.
+    func refreshDuePublishedCopies(now: Date = Date()) async {
+        let due = allEntries.filter {
+            guard let at = $0.copyLink?.publishedAt else { return false }
+            return now.timeIntervalSince(at) >= CopyPublishing.refreshAfter
+        }
+        for e in due { await refreshPublishedCopy(id: e.id) }
     }
 
     /// Why Publish didn't work, in words that point at the right fix. A server without the
@@ -758,9 +798,10 @@ final class CollectionModel {
     func deleteEntry(id: String) async {
         // Sold rows are deletable too (from the Gone section), so look in the full list — else
         // the write lands but the undo offer never appears.
-        let removed = allEntries.first { $0.id == id }
+        guard let found = allEntries.first(where: { $0.id == id }) else { return }
+        guard let removed = await takeDownRecords([found])?.first else { return }
         let ok = await write("remove the card") { try await repository.deleteEntry(id: id) }
-        guard ok, let removed else { return }
+        guard ok else { return }
         offerUndo(UndoableDelete(message: "Removed \(cardName(removed.cardId))",
                                  groups: [], entries: [removed]))
     }

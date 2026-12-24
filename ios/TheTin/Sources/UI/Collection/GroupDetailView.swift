@@ -588,6 +588,13 @@ struct GroupDetailView: View {
                                     Task { await model.markUnsold(entry) }
                                 } label: { Label("Bring back", systemImage: "arrow.uturn.backward") }
                                     .tint(.blue)
+                                // A sold card's record stays up (Tomas: "Leave it up") until its
+                                // owner takes it down — and this is the only place a sold row can.
+                                if entry.copyLink?.isPublished == true {
+                                    Button {
+                                        Task { _ = await model.takeDownRecords([entry]) }
+                                    } label: { Label("Unpublish", systemImage: "eye.slash") }
+                                }
                             }
                             .swipeActions(allowsFullSwipe: false) {
                                 Button("Delete", role: .destructive) {

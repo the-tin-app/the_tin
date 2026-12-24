@@ -178,8 +178,17 @@ publish it."** Built as **per-card publishing**:
    the default origin, set `SHARE_API=<WORKER_ORIGIN>` for the Pages project.
 4. An app build with this branch. Labels printed with a copy ID before then already carry the
    record link, so they need no reprint.
-5. Re-read the never-published list (3c) and the sold-card rule: a sold card stays published until
-   unpublished.
+5. Re-read the never-published list (3c).
+
+### A record's lifetime
+
+- **Kept alive:** on launch and every foreground, any published record older than 300 days is
+  re-uploaded (`refreshDuePublishedCopies`), sold cards included, so the 400-day expiry only ever
+  claims a record whose phone is gone.
+- **Sold:** stays up ("Leave it up"). The Gone list's swipe has **Unpublish** — the only place a
+  sold row can be taken down.
+- **Deleted:** a published card's record is taken down *before* the row is removed, because the
+  write secret goes with the row. If the take-down fails, nothing is removed and the app says why.
 
 ### Trying it with a real card
 
@@ -265,8 +274,9 @@ details line that never is.
 1. A divider can name a default place, opt-in per divider — **built**.
 2. Non-PSA slabs valued at raw NM until the catalog has that grader; the edit screen says so — **built**.
 3. Copy IDs: only what the owner publishes, per card (§4) — **built**. 3b: label only, no typed
-   lookup — **decided by Tomas, "Label is enough"**. Open: 3c the published field list; whether
-   selling a card should unpublish it.
+   lookup — **decided by Tomas, "Label is enough"**. Selling a card leaves its record up until the
+   owner unpublishes it — **decided by Tomas, "Leave it up"** (the page never says it was sold).
+   Open: 3c the published field list.
 4. Opening log spreads the box price over the pulls, editable per card — **built**.
 5. Grading tips: vintage and centering kept as rules of thumb; "hard to get 7+" replaced by the
    card's own PSA population — **built**. ⚠️ The PSA centering and TAG scale wording is from the
