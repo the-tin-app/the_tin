@@ -83,7 +83,7 @@ final class BackupServiceTests: XCTestCase {
         XCTAssertEqual(service.status, .backedUp(fixedNow))
 
         let snapshot = try await service.loadBackup()
-        XCTAssertEqual(snapshot.schemaVersion, 4)
+        XCTAssertEqual(snapshot.schemaVersion, 5)
         XCTAssertEqual(snapshot.setGoals, ["base1"])
         XCTAssertEqual(snapshot.exportedAt, fixedNow)
         XCTAssertEqual(snapshot.groups.map(\.id), [gid])
@@ -295,7 +295,7 @@ final class BackupServiceTests: XCTestCase {
         await makeService(collection: colA, wants: wantsA).backUpNow()
 
         let written = try await makeService(collection: colA, wants: wantsA).loadBackup()
-        XCTAssertEqual(written.schemaVersion, 4)
+        XCTAssertEqual(written.schemaVersion, 5)   // v5 added places (COPIES.md); sealed is still v4's field
         XCTAssertEqual(written.sealed?.map(\.id), ["s1"])
 
         let (colB, wantsB) = try makeRepos(sub: "sealedB")

@@ -5,7 +5,7 @@ import Observation
 /// One backup file's contents: the whole owned collection + wishlist, reusing the models'
 /// existing Codable conformances verbatim. `schemaVersion` gates future migrations.
 struct BackupSnapshot: Codable, Equatable {
-    var schemaVersion: Int = 4
+    var schemaVersion: Int = 5
     var exportedAt: Date
     var groups: [CardGroup]
     var entries: [CollectionEntry]
@@ -21,6 +21,9 @@ struct BackupSnapshot: Codable, Equatable {
     /// — a v3 backup decodes with this nil, and `performRestore` then leaves local sealed alone
     /// rather than clearing it from a file that never knew about it.
     var sealed: [SealedEntry]? = nil
+    /// v5: where cards physically live (COPIES.md). nil in a v4 backup, and `performRestore` then
+    /// leaves the device's places alone — same rule as `sealed` and `setGoals`.
+    var places: [Place]? = nil
 }
 
 /// Why a backup read failed. Manual restore surfaces these; auto-restore treats all as absent.
@@ -330,13 +333,16 @@ final class BackupService {
         var entries: [CollectionEntry] = []
         var wantMap: [String: WantEntry] = [:]
         var sealed: [SealedEntry] = []
+        var places: [Place] = []
+        for await v in collection.placesStream() { places = v; break }
         for await v in collection.groupsStream() { groups = v; break }
         for await v in collection.entriesStream() { entries = v; break }
         for await v in collection.sealedStream() { sealed = v; break }
         for await v in wants.stream(uid: uid) { wantMap = v; break }
         return BackupSnapshot(exportedAt: now(), groups: groups, entries: entries,
                               wanted: wantMap.keys.sorted(), wantEntries: wantMap,
-                              setGoals: setGoals?.setIds.sorted(), sealed: sealed)
+                              setGoals: setGoals?.setIds.sorted(), sealed: sealed,
+                              places: places.isEmpty ? nil : places)
     }
 
     // MARK: Reading
@@ -421,6 +427,7 @@ final class BackupService {
         }
         try await collection.replaceAll(groups: snapshot.groups, entries: snapshot.entries,
                                         sealed: sealed ?? [])
+        if let places = snapshot.places { try await collection.replacePlaces(places) }
         let restoredWants = snapshot.wantEntries
             ?? Dictionary(uniqueKeysWithValues: snapshot.wanted.map { ($0, WantEntry()) })
         try await wants.save(uid: uid, entries: restoredWants)

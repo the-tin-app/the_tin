@@ -28,6 +28,9 @@ final class LocalCollectionRepository: CollectionRepository {
         /// failure to an empty in-memory collection, so the whole tin would silently vanish.
         /// Same convention as `CollectionEntry.forTrade`/`soldAt`/`acquiredVia`.
         var sealed: [SealedEntry]? = nil
+        /// Where cards physically live (COPIES.md). Optional and left nil until the first place is
+        /// saved, for the same reasons as `sealed`.
+        var places: [Place]? = nil
     }
 
     private var data: Snapshot
@@ -35,6 +38,7 @@ final class LocalCollectionRepository: CollectionRepository {
     private var groupContinuations: [UUID: AsyncStream<[CardGroup]>.Continuation] = [:]
     private var entryContinuations: [UUID: AsyncStream<[CollectionEntry]>.Continuation] = [:]
     private var sealedContinuations: [UUID: AsyncStream<[SealedEntry]>.Continuation] = [:]
+    private var placeContinuations: [UUID: AsyncStream<[Place]>.Continuation] = [:]
 
     // nonisolated so it can be built from AppModel's default-argument closure (matches
     // InMemoryCollectionRepository's implicit nonisolated init); it only assigns stored state.
@@ -102,6 +106,7 @@ final class LocalCollectionRepository: CollectionRepository {
         for c in groupContinuations.values { c.yield(data.groups) }
         for c in entryContinuations.values { c.yield(data.entries) }
         for c in sealedContinuations.values { c.yield(data.sealed ?? []) }
+        for c in placeContinuations.values { c.yield(data.places ?? []) }
     }
 
     func createGroup(name: String) async throws -> String {
@@ -200,7 +205,45 @@ final class LocalCollectionRepository: CollectionRepository {
                     sealed: [SealedEntry]) async throws {
         // Empty stays nil rather than becoming `[]`, so restoring a backup into a tin that has
         // never held sealed leaves the file byte-identical to what it was.
+        // Places are KEPT: undo and restore rewrite the cards, not the binders they sit in. A
+        // `Snapshot(...)` without them here would silently delete every place on each undo.
         try mutate { $0 = Snapshot(groups: groups, entries: entries,
-                                   sealed: sealed.isEmpty ? nil : sealed) }
+                                   sealed: sealed.isEmpty ? nil : sealed, places: $0.places) }
+    }
+
+    // MARK: Places
+
+    nonisolated func placesStream() -> AsyncStream<[Place]> {
+        AsyncStream { continuation in
+            Task { @MainActor in
+                let key = UUID()
+                self.placeContinuations[key] = continuation
+                continuation.onTermination = { _ in
+                    Task { @MainActor in self.placeContinuations[key] = nil }
+                }
+                continuation.yield(self.data.places ?? [])
+            }
+        }
+    }
+
+    func savePlace(_ place: Place) async throws {
+        try mutate { snapshot in
+            var places = snapshot.places ?? []
+            if let i = places.firstIndex(where: { $0.id == place.id }) { places[i] = place } else { places.append(place) }
+            snapshot.places = places
+        }
+    }
+
+    func deletePlace(id: String) async throws {
+        try mutate { snapshot in
+            snapshot.places?.removeAll { $0.id == id }
+            for i in snapshot.entries.indices where snapshot.entries[i].place?.placeId == id {
+                snapshot.entries[i].place = nil
+            }
+        }
+    }
+
+    func replacePlaces(_ places: [Place]) async throws {
+        try mutate { $0.places = places.isEmpty && $0.places == nil ? nil : places }
     }
 }

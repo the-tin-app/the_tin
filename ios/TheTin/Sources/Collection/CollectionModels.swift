@@ -357,6 +357,26 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     /// IS the backup snapshot — so it restores with everything else and needs no separate path.
     var centering: Centering? = nil
 
+    // MARK: The physical copy (COPIES.md). All real Optionals, for the decode reason above.
+
+    /// Where this copy physically is: a binder pocket, the display case, storage, away for grading.
+    var place: PlaceRef? = nil
+    /// Whose scale `grade` is on — `GradingCompany` rawValue. nil on a graded row means PSA.
+    var grader: String? = nil
+    /// The grader's own words for the grade, when the 1–10 number isn't all of it: "9.5",
+    /// "Pristine 10 · 994".
+    var gradeLabel: String? = nil
+    /// The slab's certification number.
+    var certNumber: String? = nil
+    /// The card's story, in the owner's words.
+    var note: String? = nil
+    /// Optional owner-issued ID for this physical card ("TT-7K3M-Q9XD"); see `CopyID`.
+    var copyId: String? = nil
+    /// Dated history: sent for grading, returned, moved. Append-only.
+    var events: [CopyEvent]? = nil
+    /// The `SealedEntry` this copy was pulled from (opening log).
+    var openedFrom: String? = nil
+
     var isForTrade: Bool { forTrade == true }
     var isSold: Bool { soldAt != nil }
 
@@ -384,6 +404,8 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
             // into a x2 would attach its ratios to a card nobody measured — the same silent
             // destruction the photo clause above prevents.
             || centering != nil
+            // Where it sits, its cert, its story, its ID, its history: each describes ONE card.
+            || hasPhysicalCopyDetail
     }
 
     /// True when `other` is the *same copy* as this one: same card, same divider, same printing,
@@ -414,6 +436,8 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
             && variantValue == other.variantValue
             && isForTrade == other.isForTrade
             && acquiredViaValue == other.acquiredViaValue
+            && graderValue == other.graderValue
+            && place?.placeId == other.place?.placeId
             && !hasAcquisitionDetail && !other.hasAcquisitionDetail
     }
 }
