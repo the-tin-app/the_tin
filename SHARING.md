@@ -115,7 +115,7 @@ and grade. The `/l/<id>#<key>` page renders it with divider headings ("A tin of 
   keeps a collection total out of every link; a link to the whole tin is where that matters most.
 - **Older apps** fail to decode the new kind and hand the link to the browser, which is where a
   collection link should open anyway. The app itself also opens received tin links in the browser.
-- **Payload additions** are optional fields on `ShareList.Item`: `g` (grade label) and `b` (divider
+- **Payload additions** are optional fields on `ShareList.Item`: `g` (grade with its grader, "PSA 9" or "TAG Pristine 10"; never the cert number) and `b` (divider
   name); want and trade links are byte-identical to before.
 
 ### Card art and details on the tin page — `feat/tin-page-images`, 2026-12-25

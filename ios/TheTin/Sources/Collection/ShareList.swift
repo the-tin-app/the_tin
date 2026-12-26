@@ -52,7 +52,7 @@ enum ShareList {
         var q: Int?
         /// Trade, collection: condition ("NM"). Want: unused.
         var d: String?
-        /// Collection: grade label ("Grade 9"), for graded copies. Otherwise unused.
+        /// Collection: grade with its grader ("PSA 9", "TAG Pristine 10"), for graded copies. Otherwise unused.
         var g: String? = nil
         /// Collection: the divider's name, so the page can group by it. Otherwise unused.
         var b: String? = nil

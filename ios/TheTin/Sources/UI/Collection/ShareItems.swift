@@ -74,10 +74,22 @@ enum ShareItems {
                 let art = card.flatMap(Self.tcgdexArtPath)
                 return ShareList.Item(c: e.cardId, n: card?.name, s: card.flatMap { sets[$0.setId] },
                                       q: e.qty, d: e.conditionValue?.rawValue ?? e.condition,
-                                      g: e.gradeValue?.label, b: order[e.groupId]?.1,
+                                      g: Self.gradeText(e), b: order[e.groupId]?.1,
                                       u: card?.number, v: printing, a: art,
                                       x: art == nil ? card?.tcgplayerId : nil)
             }
+    }
+
+    /// The grade as the slab says it: the grader and the grader's own words when there are any
+    /// ("TAG Pristine 10", "BGS 9.5"), else the grader and the number ("PSA 10"). A graded row with
+    /// no grader saved is PSA, as everywhere else in the app. "Other" names no grader, so it reads
+    /// "Grade 9". The certification number never travels.
+    static func gradeText(_ e: CollectionEntry) -> String? {
+        guard let g = e.gradeValue else { return nil }
+        let words = e.gradeLabel.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 } ?? String(g.rawValue.dropFirst(3))
+        guard let grader = e.graderValue, grader != .other else { return "Grade \(words)" }
+        return "\(grader.label) \(words)"
     }
 
     /// The TCGdex asset path behind a card's art ("en/swsh/swsh7/215"), or nil when its art isn't
