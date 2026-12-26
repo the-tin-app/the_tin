@@ -16,6 +16,7 @@ ios/DerivedData/
 !ios/TheTin/Tests/Fixtures/*.sqlite
 !ios/TheTin/Tests/Fixtures/Fingerprint/*.sqlite
 !ios/TheTin/Tests/Fixtures/ScanPhotos/*.sqlite
+!ios/TheTin/Tests/Fixtures/SameName/*.sqlite
 ios/build/
 ios/.spm/
 # Firebase app config (client config; kept out of git per project policy)
