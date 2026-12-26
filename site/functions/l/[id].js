@@ -9,7 +9,8 @@
 // than "12 cards wanted". Snapshot links (/l?d=…, functions/l.js) still unfurl with the count; the
 // app offers both.
 
-import { esc, LIST_CSS } from "../../assets/list-render.js";
+import { esc, LIST_CSS, COLLECTION_CSS, ART_HOSTS } from "../../assets/list-render.js";
+import { ASSET_VERSIONS } from "../../assets/asset-versions.js";
 
 const DEFAULT_API = "https://backupthetin.reyes.ai";
 
@@ -29,7 +30,7 @@ export function renderShellHTML({ origin, api }) {
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#12213f">
 <link rel="icon" href="/assets/favicon.png" type="image/png">
-<style>${LIST_CSS}
+<style>${LIST_CSS}${COLLECTION_CSS}
   #state{color:#8794b4;font-size:.85rem;margin:0 0 22px}
   body[data-state="error"] #state,body[data-state="gone"] #state{color:#f4f6fb;font-size:1rem}
 </style>
@@ -47,7 +48,7 @@ export function renderShellHTML({ origin, api }) {
   TCG collection tracker.</p>
 </main>
 <noscript><p style="text-align:center">This list is decrypted in your browser, so it needs JavaScript.</p></noscript>
-<script type="module" src="/assets/live-list.js"></script>
+<script type="module" src="/assets/live-list.js?v=${ASSET_VERSIONS["live-list.js"]}"></script>
 </body>
 </html>`;
 }
@@ -58,9 +59,10 @@ export async function onRequest(context) {
   return new Response(renderShellHTML({ origin: url.origin, api }), {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      // Identical for every id, so caching it leaks nothing and keeps unfurls off the invocation
-      // count. The list is fetched fresh by the script, not cached here.
-      "cache-control": "public, max-age=3600",
+      // Identical for every id, so caching it would leak nothing, but a cached shell keeps naming
+      // the scripts of the deploy it came from. Always revalidated, so a new deploy's shell and
+      // its stamped script URLs arrive together.
+      "cache-control": "no-cache",
       "x-robots-tag": "noindex, nofollow",
       // The key sits in this page's memory. Allow it to talk to exactly one place, run exactly
       // our script, and be framed by nobody — an injected tag can't carry the fragment anywhere.
@@ -69,7 +71,9 @@ export async function onRequest(context) {
         "script-src 'self'",
         "style-src 'unsafe-inline'",
         `connect-src ${new URL(api).origin}`,
-        "img-src 'self'",
+        // Card art from the catalog image hosts only (list-render.js builds every URL), and
+        // no-referrer above, so those hosts never learn which page asked.
+        `img-src 'self' ${ART_HOSTS.join(" ")}`,
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",

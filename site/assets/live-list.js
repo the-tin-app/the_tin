@@ -11,7 +11,7 @@
 //
 // No library: WebCrypto and DecompressionStream are in every browser we care about, and in Node.
 
-import { renderItem, renderCollection, listTitle } from "./list-render.js";
+import { renderItem, renderCollection, renderCardDetail, listTitle } from "./list-render.js?v=70000bec44db";
 
 const FORMAT_V1 = 0x01;
 const ID = /^[A-Za-z0-9_-]{22}$/;
@@ -65,6 +65,39 @@ export function renderLiveList(payload) {
 
 // ---- browser only below -------------------------------------------------------------------------
 
+/** A failed or blocked image leaves its placeholder showing, never a broken-image icon. */
+function wireArt(root) {
+  root.addEventListener("error", (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.parentElement?.classList.contains("art")) {
+      img.parentElement.classList.add("none");
+      img.remove();
+    }
+  }, true);   // error doesn't bubble: catch it on the way down
+}
+
+/** Tapping a card opens a larger view of it. One <dialog>, refilled per card. */
+function wireCardView(list, current) {
+  let dialog;
+  list.addEventListener("click", (e) => {
+    const button = e.target instanceof Element ? e.target.closest("button.card") : null;
+    const item = button && current()?.i?.[Number(button.dataset.i)];
+    if (!item) return;
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.className = "cardview";
+      document.body.append(dialog);
+      wireArt(dialog);
+      dialog.addEventListener("click", (ev) => {
+        // The backdrop is the dialog element itself; its content is inside .detail.
+        if (ev.target === dialog || (ev.target instanceof Element && ev.target.closest(".close"))) dialog.close();
+      });
+    }
+    dialog.innerHTML = renderCardDetail(item);
+    dialog.showModal();
+  });
+}
+
 function show(state, text) {
   document.getElementById("state").textContent = text ?? "";
   document.body.dataset.state = state;
@@ -80,6 +113,10 @@ async function boot() {
   }
   let etag = null;
   let shown = false;
+  let current = null;
+  const list = document.getElementById("list");
+  wireArt(list);
+  wireCardView(list, () => current);
 
   async function load() {
     let res;
@@ -106,7 +143,9 @@ async function boot() {
       const { title, items } = renderLiveList(payload);
       document.getElementById("title").textContent = title;
       document.title = `${title} — The Tin`;
-      document.getElementById("list").innerHTML = items;
+      document.body.dataset.kind = payload.k === "collection" ? "collection" : "list";
+      current = payload;
+      list.innerHTML = items;
       etag = res.headers.get("etag");
       shown = true;
       show("ok", payload.k === "collection"

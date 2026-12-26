@@ -5,9 +5,10 @@ import XCTest
 @MainActor
 final class CollectionShareTests: XCTestCase {
     func entry(_ id: String, _ card: String, group: String, qty: Int = 1, condition: String? = "NM",
-               grade: String? = nil, sold: Bool = false) -> CollectionEntry {
+               grade: String? = nil, sold: Bool = false, variant: CardVariant? = nil) -> CollectionEntry {
         var e = CollectionEntry(id: id, cardId: card, groupId: group, qty: qty, condition: condition, grade: grade,
                                 pricePaid: 99, acquiredAt: nil, acquiredFrom: "Shop", addedAt: Date())
+        e.variant = variant?.rawValue
         if sold { e.soldAt = Date(); e.soldFor = 120 }
         return e
     }
@@ -67,5 +68,75 @@ final class CollectionShareTests: XCTestCase {
         XCTAssertNil(decoded.i[0].b)
         let encoded = String(data: try JSONEncoder().encode(decoded), encoding: .utf8)!
         XCTAssertFalse(encoded.contains("\"b\""), "nil fields stay out of want and trade links")
+    }
+    func testTinItemsCarryNumberPrintingAndAnArtPathNeverAURL() async throws {
+        let store = try FixtureCatalog.make()
+        let repo = InMemoryCollectionRepository()
+        try await repo.replaceAll(
+            groups: [CardGroup(id: "g1", name: "Binder", sortOrder: 0, createdAt: Date())],
+            entries: [entry("a", "swsh7-215", group: "g1", variant: .reverseHolo),
+                      entry("b", "swsh7-94", group: "g1", variant: .regular),
+                      entry("c", "swsh7-12", group: "g1")],
+            sealed: [])
+        let model = CollectionModel(repository: repo, store: store)
+        await model.start()
+        defer { UserDefaults.standard.removeObject(forKey: "hasCards"); try? store.close() }
+        for _ in 0..<20 where model.entries.count < 3 { await Task.yield(); try await Task.sleep(for: .milliseconds(10)) }
+
+        let items = Dictionary(uniqueKeysWithValues: ShareItems.collection(model, store: store).map { ($0.c, $0) })
+        let rayquaza = try XCTUnwrap(items["swsh7-215"])
+        XCTAssertEqual(rayquaza.u, "215")
+        XCTAssertEqual(rayquaza.v, "Reverse Holo")
+        XCTAssertEqual(rayquaza.a, "en/swsh/swsh7/215", "the path only; the page adds the host")
+        XCTAssertNil(rayquaza.x, "no TCGplayer fallback when TCGdex has the art")
+
+        let other = try XCTUnwrap(items["swsh7-94"])
+        XCTAssertEqual(other.u, "94")
+        XCTAssertNil(other.v, "regular is the default and stays out")
+        XCTAssertNil(other.a)
+        XCTAssertEqual(other.x, 2, "TCGplayer product id when TCGdex has no art")
+
+        let bare = try XCTUnwrap(items["swsh7-12"])
+        XCTAssertNil(bare.a); XCTAssertNil(bare.x); XCTAssertNil(bare.v)
+
+        let raw = String(data: try JSONEncoder().encode(ShareList.Payload(k: .collection, i: Array(items.values))),
+                         encoding: .utf8)!
+        XCTAssertFalse(raw.contains("http"), "no URL of any kind travels in the payload")
+    }
+
+    func testOnlyAWellFormedTCGdexBaseBecomesAnArtPath() {
+        func card(_ base: String?) -> CardRecord {
+            CardRecord(id: "x", setId: "s", number: "1", name: "N", hp: nil, types: [], rarity: nil, artist: nil,
+                       imageBase: base, imageUrl: nil, tcgplayerId: nil)
+        }
+        XCTAssertEqual(ShareItems.tcgdexArtPath(card("https://assets.tcgdex.net/en/sv/sv03.5/006")), "en/sv/sv03.5/006")
+        XCTAssertEqual(ShareItems.tcgdexArtPath(card("https://assets.tcgdex.net/en/swsh/swsh7/TG20")), "en/swsh/swsh7/TG20")
+        for bad in [nil, "", "https://evil.example/en/swsh/swsh7/215", "http://assets.tcgdex.net/en/swsh/swsh7/215",
+                    "https://assets.tcgdex.net.evil.example/en/a/b/c", "https://assets.tcgdex.net/en/swsh/../215/x",
+                    "https://assets.tcgdex.net/en//swsh7/215", "https://assets.tcgdex.net/en/swsh/swsh7/215/high.webp",
+                    "https://assets.tcgdex.net/en/swsh/swsh7/2 15", "https://assets.tcgdex.net/en/swsh/swsh7/215?x=1",
+                    "https://assets.tcgdex.net/en/swsh/swsh7/\"onerror"] {
+            XCTAssertNil(ShareItems.tcgdexArtPath(card(bad)), bad ?? "nil")
+        }
+    }
+
+    /// The Worker refuses a share over 256 KiB (`workers/tin-backup/src/shareLimits.ts`). The
+    /// cap applies to the sealed gzip, so check a realistic tin and a very large one.
+    func testABigTinStillFitsUnderTheShareCap() throws {
+        func tin(_ n: Int) -> ShareList.Payload {
+            ShareList.Payload(k: .collection, i: (0..<n).map { i in
+                ShareList.Item(c: "sv\(i % 12)-\(i)", n: "Card name number \(i) ex", s: "Scarlet & Violet set \(i % 12)",
+                               q: 1 + i % 3, d: "NM", g: i % 9 == 0 ? "Grade 10" : nil, b: "Divider \(i % 8)",
+                               u: "\(i)/198", v: i % 4 == 0 ? "Reverse Holo" : nil,
+                               a: i % 5 == 0 ? nil : "en/sv/sv0\(i % 9)/\(i)", x: i % 5 == 0 ? 500_000 + i : nil)
+            })
+        }
+        let cap = 256 * 1024
+        for (rows, limit) in [(155, 20 * 1024), (3_000, cap)] {
+            let link = LiveShare.newLink(kind: .collection)
+            let sealed = try LiveShare.seal(try ShareList.encodeRaw(tin(rows)), for: link)
+            print("share size: \(rows) rows -> \(sealed.count) bytes sealed")
+            XCTAssertLessThan(sealed.count, limit, "\(rows) rows")
+        }
     }
 }

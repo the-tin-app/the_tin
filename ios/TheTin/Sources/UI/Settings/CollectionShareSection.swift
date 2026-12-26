@@ -74,7 +74,7 @@ struct CollectionShareSection: View {
                     .disabled(ui.working)
             }
         } footer: {
-            Text("Anyone with the link sees your cards by divider, with condition and grade, in a browser. No prices, photos or sealed products. It updates as your tin changes, and stops working when you stop sharing.")
+            Text("Anyone with the link sees your cards by divider in a browser: the card art, set and number, printing, condition or grade, and how many. No prices, your own photos or sealed products. It updates as your tin changes, and stops working when you stop sharing.")
         }
     }
 }

@@ -56,6 +56,18 @@ enum ShareList {
         var g: String? = nil
         /// Collection: the divider's name, so the page can group by it. Otherwise unused.
         var b: String? = nil
+        /// Collection: the card's number in its set ("215"), so two printings of one name can be
+        /// told apart. Otherwise unused.
+        var u: String? = nil
+        /// Collection: the printing ("Reverse Holo", "1st Edition", a print run's name). Absent for
+        /// a regular print, the default. Otherwise unused.
+        var v: String? = nil
+        /// Collection: catalog art as a TCGdex asset PATH ("en/swsh/swsh7/215"), never a URL. The
+        /// page builds the address on a fixed host and ignores anything that doesn't match. Not the
+        /// owner's photos: the same art every copy of this card shows in the app.
+        var a: String? = nil
+        /// Collection: TCGplayer product id, for art when TCGdex has none (same CDN the app uses).
+        var x: Int? = nil
     }
 
     struct Payload: Codable, Equatable, Hashable {

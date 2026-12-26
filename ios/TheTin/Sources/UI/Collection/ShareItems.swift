@@ -70,9 +70,27 @@ enum ShareItems {
             }
             .map { e in
                 let card = cards[e.cardId]
+                let printing = e.variantValue.flatMap { $0 == .regular ? nil : $0.label }
+                let art = card.flatMap(Self.tcgdexArtPath)
                 return ShareList.Item(c: e.cardId, n: card?.name, s: card.flatMap { sets[$0.setId] },
                                       q: e.qty, d: e.conditionValue?.rawValue ?? e.condition,
-                                      g: e.gradeValue?.label, b: order[e.groupId]?.1)
+                                      g: e.gradeValue?.label, b: order[e.groupId]?.1,
+                                      u: card?.number, v: printing, a: art,
+                                      x: art == nil ? card?.tcgplayerId : nil)
             }
+    }
+
+    /// The TCGdex asset path behind a card's art ("en/swsh/swsh7/215"), or nil when its art isn't
+    /// on TCGdex. Only the path travels: the shared page puts it back on the one host it trusts,
+    /// and `site/assets/list-render.js` ignores a path that isn't shaped like this.
+    static func tcgdexArtPath(_ card: CardRecord) -> String? {
+        let prefix = "https://assets.tcgdex.net/"
+        guard let base = card.imageBase, base.hasPrefix(prefix) else { return nil }
+        let path = String(base.dropFirst(prefix.count))
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 4, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }),
+              path.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "/._!%-".contains($0)) })
+        else { return nil }
+        return path
     }
 }
