@@ -10,7 +10,7 @@
 //   AAD       = UTF-8 "thetin-copy-v1:" + id
 //   plaintext = gzip(JSON CopyRecord)
 
-import { esc } from "./list-render.js";
+import { esc } from "./list-render.js?v=70000bec44db";
 
 const FORMAT_V1 = 0x01;
 const ID = /^[A-Za-z0-9_-]{22}$/;

@@ -15,51 +15,16 @@ enum TinViewLinkFeature {
     }
 }
 
-struct CollectionShareSection: View {
-    let shares: LiveShareModel
-    let collection: CollectionModel
-    let store: CatalogStore
+/// What "Share your tin" is presenting or doing. Owned by `SettingsView`; presented from its
+/// `List` by `collectionSharePresentations`, never from the Section (see `SyncSettingsUI`).
+@MainActor @Observable
+final class CollectionShareUI {
+    var sharing: SharePayload?
+    var working = false
+    var failure: String?
+    var confirmingStop = false
 
-    @State private var sharing: SharePayload?
-    @State private var working = false
-    @State private var failure: String?
-    @State private var confirmingStop = false
-
-    var body: some View {
-        let live = shares.link(.collection)
-        Section {
-            Button {
-                share()
-            } label: {
-                HStack {
-                    Label(live == nil ? "Share a view-only link to your tin" : "Share your tin's link",
-                          systemImage: "globe")
-                    if working { Spacer(); ProgressView() }
-                }
-            }
-            .disabled(working || collection.entries.isEmpty)
-            if live != nil {
-                Button("Stop sharing your tin", role: .destructive) { confirmingStop = true }
-                    .disabled(working)
-            }
-        } footer: {
-            Text("Anyone with the link sees your cards by divider, with condition and grade, in a browser. No prices, photos or sealed products. It updates as your tin changes, and stops working when you stop sharing.")
-        }
-        .sheet(item: $sharing) { ShareSheet(items: [$0.url]) }
-        .confirmationDialog("Stop sharing your tin?", isPresented: $confirmingStop, titleVisibility: .visible) {
-            Button("Stop sharing", role: .destructive) { stop() }
-        } message: {
-            Text("Anyone with the link will see that it's no longer shared. Sharing again makes a new link.")
-        }
-        .alert("Couldn't update sharing", isPresented: Binding(get: { failure != nil },
-                                                             set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(failure ?? "")
-        }
-    }
-
-    private func share() {
+    func share(shares: LiveShareModel, collection: CollectionModel, store: CatalogStore) {
         if let existing = shares.link(.collection) { sharing = SharePayload(url: existing.url()); return }
         working = true
         Task {
@@ -75,12 +40,69 @@ struct CollectionShareSection: View {
         }
     }
 
-    private func stop() {
+    func stop(shares: LiveShareModel) {
         working = true
         Task {
             defer { working = false }
             do { try await shares.stop(.collection) }
             catch { failure = "Your tin is still shared: the link couldn't be removed. Check your connection and try again." }
         }
+    }
+}
+
+struct CollectionShareSection: View {
+    let shares: LiveShareModel
+    let collection: CollectionModel
+    let store: CatalogStore
+    let ui: CollectionShareUI
+
+    var body: some View {
+        let live = shares.link(.collection)
+        Section {
+            Button {
+                ui.share(shares: shares, collection: collection, store: store)
+            } label: {
+                HStack {
+                    Label(live == nil ? "Share a view-only link to your tin" : "Share your tin's link",
+                          systemImage: "globe")
+                    if ui.working { Spacer(); ProgressView() }
+                }
+            }
+            .disabled(ui.working || collection.entries.isEmpty)
+            if live != nil {
+                Button("Stop sharing your tin", role: .destructive) { ui.confirmingStop = true }
+                    .disabled(ui.working)
+            }
+        } footer: {
+            Text("Anyone with the link sees your cards by divider in a browser: the card art, set and number, printing, condition or grade, and how many. No prices, your own photos or sealed products. It updates as your tin changes, and stops working when you stop sharing.")
+        }
+    }
+}
+
+extension View {
+    /// "Share your tin"'s share sheet, dialog and alert. Attach to the Settings `List`.
+    func collectionSharePresentations(shares: LiveShareModel, ui: CollectionShareUI) -> some View {
+        modifier(CollectionSharePresentations(shares: shares, ui: ui))
+    }
+}
+
+private struct CollectionSharePresentations: ViewModifier {
+    let shares: LiveShareModel
+    @Bindable var ui: CollectionShareUI
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $ui.sharing) { ShareSheet(items: [$0.url]) }
+            .confirmationDialog("Stop sharing your tin?", isPresented: $ui.confirmingStop, titleVisibility: .visible) {
+                Button("Stop sharing", role: .destructive) { ui.stop(shares: shares) }
+            } message: {
+                Text("Anyone with the link will see that it's no longer shared. Sharing again makes a new link.")
+            }
+            .alert("Couldn't update sharing", isPresented: Binding(get: { ui.failure != nil },
+                                                                 set: { if !$0 { ui.failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(ui.failure ?? "")
+            }
     }
 }

@@ -2,6 +2,8 @@
 // Renders per-card Open Graph tags from the query string the app writes at share time.
 // No catalog lookup — the share URL carries name/set/img, so this stays public & stateless.
 
+import { ASSET_VERSIONS } from "../../assets/asset-versions.js";
+
 function esc(s) {
   return String(s ?? "")
     .replaceAll("&", "&amp;")
@@ -56,7 +58,7 @@ export function renderCardHTML({ id, name, set, img, origin, printing, condition
   const hasCopy = COPY_ID.test(copyId || "");
   const record = hasCopy
     ? `<section id="record" class="record" hidden data-api="${esc(api || DEFAULT_API)}"></section>
-<script type="module" src="/assets/copy-record.js"></script>`
+<script type="module" src="/assets/copy-record.js?v=${ASSET_VERSIONS["copy-record.js"]}"></script>`
     : "";
   return `<!doctype html>
 <html lang="en">

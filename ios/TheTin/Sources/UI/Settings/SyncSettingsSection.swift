@@ -4,13 +4,21 @@ import SwiftUI
 ///
 /// Copy follows SYNC.md's one unavoidable cost, said up front rather than buried: lose the
 /// recovery code and every device, and the tin is gone — nobody, including us, can get it back.
+/// What Settings → Sync is presenting. Owned by `SettingsView` and presented from its `List` by
+/// `syncSettingsPresentations`, never from the `Section`: a sheet hung on a Section is dismissed
+/// when the List re-identifies its sections, and on iOS 27 it took the whole Settings sheet with it
+/// (TestFlight 57: "Turn On Sync" and "Show Recovery Code" both landed back on the main screen).
+@MainActor @Observable
+final class SyncSettingsUI {
+    var shownCode: String?
+    var joining = false
+    var confirmDelete = false
+    var error: String?
+}
+
 struct SyncSettingsSection: View {
     let sync: SyncService
-
-    @State private var shownCode: String?
-    @State private var joining = false
-    @State private var confirmDelete = false
-    @State private var error: String?
+    let ui: SyncSettingsUI
 
     var body: some View {
         Section {
@@ -18,44 +26,19 @@ struct SyncSettingsSection: View {
                 LabeledContent("Sync", value: statusText)
                 Button("Sync Now") { Task { await sync.syncNow() } }
                     .disabled(sync.status == .syncing)
-                Button("Show Recovery Code") { shownCode = sync.recoveryCode() }
+                Button("Show Recovery Code") { ui.shownCode = sync.recoveryCode() }
                 Button("Turn Off on This Device") {
                     Task { try? await sync.turnOff(deleteCloudData: false) }
                 }
-                Button("Delete Synced Data…", role: .destructive) { confirmDelete = true }
+                Button("Delete Synced Data…", role: .destructive) { ui.confirmDelete = true }
             } else {
-                Button("Turn On Sync") { shownCode = sync.enable() }
-                Button("Join With a Recovery Code…") { joining = true }
+                Button("Turn On Sync") { ui.shownCode = sync.enable() }
+                Button("Join With a Recovery Code…") { ui.joining = true }
             }
         } header: {
             Text("Sync (preview)")
         } footer: {
             Text("Your tin is encrypted on this device before it leaves it. The server stores only data it cannot read, so if you lose your recovery code and all your devices, your synced tin cannot be recovered by anyone. Photos are not synced.")
-        }
-        .sheet(item: Binding(get: { shownCode.map(CodeBox.init) }, set: { shownCode = $0?.code })) { box in
-            RecoveryCodeSheet(code: box.code) { shownCode = nil }
-        }
-        .sheet(isPresented: $joining) {
-            JoinSyncSheet { code in
-                guard sync.join(code: code) else { return false }
-                Task { await sync.syncNow() }
-                return true
-            }
-        }
-        .confirmationDialog("Delete synced data?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete From the Server", role: .destructive) {
-                Task {
-                    do { try await sync.turnOff(deleteCloudData: true) }
-                    catch { self.error = SyncService.describe(error) }
-                }
-            }
-        } message: {
-            Text("This removes your synced tin from the server and stops sync on every device using this recovery code. The tin on this device stays.")
-        }
-        .alert("Couldn't delete", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(error ?? "")
         }
     }
 
@@ -67,6 +50,50 @@ struct SyncSettingsSection: View {
         case .idle(let at?): return "Synced \(at.formatted(date: .omitted, time: .shortened))"
         case .failed(let why): return why
         }
+    }
+
+}
+
+extension View {
+    /// Settings → Sync's sheets, dialog and alert. Attach to the Settings `List` (see
+    /// `SyncSettingsUI`). Always attached, sync or not, so the List's own identity never depends
+    /// on whether sync exists.
+    func syncSettingsPresentations(sync: SyncService?, ui: SyncSettingsUI) -> some View {
+        modifier(SyncSettingsPresentations(sync: sync, ui: ui))
+    }
+}
+
+private struct SyncSettingsPresentations: ViewModifier {
+    let sync: SyncService?
+    @Bindable var ui: SyncSettingsUI
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: Binding(get: { ui.shownCode.map(CodeBox.init) }, set: { ui.shownCode = $0?.code })) { box in
+                RecoveryCodeSheet(code: box.code) { ui.shownCode = nil }
+            }
+            .sheet(isPresented: $ui.joining) {
+                JoinSyncSheet { code in
+                    guard let sync, sync.join(code: code) else { return false }
+                    Task { await sync.syncNow() }
+                    return true
+                }
+            }
+            .confirmationDialog("Delete synced data?", isPresented: $ui.confirmDelete, titleVisibility: .visible) {
+                Button("Delete From the Server", role: .destructive) {
+                    Task {
+                        do { try await sync?.turnOff(deleteCloudData: true) }
+                        catch { ui.error = SyncService.describe(error) }
+                    }
+                }
+            } message: {
+                Text("This removes your synced tin from the server and stops sync on every device using this recovery code. The tin on this device stays.")
+            }
+            .alert("Couldn't delete", isPresented: Binding(get: { ui.error != nil }, set: { if !$0 { ui.error = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(ui.error ?? "")
+            }
     }
 
     private struct CodeBox: Identifiable { let code: String; var id: String { code } }

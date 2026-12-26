@@ -118,8 +118,41 @@ and grade. The `/l/<id>#<key>` page renders it with divider headings ("A tin of 
 - **Payload additions** are optional fields on `ShareList.Item`: `g` (grade label) and `b` (divider
   name); want and trade links are byte-identical to before.
 
-Limits and open calls for Tomas: the 256 KiB share cap holds roughly 10–15k copies after gzip
-(estimate, not measured); a larger tin gets "too large" — raise the cap for this kind, or
+### Card art and details on the tin page — `feat/tin-page-images`, 2026-12-25
+
+The page now shows each copy as a tile in a grid under its divider (a count per divider): card
+art, name, set · number, printing, grade or condition, and ×quantity. Tapping a tile opens a
+larger view with the same facts. Still no prices or totals.
+
+- **Payload additions** on `ShareList.Item`, all optional: `u` card number, `v` printing label
+  (absent for regular), `a` TCGdex asset **path** (`en/swsh/swsh7/215`, never a URL), `x`
+  TCGplayer product id, sent only when there is no `a`. Same art sources the app uses.
+- **The page builds every image address itself** (`artURL` in `site/assets/list-render.js`):
+  `https://assets.tcgdex.net/<a>/low.webp` (`high.webp` in the large view) when `a` matches a
+  strict four-segment path pattern, otherwise
+  `https://tcgplayer-cdn.tcgplayer.com/product/<x>_200w.jpg` (`in_800x800`) when `x` is a
+  positive integer. Anything else gets a placeholder with the card name, as does an image that
+  fails to load. A crafted payload can pick a card picture on those two hosts and nothing else.
+- **CSP** `img-src 'self' https://assets.tcgdex.net https://tcgplayer-cdn.tcgplayer.com`;
+  `connect-src` is unchanged. `referrer: no-referrer` stays, and each `<img>` also carries
+  `referrerpolicy="no-referrer"`. Images are lazy-loaded. Visitors' browsers do ask those two
+  hosts for the artwork, which see the visitor's IP address but not the page or the key.
+- **Never the owner's photos.** Only catalog art travels; the app's own photos stay on device.
+- **Older payloads** (no `u`/`v`/`a`/`x`) still render, with placeholders. A link shows art once
+  the new app re-uploads it: the added fields change the bytes, so the next refresh uploads.
+- **Stale scripts.** `/assets/*` is cached 7 days under fixed names, so a browser could pair the
+  new page with an old `list-render.js` ("155 cards wanted" on a tin link). Scripts are now
+  loaded as `?v=<hash>` URLs: `site/tests/stamp-assets.mjs` hashes `list-render.js`, stamps its
+  import in `live-list.js` and `copy-record.js`, then writes `site/assets/asset-versions.js`,
+  which the `/l/` and `/c/` functions use for their `<script src>`. The `/l/` shell is served
+  `no-cache` so it can't pin an old version. Rerun `node tests/stamp-assets.mjs` after editing
+  any of the three; `tests/asset-versions.test.mjs` fails until you do.
+- **Headline** is "A tin of N cards", N the sum of quantities, the same count the app shows.
+
+Limits and open calls for Tomas: measured 2026-12-25 with the new fields, 155 rows seal to
+about 2.5 KB (realistic repeats) and at most about 7.5 KB (random, incompressible names); 3,000
+rows to 42–135 KB. So the 256 KiB cap holds at least ~5,800 rows (one row per divider/condition/
+printing, not per copy) and likely well over 10k; a larger tin gets "too large" — raise the cap for this kind, or
 paginate. Whether market values should be an opt-in toggle is a product call (recommend: no).
 The privacy policy's sharing paragraph should mention that a whole tin can now be shared.
 

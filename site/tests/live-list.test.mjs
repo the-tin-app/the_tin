@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { randomBytes, createCipheriv } from "node:crypto";
 import { openShare, parseLink, renderLiveList, aadFor } from "../assets/live-list.js";
+import { artURL, renderCardDetail, renderCollection, ART_HOSTS } from "../assets/list-render.js";
 import { renderShellHTML, onRequest } from "../functions/l/[id].js";
 
 // An independent encoder (node:crypto, not WebCrypto) so the test checks the FORMAT, not one
@@ -64,7 +65,7 @@ assert.equal(evil.title, "1 card up for trade");
 const html = renderShellHTML({ origin: "https://thetinapp.com", api: "https://backupthetin.reyes.ai" });
 assert.match(html, /noindex/);
 assert.match(html, /data-api="https:\/\/backupthetin\.reyes\.ai"/);
-assert.match(html, /src="\/assets\/live-list\.js"/);
+assert.match(html, /src="\/assets\/live-list\.js\?v=[0-9a-f]{12}"/, "a stamped script URL, never the bare cached name");
 // The shell must not differ by id: it can't know the list, and must not pretend to.
 assert.doesNotMatch(html, /cards wanted|up for trade/);
 
@@ -73,6 +74,10 @@ assert.equal(res.status, 200);
 const csp = res.headers.get("content-security-policy");
 assert.match(csp, /connect-src https:\/\/backupthetin\.reyes\.ai(;|$)/);
 assert.match(csp, /script-src 'self'/);
+// Images: our own origin plus the two catalog art hosts, nothing else, and no referrer to them.
+assert.match(csp, /img-src 'self' https:\/\/assets\.tcgdex\.net https:\/\/tcgplayer-cdn\.tcgplayer\.com(;|$)/);
+assert.match(html, /<meta name="referrer" content="no-referrer">/);
+assert.equal(res.headers.get("cache-control"), "no-cache", "a cached shell would keep naming old scripts");
 assert.equal(res.headers.get("x-robots-tag"), "noindex, nofollow");
 
 // --- the cross-platform vector -------------------------------------------
@@ -104,7 +109,7 @@ assert.deepEqual(
   const opened = await openShare(seal(tin, keyBytes, tinId), key, tinId);
   const { title, items } = renderLiveList(opened);
   assert.equal(title, "A tin of 6 cards", "counts copies, not rows");
-  assert.equal((items.match(/class="div"/g) || []).length, 2, "one heading per divider run");
+  assert.equal((items.match(/class="div"/g) || []).length, 2, "one heading per divider");
   assert.ok(items.indexOf("Grails") < items.indexOf("Charizard"));
   assert.ok(items.includes("No divider"));
   assert.ok(items.includes("PSA 9") && !items.includes("LP"), "a grade replaces the raw condition");
@@ -112,4 +117,60 @@ assert.deepEqual(
   assert.ok(!items.includes("$"), "a collection link never shows a price");
   assert.ok(!items.includes("<b>Sprigatito"), "names are escaped");
   assert.equal(renderLiveList({ k: "collection", i: [{ c: "x" }] }).title, "A tin of 1 card");
+  // A divider that comes back later in the payload joins its first section, not a second heading.
+  const mixed = renderCollection({ k: "collection", i: [
+    { c: "a", b: "Binder", q: 2 }, { c: "b", b: "Slabs" }, { c: "c", b: "Binder" }] });
+  assert.equal((mixed.match(/class="div"/g) || []).length, 2);
+  assert.ok(mixed.includes("Binder <span class=\"cnt\">3 cards</span>"));
 }
+
+// --- card art and the richer tin page -------------------------------------------------------------
+{
+  // Art addresses are BUILT from a checked path or product number: nothing in a payload can name
+  // another host, a scheme, or climb out of the art folder.
+  assert.equal(artURL({ a: "en/swsh/swsh7/215" }), "https://assets.tcgdex.net/en/swsh/swsh7/215/low.webp");
+  assert.equal(artURL({ a: "en/sv/sv03.5/199" }, "large"), "https://assets.tcgdex.net/en/sv/sv03.5/199/high.webp");
+  assert.equal(artURL({ x: 517045 }), "https://tcgplayer-cdn.tcgplayer.com/product/517045_200w.jpg");
+  assert.equal(artURL({ x: 517045 }, "large"), "https://tcgplayer-cdn.tcgplayer.com/product/517045_in_800x800.jpg");
+  for (const evil of [
+    { a: "https://evil.example/x/y/z" }, { a: "//evil.example/a/b/c" }, { a: "en/swsh/../../../x" },
+    { a: "en/swsh/swsh7/../evil" }, { a: 'en/swsh/swsh7/1"onerror="x' }, { a: "en/swsh/swsh7" },
+    { a: "en/swsh/swsh7/215?x=1" }, { a: "en/swsh/swsh7/2 15" }, { a: ["en/swsh/swsh7/215"] },
+    { x: "123" }, { x: -1 }, { x: 1.5 }, { x: 1e12 }, { x: "1 onerror=x" }, {},
+  ]) assert.equal(artURL(evil), null, `no art for ${JSON.stringify(evil)}`);
+  for (const host of ART_HOSTS) assert.match(host, /^https:\/\/[a-z0-9.-]+$/);
+
+  const tin = {
+    v: 1, k: "collection",
+    i: [
+      { c: "swsh7-215", n: "Rayquaza VMAX", s: "Evolving Skies", u: "215", v: "Holo", a: "en/swsh/swsh7/215",
+        q: 1, d: "nm", b: "Binder" },
+      { c: "sv1-1", n: "Sprigatito", s: "Scarlet & Violet", u: "1", v: "Reverse Holo", x: 478053, q: 4, d: "lp",
+        b: "Binder" },
+      { c: "base1-4", n: "Charizard", s: "Base Set", u: "4", g: "PSA 9", a: "https://evil.example/a/b/c", b: "Slabs" },
+    ],
+  };
+  const { title, items } = renderLiveList(tin);
+  assert.equal(title, "A tin of 6 cards", "the app's own count: copies, sold cards already left out");
+  assert.equal((items.match(/<li class="tile">/g) || []).length, 3);
+  assert.ok(items.includes('src="https://assets.tcgdex.net/en/swsh/swsh7/215/low.webp"'));
+  assert.ok(items.includes('src="https://tcgplayer-cdn.tcgplayer.com/product/478053_200w.jpg"'));
+  assert.ok(!items.includes("evil.example"), "a crafted art value loads nothing");
+  assert.equal((items.match(/loading="lazy"/g) || []).length, 2);
+  assert.equal((items.match(/referrerpolicy="no-referrer"/g) || []).length, 2);
+  assert.equal((items.match(/class="art none"/g) || []).length, 1, "no art: the placeholder shows");
+  assert.ok(items.includes("Evolving Skies · #215") && items.includes("Reverse Holo") && items.includes("×4"));
+  assert.ok(items.includes("PSA 9") && items.includes("LP"));
+  assert.ok(items.includes("Binder <span class=\"cnt\">5 cards</span>") && items.includes("Slabs <span class=\"cnt\">1 card</span>"));
+  assert.ok(!items.includes("$"), "still no prices");
+
+  const detail = renderCardDetail(tin.i[1]);
+  assert.ok(detail.includes("478053_in_800x800.jpg"), "the larger view loads the larger art");
+  assert.ok(detail.includes("<dt>Printing</dt><dd>Reverse Holo</dd>") && detail.includes("<dt>Copies</dt><dd>4</dd>"));
+  assert.ok(!renderCardDetail({ c: "x", n: "<img src=x>" }).includes("<img src=x>"), "escaped");
+
+  // Want and trade links render exactly as before: no tiles, no art.
+  const want = renderLiveList({ k: "want", i: [{ c: "base1-4", n: "Charizard", a: "en/base/base1/4", x: 1 }] });
+  assert.ok(!want.items.includes("<img") && !want.items.includes("tile"));
+}
+console.log("live-list: art, grid and detail checks passed");
