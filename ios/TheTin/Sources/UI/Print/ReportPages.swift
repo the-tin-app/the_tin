@@ -71,13 +71,15 @@ enum ReportPages {
         }]
         for (i, chunk) in rowChunks.enumerated() {
             pages.append(page(2 + i) {
-                AnyView(ReportTableBody(rows: chunk, images: images, photoPages: photoPages))
+                AnyView(ReportTableBody(rows: chunk, images: images, photoPages: photoPages,
+                                        ctx: totals.ctx))
             })
         }
         for (i, chunk) in sealedChunks.enumerated() {
             pages.append(page(2 + rowChunks.count + i) {
                 AnyView(ReportSealedBody(rows: chunk,
-                                         total: sealed.compactMap(\.currentValue).reduce(0, +),
+                                         total: sealed.compactMap { $0.value(totals.ctx) }.sum(),
+                                         ctx: totals.ctx,
                                          boxes: sealed.reduce(0) { $0 + $1.qty },
                                          showTotals: i == sealedChunks.count - 1))
             })
@@ -85,7 +87,8 @@ enum ReportPages {
         let photoOffset = 2 + rowChunks.count + sealedChunks.count
         for (i, chunk) in photoChunks.enumerated() {
             pages.append(page(photoOffset + i) {
-                AnyView(ReportPhotoBody(rows: chunk, images: photoImages, showsHeading: i == 0))
+                AnyView(ReportPhotoBody(rows: chunk, images: photoImages, showsHeading: i == 0,
+                                        ctx: totals.ctx))
             })
         }
         for (i, chunk) in subChunks.enumerated() {
@@ -108,7 +111,8 @@ enum ReportPages {
 /// and a grade, none of which a shrink-wrapped box has.
 struct ReportSealedBody: View {
     let rows: [SealedReportRow]
-    let total: Double
+    let total: Money
+    var ctx: MoneyContext = .dollars
     let boxes: Int
     let showTotals: Bool      // true only on the final sealed page
 
@@ -129,7 +133,7 @@ struct ReportSealedBody: View {
                     Spacer()
                     Text("\(boxes) box\(boxes == 1 ? "" : "es")").font(.system(size: 11))
                         .frame(width: 70, alignment: .trailing)
-                    Text(total.formatted(.currency(code: "USD")))
+                    Text(ctx.text(total.isEmpty ? Money(0, ctx.display) : total))
                         .font(.system(size: 11, weight: .bold))
                         .frame(width: 80, alignment: .trailing)
                 }
@@ -180,10 +184,10 @@ struct ReportSealedBody: View {
             cell("\(row.qty)", width: 22, alignment: .trailing)
             cell(row.acquiredAt.map { $0.formatted(date: .numeric, time: .omitted) } ?? "", width: 56)
             cell(row.acquiredFrom ?? "", width: 70)
-            cell(row.pricePaid.map { $0.formatted(.currency(code: "USD")) } ?? "",
+            cell(row.paid(ctx).map { ctx.text($0) } ?? "",
                  width: 54, alignment: .trailing)
             // "—", never $0 — the same rule the card table follows for an unpriced row.
-            Text(row.currentValue.map { $0.formatted(.currency(code: "USD")) } ?? "—")
+            Text(ctx.text(row.value(ctx)))
                 .font(.system(size: 9, weight: .bold))
                 .frame(width: 58, alignment: .trailing)
         }
@@ -205,9 +209,11 @@ struct ReportCoverBody: View {
     /// ⚠️ Counts ENTRIES, while "Valued: X of Y cards" counts Σ qty. The label says so.
     var photographed: Int = 0
 
-    private var sealedValue: Double { sealed.compactMap(\.currentValue).reduce(0, +) }
+    private var ctx: MoneyContext { totals.ctx }
+    private var sealedValue: Money { sealed.compactMap { $0.value(ctx) }.sum() }
     private var sealedBoxes: Int { sealed.reduce(0) { $0 + $1.qty } }
-    private var sealedBasis: Double { sealed.compactMap(\.pricePaid).reduce(0, +) }
+    private var sealedBasis: Money { sealed.compactMap { $0.paid(ctx) }.sum() }
+    private var otherLanguageCards: Int { totals.otherLanguageCards }
 
     private var appVersion: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
@@ -221,7 +227,7 @@ struct ReportCoverBody: View {
             // silently omits the sealed half would understate the claim it exists to support. The
             // breakdown below keeps the two legible, and the per-divider appendix still means
             // cards, because dividers hold cards.
-            Text((totals.totalValue + sealedValue).formatted(.currency(code: "USD")))
+            Text(ctx.text(totals.value + sealedValue))
                 .font(.system(size: 44, weight: .bold))
                 .padding(.top, 100)   // mockup B: .total{margin-top:120px} vs A's 60px
             if let asOf {
@@ -233,17 +239,21 @@ struct ReportCoverBody: View {
                 Text("\(totals.totalCards) cards · \(totals.totalEntries) entries")
                 // Coverage note — an insurance document must not silently pretend coverage.
                 Text("Valued: \(totals.pricedCards) of \(totals.totalCards) cards")
-                if totals.otherLanguageCards > 0 {
-                    // The dagger the table prints beside a euro value.
-                    Text("† \(totals.otherLanguageCards) in other languages: Cardmarket's euro price for all languages, not in the dollar total")
+                if otherLanguageCards > 0 {
+                    // The dagger the table prints beside a copy in another language.
+                    Text("† \(otherLanguageCards) in other languages: Cardmarket's price for all languages of the card")
+                }
+                if let note = ConversionNote.text(totals.value + sealedValue + totals.basis + sealedBasis,
+                                                  rate: totals.rate) {
+                    Text(note)
                 }
                 if photographed > 0 {
                     Text("Photographed: \(photographed) of \(totals.totalEntries) entries")
                 }
                 if sealedBoxes > 0 {
-                    Text("Cards \(totals.totalValue.formatted(.currency(code: "USD"))) · Sealed \(sealedValue.formatted(.currency(code: "USD"))) across \(sealedBoxes) box\(sealedBoxes == 1 ? "" : "es")")
+                    Text("Cards \(ctx.text(totals.value)) · Sealed \(ctx.text(sealedValue)) across \(sealedBoxes) box\(sealedBoxes == 1 ? "" : "es")")
                 }
-                Text("Cost basis: \((totals.costBasis + sealedBasis).formatted(.currency(code: "USD")))")
+                Text("Cost basis: \(ctx.text(totals.basis + sealedBasis))")
             }
             .font(.system(size: 12))
             .multilineTextAlignment(.center)
@@ -268,6 +278,7 @@ struct ReportTableBody: View {
     let images: [String: UIImage]    // by ReportRow.id, low-quality tier
     /// Entry id → the exhibit page its photos print on. Empty when nothing is photographed.
     var photoPages: [String: Int] = [:]
+    var ctx: MoneyContext = .dollars
 
     /// Matches mockup B's `tr:nth-child(even) td{background:#f2f2f2}` — the header is the odd
     /// "row" so the first data row (index 0) lands on an even table row and is shaded.
@@ -328,9 +339,9 @@ struct ReportTableBody: View {
             cell(row.acquiredAt.map { $0.formatted(date: .numeric, time: .omitted) } ?? "",
                  width: 56)
             cell(row.acquiredFrom ?? "", width: 70)
-            cell(row.pricePaid.map { $0.formatted(.currency(code: "USD")) } ?? "",
+            cell(row.paid.map { ctx.text($0) } ?? row.pricePaid.map { MoneyFormat.plain($0, .usd) } ?? "",
                  width: 54, alignment: .trailing)
-            Text(row.valueText)
+            Text(row.valueText(ctx.display))
                 .font(.system(size: 9, weight: .bold))
                 .frame(width: 58, alignment: .trailing)
         }
@@ -372,7 +383,7 @@ struct ReportAppendixBody: View {
                     Text("\(sub.cards) card\(sub.cards == 1 ? "" : "s")")
                         .font(.system(size: 10)).foregroundStyle(.black.opacity(0.6))
                         .frame(width: 70, alignment: .trailing)
-                    Text(sub.value.formatted(.currency(code: "USD")))
+                    Text(totals.ctx.text(sub.money.isEmpty ? Money(sub.value, .usd) : sub.money))
                         .font(.system(size: 10, weight: .semibold))
                         .frame(width: 80, alignment: .trailing)
                 }
@@ -385,12 +396,12 @@ struct ReportAppendixBody: View {
                     Spacer()
                     Text("\(totals.totalCards) cards").font(.system(size: 11))
                         .frame(width: 70, alignment: .trailing)
-                    Text(totals.totalValue.formatted(.currency(code: "USD")))
+                    Text(totals.ctx.text(totals.value))
                         .font(.system(size: 11, weight: .bold))
                         .frame(width: 80, alignment: .trailing)
                 }
                 .padding(.vertical, 5)
-                Text("Cost basis \(totals.costBasis.formatted(.currency(code: "USD"))) · Current value \(totals.totalValue.formatted(.currency(code: "USD")))")
+                Text("Cost basis \(totals.ctx.text(totals.basis)) · Current value \(totals.ctx.text(totals.value))")
                     .font(.system(size: 9)).foregroundStyle(.black.opacity(0.6))
                     .padding(.top, 4)
             }
@@ -455,6 +466,7 @@ private struct CollectionReportFlow: ViewModifier {
         let sealedRows = InsuranceReport.sealedRows(collection.sealed,
                                                     products: collection.sealedProducts)
         let store = store
+        let ctx = MoneyContext.current
 
         // DB reads (CatalogStore is not @MainActor) + InsuranceReport aggregation are
         // synchronous CPU/IO work — run detached so a big collection doesn't block the UI
@@ -468,17 +480,17 @@ private struct CollectionReportFlow: ViewModifier {
                                             prices: prices, variantsByCard: variantsByCard,
                                             conditionsByCard: conditionsByCard,
                                             matrixByCard: matrixByCard,
-                                            gradedByPrintingByCard: gradedByPrintingByCard)
+                                            gradedByPrintingByCard: gradedByPrintingByCard, ctx: ctx)
             let totals = InsuranceReport.totals(entries: entries, prices: prices,
                                                 variantsByCard: variantsByCard,
                                                 conditionsByCard: conditionsByCard,
                                                 matrixByCard: matrixByCard,
-                                                gradedByPrintingByCard: gradedByPrintingByCard)
+                                                gradedByPrintingByCard: gradedByPrintingByCard, ctx: ctx)
             let subs = InsuranceReport.subtotals(entries: entries, groups: groups, prices: prices,
                                                  variantsByCard: variantsByCard,
                                                  conditionsByCard: conditionsByCard,
                                                  matrixByCard: matrixByCard,
-                                                 gradedByPrintingByCard: gradedByPrintingByCard)
+                                                 gradedByPrintingByCard: gradedByPrintingByCard, ctx: ctx)
             return (rows, totals, subs, (try? store.priceAsOf()) ?? nil)
         }.value
         guard !Task.isCancelled else { return }
@@ -537,6 +549,7 @@ struct ReportPhotoBody: View {
     let rows: [ReportRow]                                        // ≤ ReportPages.photosPerPage
     let images: [String: [(label: String, image: UIImage)]]      // by ReportRow.id, print order
     let showsHeading: Bool                                       // first exhibit page only
+    var ctx: MoneyContext = .dollars
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -574,7 +587,7 @@ struct ReportPhotoBody: View {
         var parts = [row.name]
         if !row.setLine.isEmpty { parts.append(row.setLine) }
         if !row.detail.isEmpty { parts.append(row.detail) }
-        parts.append(row.valueText)
+        parts.append(row.valueText(ctx.display))
         return parts.joined(separator: " · ")
     }
 }

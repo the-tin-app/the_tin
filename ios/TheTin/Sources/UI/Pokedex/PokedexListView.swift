@@ -67,7 +67,7 @@ struct PokedexListView: View {
                             Text(mon.name).font(.caption).lineLimit(1)
                             Text("#\(mon.dexId)").font(.caption2).foregroundStyle(.secondary)
                             if let price = reps[mon.dexId]?.usd, !hidesPrices {
-                                Text(price, format: .currency(code: "USD")).font(.caption2)
+                                Text(MoneyContext.current.usdText(price)).font(.caption2)
                             }
                         }
                     }

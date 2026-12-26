@@ -288,6 +288,12 @@ struct SealedEntry: Identifiable, Equatable, Codable {
     /// longer counts as sealed you own. Optional for the usual decode reason.
     var openedAt: Date? = nil
 
+    /// The currency the amounts on this record (`pricePaid`, `soldFor`) were typed in — `Currency` rawValue. nil means US
+    /// dollars, which every amount typed before the currency switch is, and dollars are never
+    /// written, so those records stay byte-identical. Top-level and Optional for the usual decode reason; an older build carries it through sync untouched (`SyncCodec.carryingUnknownFields`).
+    var currency: String? = nil
+    var currencyValue: Currency { Currency(stored: currency) }
+
     /// Sold OR opened — either way it is no longer a sealed box on the shelf. Every "what do I
     /// own" filter reads this, so an opened box can't keep counting toward the sealed total.
     var isSold: Bool { soldAt != nil || openedAt != nil }
@@ -396,8 +402,21 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     /// what every copy recorded before this existed is; English is never written, so those copies
     /// stay byte-identical. Top-level and Optional for the decode reason above.
     var language: String? = nil
+    /// The currency the amounts on this record (`pricePaid`, `gradingFeeUsd`, `soldFor`) were typed in — `Currency` rawValue. nil means US
+    /// dollars, which every amount typed before the currency switch is, and dollars are never
+    /// written, so those records stay byte-identical. Top-level and Optional for the decode reason
+    /// above; an older build carries it through sync untouched (`SyncCodec.carryingUnknownFields`).
+    var currency: String? = nil
 
     var isForTrade: Bool { forTrade == true }
+
+    /// Whether any amount is typed on this copy — the ones `currency` describes.
+    var hasTypedAmount: Bool { pricePaid != nil || gradingFeeUsd != nil || soldFor != nil }
+
+    /// The currency a new amount on this copy is typed in: the copy's own once it has one (a
+    /// record holds one currency for all its amounts), else the display currency.
+    func typingCurrency(display: Currency) -> Currency { hasTypedAmount ? currencyValue : display }
+    var currencyValue: Currency { Currency(stored: currency) }
     var isSold: Bool { soldAt != nil }
 
     var gradeValue: Grade? { grade.flatMap(Grade.init(rawValue:)) }

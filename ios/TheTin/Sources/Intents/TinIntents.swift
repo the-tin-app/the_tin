@@ -73,7 +73,10 @@ struct TinValueIntent: AppIntent {
             return .result(value: 0,
                            dialog: "Open The Tin once and it'll work out what your tin is worth.")
         }
-        let amount = snapshot.totalValue.formatted(WidgetShared.tinCurrency(snapshot.totalValue))
+        // "about €1,180" when the widget total was converted at the exchange rate.
+        let figure = snapshot.totalValue.formatted(WidgetShared.tinCurrency(snapshot.totalValue,
+                                                                             code: snapshot.currencyCode))
+        let amount = snapshot.converted == true ? "about \(figure)" : figure
         let cards = "\(snapshot.cardCount) \(snapshot.cardCount == 1 ? "card" : "cards")"
         return .result(value: snapshot.totalValue,
                        dialog: "Your tin is worth \(amount), across \(cards).")

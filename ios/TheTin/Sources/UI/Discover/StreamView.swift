@@ -160,7 +160,7 @@ struct StreamView: View {
                     .overlay(alignment: .topLeading) { thumbsDown(for: card) }
                     .overlay(alignment: .bottom) { feedbackPanel(for: card) }
                 Text(card.name).font(.caption).lineLimit(1)
-                PriceLabel(value: try? store.price(cardId: card.id)?.rawUsd)
+                PriceLabel(money: MoneyContext.current.market(try? store.price(cardId: card.id)))
             }
         }
         .buttonStyle(.plain)
@@ -223,7 +223,7 @@ struct StreamView: View {
 
             VStack(spacing: 4) {
                 Text(card.name).font(.title3.bold()).multilineTextAlignment(.center)
-                PriceLabel(value: try? store.price(cardId: card.id)?.rawUsd)
+                PriceLabel(money: MoneyContext.current.market(try? store.price(cardId: card.id)))
                 if let why = caption(card) {
                     Text(why).font(.footnote).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

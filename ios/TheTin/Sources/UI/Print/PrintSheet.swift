@@ -12,6 +12,9 @@ struct PrintItem: Identifiable, Equatable {
     /// A non-English copy's UNIT price in euros (Cardmarket, all languages), printed instead of
     /// `unitPrice`, which is nil for one.
     var euroPrice: Double? = nil
+    /// The unit price as printed, in the display currency (nil: print `unitPrice`/`euroPrice`).
+    var price: Money? = nil
+    var display: Currency = .usd
 }
 
 enum PrintSheet {
@@ -25,7 +28,8 @@ enum PrintSheet {
                            variantsByCard: [String: [VariantPrice]],
                            conditionsByCard: [String: [ConditionPrice]],
                            matrixByCard: [String: [MatrixPrice]] = [:],
-                           gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:]) -> [PrintItem] {
+                           gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
+                           ctx: MoneyContext = .dollars) -> [PrintItem] {
         let sorted = GroupStats.sortedByValueDescending(entries: entries, prices: prices,
                                                         variantsByCard: variantsByCard,
                                                         conditionsByCard: conditionsByCard,
@@ -47,19 +51,27 @@ enum PrintSheet {
             return PrintItem(id: entry.id, card: card,
                              setName: setNames[card.setId] ?? card.setId,
                              chips: chips, unitPrice: unit, qty: entry.qty,
-                             euroPrice: GroupStats.euroValue(one, price: prices[entry.cardId]))
+                             euroPrice: GroupStats.euroValue(one, price: prices[entry.cardId]),
+                             price: GroupStats.entryMoney(one, price: prices[entry.cardId],
+                                                          variants: variantsByCard[entry.cardId] ?? [],
+                                                          conditions: conditionsByCard[entry.cardId] ?? [],
+                                                          matrix: matrixByCard[entry.cardId] ?? [],
+                                                          gradedByPrinting: gradedByPrintingByCard[entry.cardId] ?? [],
+                                                          ctx: ctx),
+                             display: ctx.display)
         }
     }
 
     /// Wishlist cards → print items. Wishlist stores bare card ids, so chips are rarity only and
     /// the price is the NM/raw market price. Value descending, unpriced last, name tie-break.
     static func wantItems(cards: [CardRecord], setNames: [String: String],
-                          prices: [String: PriceRecord]) -> [PrintItem] {
+                          prices: [String: PriceRecord], ctx: MoneyContext = .dollars) -> [PrintItem] {
         cards
             .map { card in
                 PrintItem(id: card.id, card: card, setName: setNames[card.setId] ?? card.setId,
                           chips: [card.rarity].compactMap { $0 },
-                          unitPrice: prices[card.id]?.rawUsd, qty: 1)
+                          unitPrice: prices[card.id]?.rawUsd, qty: 1,
+                          price: ctx.market(prices[card.id]), display: ctx.display)
             }
             .sorted { ($0.unitPrice ?? -1, $1.card.name) > (($1.unitPrice ?? -1), $0.card.name) }
     }
@@ -124,15 +136,12 @@ struct SheetCell: View {
                     Rectangle().fill(.black.opacity(0.15)).frame(height: 0.5)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Spacer(minLength: 0)
-                        if item.unitPrice == nil, let eur = item.euroPrice {
+                        if item.euroPrice != nil {
                             Text(CardLanguage.euroSource)
                                 .font(.system(size: 7)).foregroundStyle(.black.opacity(0.6))
-                            Text(eur.formatted(.currency(code: "EUR")))
-                                .font(.system(size: 12, weight: .bold))
-                        } else {
-                            Text(item.unitPrice.map { $0.formatted(.currency(code: "USD")) } ?? "—")
-                                .font(.system(size: 12, weight: .bold))
                         }
+                        Text(item.priceText)
+                            .font(.system(size: 12, weight: .bold))
                         if item.qty > 1 {
                             Text("×\(item.qty)")
                                 .font(.system(size: 9)).foregroundStyle(.black.opacity(0.6))
@@ -195,7 +204,8 @@ extension PrintSheet {
                               prices: model.prices, variantsByCard: model.variantsByCard,
                               conditionsByCard: model.conditionsByCard,
                               matrixByCard: model.matrixByCard,
-                              gradedByPrintingByCard: model.gradedByPrintingByCard),
+                              gradedByPrintingByCard: model.gradedByPrintingByCard,
+                              ctx: MoneyContext.current),
             asOf: (try? store.priceAsOf()) ?? nil)
     }
 
@@ -208,7 +218,8 @@ extension PrintSheet {
         // printed sheet was the one surface that kept the old name, so the PDF you hand across a
         // table was titled something the app no longer calls anything.
         return PrintSheetRequest(title: "Wishlist",
-                                 items: wantItems(cards: cards, setNames: setNames, prices: prices),
+                                 items: wantItems(cards: cards, setNames: setNames, prices: prices,
+                                                  ctx: MoneyContext.current),
                                  asOf: (try? store.priceAsOf()) ?? nil)
     }
 }
@@ -291,5 +302,16 @@ private struct PrintSheetFlow: ViewModifier {
             guard (try? data.write(to: url, options: .atomic)) != nil else { return }
             share = SharePDF(url: url)
         }
+    }
+}
+
+extension PrintItem {
+    /// The printed unit price: the display-currency amount ("≈" when converted), else the dollar
+    /// or euro price as stored, else "—".
+    var priceText: String {
+        if let price { return MoneyFormat.text(price, display: display) }
+        if let unitPrice { return MoneyFormat.plain(unitPrice, .usd) }
+        if let euroPrice { return MoneyFormat.plain(euroPrice, .eur) }
+        return "—"
     }
 }

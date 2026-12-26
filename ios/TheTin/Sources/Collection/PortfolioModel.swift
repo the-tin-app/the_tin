@@ -11,6 +11,7 @@ final class PortfolioModel {
     /// groupId → that divider's series ("" = ungrouped), for the per-divider breakdown.
     private(set) var groupSeries: [String: PortfolioSeries] = [:]
     private var cachedEntries: [CollectionEntry]?
+    private var cachedRate: Double?
     /// Bumped on every `refresh` entry; guards against an older overlapping refresh's detached
     /// task clobbering a newer one's result if they complete out of order.
     private var generation = 0
@@ -21,9 +22,10 @@ final class PortfolioModel {
                  variantsByCard: [String: [VariantPrice]],
                  conditionsByCard: [String: [ConditionPrice]],
                  matrixByCard: [String: [MatrixPrice]] = [:],
-                 gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:]) async {
+                 gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
+                 usdPerEur: Double? = nil) async {
         generation += 1
-        guard entries != cachedEntries else { return }
+        guard entries != cachedEntries || usdPerEur != cachedRate else { return }
         let gen = generation
         let store = self.store   // @unchecked Sendable — safe to hand to a detached task
         let (whole, perGroup) = await Task.detached(priority: .userInitiated) {
@@ -35,7 +37,8 @@ final class PortfolioModel {
                                         variantsByCard: variantsByCard,
                                         conditionsByCard: conditionsByCard,
                                         matrixByCard: matrixByCard,
-                                        gradedByPrintingByCard: gradedByPrintingByCard)
+                                        gradedByPrintingByCard: gradedByPrintingByCard,
+                                        usdPerEur: usdPerEur)
             }
             var perGroup: [String: PortfolioSeries] = [:]
             for gid in Set(entries.map(\.groupId)) {
@@ -47,5 +50,6 @@ final class PortfolioModel {
         series = whole
         groupSeries = perGroup
         cachedEntries = entries
+        cachedRate = usdPerEur
     }
 }

@@ -85,7 +85,9 @@ struct SharedWantListView: View {
                 HStack(spacing: 6) {
                     if let p = row.item.p { Text(p.capitalized).font(.caption.weight(.semibold)) }
                     if let t = row.item.t {
-                        Text("Target \(t, format: .currency(code: "USD"))")
+                        // A shared target is dollars by the link's contract (`ShareItems.want`),
+                        // shown in the display currency like any other dollar amount.
+                        Text("Target \(MoneyContext.current.usdText(t))")
                             .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
                 }

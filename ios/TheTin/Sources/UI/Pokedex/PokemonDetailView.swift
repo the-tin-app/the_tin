@@ -70,7 +70,7 @@ struct PokemonDetailView: View {
                             if hidesPrices {
                                 EmptyView()
                             } else if let usd = model.previewUsd[card.id] {
-                                Text(usd, format: .currency(code: "USD")).font(.caption2)
+                                Text(MoneyContext.current.usdText(usd)).font(.caption2)
                             } else {
                                 Text("No price available").font(.caption2).foregroundStyle(.secondary)
                             }

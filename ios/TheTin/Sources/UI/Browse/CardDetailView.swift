@@ -283,10 +283,10 @@ struct CardDetailView: View {
                                         selectedPrinting = v.printing
                                     } label: {
                                         if v.printing == currentPrinting?.printing {
-                                            Label("\(v.printing) · \(v.usd.formatted(.currency(code: "USD")))",
+                                            Label("\(v.printing) · \(MoneyContext.current.usdText(v.usd))",
                                                   systemImage: "checkmark")
                                         } else {
-                                            Text("\(v.printing) · \(v.usd.formatted(.currency(code: "USD")))")
+                                            Text("\(v.printing) · \(MoneyContext.current.usdText(v.usd))")
                                         }
                                     }
                                 }
@@ -306,21 +306,21 @@ struct CardDetailView: View {
                         // (a separate feed — raw can be null while NM has a value; NM ≈ raw market).
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             if let printing = currentPrinting {
-                                Text(printing.usd, format: .currency(code: "USD"))
+                                MoneyText(money: MoneyContext.current.usd(printing.usd))
                                     .font(.system(.title, design: .rounded).weight(.bold))
-                                    .monospacedDigit()
                                 Text("\(printing.printing) · market").font(.caption).foregroundStyle(.secondary)
                                 DeltaBadge(record: model.delta(.printing, printing.printing))
-                            } else if let raw = price.rawUsd {
-                                Text(raw, format: .currency(code: "USD"))
+                            } else if let raw = MoneyContext.current.market(price) {
+                                // In euros this is Cardmarket's own raw price, not a conversion.
+                                MoneyText(money: raw)
                                     .font(.system(.title, design: .rounded).weight(.bold))
-                                    .monospacedDigit()
-                                Text("raw market").font(.caption).foregroundStyle(.secondary)
+                                Text(MoneyContext.current.display == .eur && price.rawEur != nil
+                                     ? "raw market · Cardmarket" : "raw market")
+                                    .font(.caption).foregroundStyle(.secondary)
                                 DeltaBadge(record: model.delta(.raw))
                             } else if let nm = model.conditions.first(where: { $0.condition == .nearMint })?.usd {
-                                Text(nm, format: .currency(code: "USD"))
+                                MoneyText(money: MoneyContext.current.usd(nm))
                                     .font(.system(.title, design: .rounded).weight(.bold))
-                                    .monospacedDigit()
                                 Text("NM · near mint market").font(.caption).foregroundStyle(.secondary)
                             } else {
                                 Text("No raw price").font(.title3).foregroundStyle(.secondary)
@@ -328,7 +328,7 @@ struct CardDetailView: View {
                             }
                         }
                         if let low = price.lowUsd {
-                            Text("low \(low, format: .currency(code: "USD"))")
+                            Text("low \(MoneyContext.current.usdText(low))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         cardmarketLine(price)
@@ -525,7 +525,7 @@ struct CardDetailView: View {
         if let wants {
             WishlistEditSheet(
                 card: model.card,
-                price: (try? store.prices(cardIds: [model.card.id]))?[model.card.id]?.rawUsd,
+                price: (try? store.prices(cardIds: [model.card.id]))?[model.card.id],
                 wants: wants)
         }
     }
@@ -665,40 +665,45 @@ struct CardDetailView: View {
         }
     }
 
-    /// The Cardmarket price in euros, beside the dollar one. Two real markets, never a conversion.
+    /// The other market's raw price, beside the headline: Cardmarket's euros under a dollar
+    /// headline, TCGplayer's dollars under a euro one. Two real markets — in dollars the euro line
+    /// is Cardmarket's own figure, never a conversion. In euros the TCGplayer line IS converted, so
+    /// it carries the "≈" every converted amount does.
     ///
-    /// This is deliberately NOT an app-wide currency setting, and the reason is in the schema:
-    /// `raw_eur` is the ONLY euro column the catalog has. `price_by_variant`,
-    /// `price_by_condition`, `price_matrix`, `graded_by_printing`, `psa1..psa10`, `price_history`
-    /// and `sealed_product` are all USD-only. A "Currency: EUR" toggle would therefore convert
-    /// the headline and a few grid tiles while the tin total, the portfolio, Movers, every
-    /// condition and graded tile and the whole history chart silently stayed in dollars — most of
-    /// the numbers in the app, unmarked. One honest line beats a setting that misreports the rest
-    /// of the screen. (Real currency support is a pipeline job: Cardmarket does publish condition
-    /// and printing prices, they just aren't in the artifact.)
-    ///
-    /// Cardmarket and TCGplayer are genuinely different markets with different prices, which is
-    /// exactly why the euro figure is worth showing and a converted dollar figure would not be.
+    /// `raw_eur` is the ONLY euro column the catalog has; every other price (`price_by_variant`,
+    /// `price_by_condition`, `price_matrix`, `graded_by_printing`, `psa1..psa10`, `price_history`,
+    /// `sealed_product`) is dollars. In euros those are converted at the ECB rate and marked
+    /// (`MoneyContext`), which is what lets one currency setting cover the whole screen honestly.
     ///
     /// Coverage is good — 19,437 of 20,933 rows on the served catalog, slightly better than
-    /// `raw_usd` — and 1,082 cards carry a euro price with no dollar one at all. Those used to
-    /// show no price whatsoever; now they show the price that exists.
+    /// `raw_usd` — and 1,082 cards carry a euro price with no dollar one at all.
     ///
     /// `raw_eur` is a card-level raw price with no per-printing counterpart, so on a
     /// multi-printing card it says so rather than appearing to describe the selected printing —
     /// same caveat the graded, condition and history sections already carry.
     @ViewBuilder private func cardmarketLine(_ price: PriceRecord) -> some View {
-        if let eur = price.rawEur {
+        let ctx = MoneyContext.current
+        if ctx.display == .usd, let eur = price.rawEur {
             HStack(spacing: 4) {
-                Text(eur, format: .currency(code: "EUR")).monospacedDigit()
+                Text(MoneyFormat.plain(eur, .eur)).monospacedDigit()
                 Text(currentPrinting == nil ? "Cardmarket" : "Cardmarket · card overall")
                     .foregroundStyle(.tertiary)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Cardmarket price \(eur.formatted(.currency(code: "EUR")))"
+            .accessibilityLabel("Cardmarket price \(MoneyFormat.plain(eur, .eur))"
                                 + (currentPrinting == nil ? "" : ", for the card overall"))
+        } else if ctx.display == .eur, currentPrinting == nil, price.rawEur != nil,
+                  let usd = ctx.usd(price.rawUsd) {
+            HStack(spacing: 4) {
+                Text(ctx.text(usd)).monospacedDigit()
+                Text("TCGplayer").foregroundStyle(.tertiary)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("TCGplayer price \(ctx.spoken(usd))")
         }
     }
 
@@ -716,18 +721,25 @@ struct CardDetailView: View {
     /// exactly-priced gate, so a copy whose condition has no price of its own says nothing rather
     /// than comparing your money against a fallback estimate.
     @ViewBuilder private func paidLine(_ entry: CollectionEntry) -> some View {
-        if let paid = entry.pricePaid, paid > 0, let now = collection?.entryValue(entry), !hidesPrices {
-            let change = now - paid
+        let ctx = MoneyContext.current
+        if let paidAmount = entry.pricePaid, paidAmount > 0, let now = collection?.entryMoney(entry), !hidesPrices {
+            // What you paid, in the display currency (converted if you typed the other one). With
+            // no rate the two can be in different currencies: both are shown, with no percentage.
+            let paid = ctx.money(paidAmount, entry.currencyValue)
+            let change = MoneyMath.change(from: paid, to: now)
             HStack(spacing: 4) {
-                Text("paid \(paid, format: .currency(code: "USD"))")
+                Text("paid \(ctx.text(paid))")
                 Image(systemName: "arrow.right").font(.system(size: 8))
-                Text(now, format: .currency(code: "USD"))
-                Text("· \(change >= 0 ? "+" : "−")\(abs(change) / paid, format: .percent.precision(.fractionLength(0)))")
-                    .foregroundStyle(change >= 0 ? Color.statusPositive : Color.statusNegative)
+                Text(ctx.text(now))
+                if let change {
+                    Text("· \(change >= 0 ? "+" : "−")\(abs(change), format: .percent.precision(.fractionLength(0)))")
+                        .foregroundStyle(change >= 0 ? Color.statusPositive : Color.statusNegative)
+                }
             }
             .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Paid \(paid.formatted(.currency(code: "USD"))), now worth \(now.formatted(.currency(code: "USD"))), \(change >= 0 ? "up" : "down") \((abs(change) / paid).formatted(.percent.precision(.fractionLength(0))))")
+            .accessibilityLabel("Paid \(ctx.spoken(paid)), now worth \(ctx.spoken(now))"
+                                + (change.map { ", \($0 >= 0 ? "up" : "down") \(abs($0).formatted(.percent.precision(.fractionLength(0))))" } ?? ""))
         }
     }
 
@@ -858,7 +870,16 @@ struct CardDetailView: View {
                     if model.tier == .expert { overlayPickers }
                 }
                 Text("Weekly market price").font(.caption).foregroundStyle(.secondary)
-                PriceHistoryChart(series: series)
+                let shown = MoneyContext.current.series()
+                PriceHistoryChart(series: series.map { s in
+                                      PriceSeries(name: s.name, points: s.points.map {
+                                          PricePoint(date: $0.date, value: shown.value($0.value)) })
+                                  },
+                                  currency: shown.currency, converted: shown.converted)
+                    .id(shown)
+                if let note = shown.note {
+                    Text(note).font(.caption2).foregroundStyle(.secondary)
+                }
                 GraphExplainer(text: GradingTips.Graph.priceHistory)
                 if currentPrinting != nil {
                     Text("History is for the card overall — PPT has no per-printing history.")
@@ -1046,8 +1067,13 @@ struct CardDetailView: View {
         .buttonStyle(.plain)
     }
 
+    /// "≈" for an interpolated grade price — once: a converted amount already starts with it.
+    static func estimate(_ isEstimate: Bool, _ text: String) -> String {
+        isEstimate && !text.hasPrefix("≈") ? "≈" + text : text
+    }
+
     private func verdictHeadline(_ roi: GradingROI) -> String {
-        let amount = abs(roi.evNet).formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        let amount = MoneyContext.current.usdText(abs(roi.evNet), fraction: 0)
         switch roi.verdict {
         case .grade:      return "Worth grading — expected +\(amount) after fees"
         case .borderline: return "Borderline — about break-even after fees"
@@ -1071,10 +1097,10 @@ struct CardDetailView: View {
                         Text(row.label)
                             .font(.subheadline.monospacedDigit())
                             .frame(width: 68, alignment: .leading)
-                        Text("\(row.probability, format: .percent.precision(.fractionLength(0))) × \(row.isEstimate ? "≈" : "")\(row.price, format: .currency(code: "USD"))")
+                        Text("\(row.probability, format: .percent.precision(.fractionLength(0))) × \(Self.estimate(row.isEstimate, MoneyContext.current.usdText(row.price)))")
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         Spacer()
-                        Text("\(row.isEstimate ? "≈" : "")\(row.value, format: .currency(code: "USD"))")
+                        Text(Self.estimate(row.isEstimate, MoneyContext.current.usdText(row.value)))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(row.isEstimate ? AnyShapeStyle(Color.statusCaution)
                                                             : AnyShapeStyle(.primary))
@@ -1083,7 +1109,7 @@ struct CardDetailView: View {
                 HStack {
                     Text("Expected graded value").font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(roi.hasEstimates ? "≈" : "")\(roi.ev, format: .currency(code: "USD"))")
+                    Text(Self.estimate(roi.hasEstimates, MoneyContext.current.usdText(roi.ev)))
                         .font(.caption.weight(.semibold)).monospacedDigit()
                 }
                 if roi.hasEstimates {
@@ -1107,7 +1133,10 @@ struct CardDetailView: View {
                 HStack {
                     Text("Assumed grading fee").font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    TextField("Fee", value: $gradingFee, format: .currency(code: "USD"))
+                    // A typed amount: grading companies charge dollars, so the assumed fee is
+                    // typed and kept in dollars whatever the display currency (the math is in
+                    // dollars too, and only its results are converted).
+                    TextField("Fee", value: $gradingFee, format: .currency(code: Currency.usd.code))
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .font(.caption.monospacedDigit())
@@ -1179,8 +1208,8 @@ private struct PriceTile: View {
         VStack(spacing: 2) {
             Text(label).font(.caption2).foregroundStyle(.secondary)
             if let value {
-                Text(value, format: .currency(code: "USD"))
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                MoneyText(money: MoneyContext.current.usd(value))
+                    .font(.subheadline.weight(.semibold))
             } else {
                 Text("—").font(.subheadline).foregroundStyle(.secondary)
             }

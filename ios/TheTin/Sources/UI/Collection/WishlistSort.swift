@@ -18,17 +18,21 @@ enum WishlistSort: String, CaseIterable, Identifiable {
 
 enum WishlistGrid {
     /// `prices` is raw USD market (nil = unpriced → sorts last for price-based orders);
+    /// `eurPrices` is Cardmarket's, for the on-sale test of euro targets (`marketForTarget`);
     /// `entries` carries priority/target/addedAt; `setDates` maps setId → release-date string.
     static func sorted(cards: [CardRecord], entries: [String: WantEntry],
-                       prices: [String: Double], setDates: [String: String],
+                       prices: [String: Double], eurPrices: [String: Double] = [:],
+                       setDates: [String: String],
                        by sort: WishlistSort) -> [CardRecord] {
         func price(_ c: CardRecord) -> Double? { prices[c.id] }
         func entry(_ c: CardRecord) -> WantEntry { entries[c.id] ?? WantEntry() }
         // (0, discount) for at/under-target cards (discount = price-target, more negative = deeper),
         // (1, 0) otherwise — so on-sale cards lead, deepest discount first.
         func onSaleKey(_ c: CardRecord) -> (Int, Double) {
-            guard let t = entry(c).targetUsd, let p = price(c), p <= t else { return (1, 0) }
-            return (0, p - t)
+            let e = entry(c)
+            guard let t = e.targetUsd, let p = e.marketForTarget(usd: price(c), eur: eurPrices[c.id]),
+                  p <= t else { return (1, 0) }
+            return (0, (p - t) / max(t, 0.01))
         }
         switch sort {
         case .priority:
@@ -58,8 +62,9 @@ enum WishlistGrid {
     }
 
     /// Market price is at or below target (needs both a target and a known price).
-    static func isOnSale(_ card: CardRecord, entry: WantEntry?, price: Double?) -> Bool {
-        guard let t = entry?.targetUsd, let p = price else { return false }
+    /// `price` is the dollar market, `eur` Cardmarket's; each target is held against its own.
+    static func isOnSale(_ card: CardRecord, entry: WantEntry?, price: Double?, eur: Double? = nil) -> Bool {
+        guard let t = entry?.targetUsd, let p = entry?.marketForTarget(usd: price, eur: eur) else { return false }
         return p <= t
     }
 
@@ -73,12 +78,13 @@ enum WishlistGrid {
     /// second key was the hunt's deadline; with no deadline, the longest-running hunt leads —
     /// it's the one you've been waiting on.
     static func huntSorted(cards: [CardRecord], entries: [String: WantEntry],
-                           prices: [String: Double]) -> [CardRecord] {
+                           prices: [String: Double], eurPrices: [String: Double] = [:]) -> [CardRecord] {
         struct Key { let ratio: Double; let addedAt: Date; let id: String }
         let keyed: [(CardRecord, Key)] = cards.compactMap { card in
             guard let e = entries[card.id], e.hunt != nil,
                   let target = e.targetUsd, target > 0 else { return nil }
-            let ratio = prices[card.id].map { $0 / target } ?? .greatestFiniteMagnitude
+            let ratio = e.marketForTarget(usd: prices[card.id], eur: eurPrices[card.id])
+                .map { $0 / target } ?? .greatestFiniteMagnitude
             return (card, Key(ratio: ratio, addedAt: e.addedAt, id: card.id))
         }
         return keyed.sorted { a, b in

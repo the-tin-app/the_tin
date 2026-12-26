@@ -38,8 +38,8 @@ enum WidgetShared {
 
     /// The tin-total currency style the Collection header uses: cents under $1000, whole dollars
     /// at/above. Extracted here so the widget renders the exact same string as the app.
-    static func tinCurrency(_ value: Double) -> FloatingPointFormatStyle<Double>.Currency {
-        FloatingPointFormatStyle<Double>.Currency(code: "USD")
+    static func tinCurrency(_ value: Double, code: String = "USD") -> FloatingPointFormatStyle<Double>.Currency {
+        FloatingPointFormatStyle<Double>.Currency(code: code)
             .precision(.fractionLength(value < 1000 ? 2 : 0))
     }
 
@@ -72,4 +72,15 @@ struct WidgetSnapshot: Codable, Equatable {
     /// Collecting mode (#198): the widget shows the card count instead of a value, and no change
     /// or sparkline. Optional so a snapshot written before this existed still decodes.
     var hidesPrices: Bool? = nil
+    /// ISO code of `totalValue` and `sparkline` — the app's display currency. nil means USD, which
+    /// every snapshot written before the currency switch is.
+    var currency: String? = nil
+    /// True when the total was converted at the exchange rate; the widget then marks it "≈".
+    var converted: Bool? = nil
+
+    var currencyCode: String { currency ?? "USD" }
+    /// The total as the widget prints it, "≈ " included when converted.
+    var totalText: String {
+        (converted == true ? "≈ " : "") + totalValue.formatted(WidgetShared.tinCurrency(totalValue, code: currencyCode))
+    }
 }

@@ -5,7 +5,9 @@ import TipKit
 /// which no-ops if the card isn't wanted, so this is only presented for wanted cards.
 struct WishlistEditSheet: View {
     let card: CardRecord
-    let price: Double?
+    /// The card's catalog prices: the dollar market and Cardmarket's euros, so the sheet can show
+    /// and seed the market in whichever currency the target is typed in.
+    let price: PriceRecord?
     let wants: WantsModel
     /// Open with Hunting already on and a budget seeded from market price.
     ///
@@ -21,6 +23,9 @@ struct WishlistEditSheet: View {
     @State private var notes = ""
     @State private var hunting = false
     @State private var minCondition: CardCondition = .hp
+    @State private var targetCurrency: Currency = .usd
+    /// The currency the target is typed in. An existing target keeps its own; a new one starts in
+    /// the display currency. Saved on the entry (`WantEntry.currency`).
     @FocusState private var targetFocused: Bool
 
     /// Conditions offered as a floor. DMG is absent on purpose: "I'll take a damaged one"
@@ -65,9 +70,10 @@ struct WishlistEditSheet: View {
                         CardImageView(card: card, quality: "low").frame(width: 56)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(card.name).font(.headline).lineLimit(2)
-                            if let price {
-                                Text("Market \(price, format: .currency(code: "USD"))")
+                            if let market = MoneyContext.current.market(price) {
+                                Text("Market \(MoneyContext.current.text(market))")
                                     .font(.caption).foregroundStyle(.secondary)
+                                    .accessibilityLabel("Market \(MoneyContext.current.spoken(market))")
                             }
                         }
                     }
@@ -82,10 +88,20 @@ struct WishlistEditSheet: View {
                     }
                     .pickerStyle(.segmented)
                 }
-                Section("Price target (USD)") {
+                Section {
                     TextField("e.g. 25.00", text: $targetText)
                         .keyboardType(.decimalPad)
                         .focused($targetFocused)
+                    Picker("Currency", selection: $targetCurrency) {
+                        ForEach(Currency.allCases) { Text($0.label).tag($0) }
+                    }
+                } header: {
+                    Text("Price target (\(targetCurrency.code))")
+                } footer: {
+                    // The alert compares with the price in this currency only, so say which.
+                    Text(targetCurrency == .eur
+                         ? "Compared with Cardmarket's euro price."
+                         : "Compared with the dollar market price.")
                 }
                 Section("Notes") {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(1...4)
@@ -150,6 +166,7 @@ struct WishlistEditSheet: View {
         let e = wants.entry(card.id) ?? WantEntry()
         priority = e.priority
         targetText = e.targetUsd.map { String(format: "%.2f", $0) } ?? ""
+        targetCurrency = e.targetUsd == nil ? MoneyContext.current.display : e.currencyValue
         notes = e.notes
         // A stored hunt is a live hunt now — there is no expiry to test.
         if let h = e.hunt {
@@ -159,7 +176,9 @@ struct WishlistEditSheet: View {
             hunting = true
             // Only seed a budget the entry doesn't already have — an existing target the user
             // typed outranks market price.
-            if targetText.isEmpty { targetText = Self.seedBudget(marketUsd: price) }
+            if targetText.isEmpty {
+                targetText = Self.seedBudget(marketUsd: targetCurrency == .eur ? price?.rawEur : price?.rawUsd)
+            }
             // No budget to seed (unpriced card) means the footer's "a hunt needs a budget"
             // is the next thing to read, so put the cursor where it points.
             if budget == nil { targetFocused = true }
@@ -172,6 +191,8 @@ struct WishlistEditSheet: View {
         wants.update(card.id) { e in
             e.priority = priority
             e.targetUsd = target
+            // Dollars are never written, so a dollar target stays byte-identical.
+            e.currency = target == nil ? nil : targetCurrency.stored
             e.notes = cleanNotes
             // A hunt without a budget has no search ceiling and nothing for `huntSorted` to
             // rank, so don't store one.

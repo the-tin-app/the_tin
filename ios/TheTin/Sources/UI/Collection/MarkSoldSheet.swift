@@ -12,8 +12,10 @@ struct MarkSoldSheet: View {
     let entry: CollectionEntry
     /// Current market value of the row, when the catalog can price it exactly — shown so you can
     /// see what you got against what it was worth, at the moment you type the number.
-    var marketValue: Double?
-    let onSave: (Date, Double?) async -> Void
+    /// In the display currency.
+    var marketValue: Money?
+    /// Date, amount, and the currency the amount was typed in.
+    let onSave: (Date, Double?, Currency) async -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var soldAt = Date()
@@ -21,6 +23,8 @@ struct MarkSoldSheet: View {
     @FocusState private var amountFocused: Bool
 
     private var amount: Double? { EntryFormView.parseAmount(amountText) }
+    /// The copy's own currency once it has an amount (paid, fee); else the display currency.
+    private var currency: Currency { entry.typingCurrency(display: MoneyContext.current.display) }
 
     var body: some View {
         Form {
@@ -30,7 +34,7 @@ struct MarkSoldSheet: View {
             }
             Section {
                 DatePicker("Gone on", selection: $soldAt, displayedComponents: .date)
-                TextField("What you got (USD)", text: $amountText)
+                TextField("What you got (\(currency.code))", text: $amountText)
                     .keyboardType(.decimalPad)
                     .focused($amountFocused)
             } footer: {
@@ -40,17 +44,18 @@ struct MarkSoldSheet: View {
             }
             if let paid = entry.pricePaid, paid > 0, let amount, amount > 0 {
                 Section {
-                    LabeledContent("You paid", value: paid.formatted(.currency(code: "USD")))
+                    // Paid and got are both typed in the copy's currency: compared as typed.
+                    LabeledContent("You paid", value: MoneyFormat.plain(paid, currency))
                     let change = amount - paid
                     LabeledContent("Realised") {
-                        Text("\(change >= 0 ? "+" : "−")\(abs(change), format: .currency(code: "USD"))")
+                        Text("\(change >= 0 ? "+" : "−")\(MoneyFormat.plain(abs(change), currency))")
                             .foregroundStyle(change >= 0 ? Color.statusPositive : Color.statusNegative)
                             .monospacedDigit()
                     }
                 }
             } else if let marketValue {
                 Section {
-                    LabeledContent("Market value", value: marketValue.formatted(.currency(code: "USD")))
+                    LabeledContent("Market value", value: MoneyContext.current.text(marketValue))
                 }
             }
             Section {
@@ -64,7 +69,7 @@ struct MarkSoldSheet: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     Task {
-                        await onSave(soldAt, amount)
+                        await onSave(soldAt, amount, currency)
                         dismiss()
                     }
                 }

@@ -13,7 +13,7 @@ struct ShowModeView: View {
     @State private var seller = ""
     @State private var excluded: Set<String> = []
     @State private var buying = false
-    @State private var markets: [String: Double] = [:]
+    @State private var records: [String: PriceRecord] = [:]
 
     private var lines: [ScanDraft] { staging.drafts.filter { !excluded.contains($0.id) } }
     private var budget: Double? { EntryFormView.parseAmount(budgetText) }
@@ -26,7 +26,9 @@ struct ShowModeView: View {
                     ForEach(ShowMath.percents, id: \.self) { Text("\($0)%").tag($0) }
                 }
                 .pickerStyle(.segmented)
-                TextField("Cash budget (USD)", text: $budgetText).keyboardType(.decimalPad)
+                // The deal runs in the display currency: the budget is typed in it, and what you
+                // pay is saved in it on each card.
+                TextField("Cash budget (\(MoneyContext.current.display.code))", text: $budgetText).keyboardType(.decimalPad)
             }
             Section {
                 LabeledContent("Market", value: usd(totals.market))
@@ -81,18 +83,28 @@ struct ShowModeView: View {
         .task(id: staging.drafts.map(\.cardId)) { loadMarkets() }
     }
 
-    /// A dollar market is an English card's; a card in another language gets no dollar offer ("—")
-    /// rather than one priced off the English printing.
-    private func market(_ d: ScanDraft) -> Double? {
-        guard d.languageValue == .en else { return nil }
-        return markets[d.cardId] ?? d.priceUsdSnapshot
+    /// One card's market in the display currency. English: the raw market (Cardmarket's own in
+    /// euros), else the scan's snapshot. Another language: Cardmarket's all-languages euro price —
+    /// never the English printing's dollar price. nil when it can't be brought into the display
+    /// currency (a euro price with no rate yet, in dollars): unpriced, "—", not counted.
+    private func marketMoney(_ d: ScanDraft) -> Money? {
+        let ctx = MoneyContext.current
+        let p = records[d.cardId]
+        guard d.languageValue == .en else { return ctx.eur(p?.rawEur) }
+        return ctx.market(p) ?? ctx.usd(d.priceUsdSnapshot)
     }
+    private func market(_ d: ScanDraft) -> Double? { marketMoney(d)?.only(MoneyContext.current.display) }
+    /// Any figure on the screen converted at the rate.
+    private var converted: Bool { lines.contains { marketMoney($0)?.converted == true } }
     private func name(_ d: ScanDraft) -> String { (try? store.card(id: d.cardId))?.name ?? d.cardId }
-    private func usd(_ v: Double) -> String { v.formatted(.currency(code: "USD")) }
+    /// An amount in the display currency, "≈" when any market on the table was converted.
+    private func usd(_ v: Double) -> String {
+        (converted ? "≈ " : "") + MoneyFormat.plain(v, MoneyContext.current.display)
+    }
 
     private func loadMarkets() {
         let ids = Array(Set(staging.drafts.map(\.cardId)))
-        markets = ((try? store.prices(cardIds: ids)) ?? [:]).compactMapValues(\.rawUsd)
+        records = (try? store.prices(cardIds: ids)) ?? [:]
     }
 
     private func buy() {
@@ -100,13 +112,15 @@ struct ShowModeView: View {
         let deal = lines
         let pct = percent
         let from = seller.trimmingCharacters(in: .whitespaces)
+        let currency = MoneyContext.current.display
         Task {
             var bought: [String] = []
             for d in deal {
                 var draft = d
                 draft.acquiredVia = .bought
                 guard await collection.commitScan(draft, to: .tin, pricePaid: ShowMath.offer(market: market(d), percent: pct, qty: d.qty),
-                                                  acquiredAt: Date(), acquiredFrom: from.isEmpty ? nil : from) else { continue }
+                                                  acquiredAt: Date(), acquiredFrom: from.isEmpty ? nil : from,
+                                                  currency: currency) else { continue }
                 bought.append(d.id)
             }
             for id in bought { staging.remove(id: id) }

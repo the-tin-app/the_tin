@@ -66,7 +66,7 @@ struct CardQuickActions: ViewModifier {
         if let wants {
             WishlistEditSheet(
                 card: card,
-                price: (try? store?.prices(cardIds: [card.id]))?[card.id]?.rawUsd,
+                price: (try? store?.prices(cardIds: [card.id]))?[card.id],
                 wants: wants,
                 armHunt: true)
         }

@@ -40,7 +40,7 @@ final class CollectionModel {
     /// not pay for it on every entries-stream emission.
     private(set) var sealedProducts: [Int: SealedProduct] = [:]
     /// What the sealed you own is worth, in the same best-effort terms as `tinValue`.
-    private(set) var sealedValue: (total: Double, priced: Int, boxes: Int) = (0, 0, 0)
+    private(set) var sealedValue: (total: Money, priced: Int, boxes: Int) = (.zero, 0, 0)
     private(set) var prices: [String: PriceRecord] = [:]
     private(set) var variantsByCard: [String: [VariantPrice]] = [:]
     private(set) var conditionsByCard: [String: [ConditionPrice]] = [:]
@@ -54,13 +54,21 @@ final class CollectionModel {
     /// entries is 200k filter steps to draw one list), and `tradeLink` called `tradeEntries`,
     /// which SORTS the trade subset, purely to render its count. They change exactly when the
     /// entries stream fires or the catalog is swapped, which is where they're now computed.
-    private(set) var valuesByGroup: [String: (total: Double, pricedCards: Int, totalCards: Int)] = [:]
-    private(set) var tinValue: (total: Double, pricedCards: Int, totalCards: Int) = (0, 0, 0)
+    ///
+    /// In the display currency (`MoneyContext`), copies in every language included; recomputed
+    /// when the currency or the saved rate changes (`observeCurrency`).
+    private(set) var valuesByGroup: [String: (total: Money, pricedCards: Int, totalCards: Int)] = [:]
+    private(set) var tinValue: (total: Money, pricedCards: Int, totalCards: Int) = (.zero, 0, 0)
+    /// The tin total in dollars, English copies only — the figure the portfolio series and the
+    /// widget are built on, which have no other-language or euro history to draw.
+    private(set) var tinValueUsd: Double = 0
+    /// The context the cached values were computed in.
+    private(set) var moneyContext: MoneyContext = .dollars
     /// Copies you've marked as available to trade, most valuable first — your spares are the
     /// currency of this hobby, and the app had no notion of them.
     private(set) var tradeEntries: [CollectionEntry] = []
     /// What the trade list is worth, in the same best-effort terms as the tin total.
-    private(set) var tradeValue: (total: Double, pricedCards: Int, totalCards: Int) = (0, 0, 0)
+    private(set) var tradeValue: (total: Money, pricedCards: Int, totalCards: Int) = (.zero, 0, 0)
     /// Whether the entries stream has delivered at least once. `entries` starts empty and is
     /// filled asynchronously, so `entries.isEmpty` on its own cannot tell "you own nothing" from
     /// "we haven't read the file yet".
@@ -93,6 +101,22 @@ final class CollectionModel {
         self.repository = repository
         self.store = store
         self.portfolio = PortfolioModel(store: store)
+        moneyContext = MoneyContext.current
+        observeCurrency()
+    }
+
+    /// Re-total when the display currency or the saved rate changes — a Settings switch, or a rate
+    /// arriving after the screen first drew without one.
+    private func observeCurrency() {
+        withObservationTracking { _ = Currencies.shared.context } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.moneyContext = MoneyContext.current
+                self.recomputeValues()
+                self.reloadSealedValue()
+                self.observeCurrency()
+            }
+        }
     }
 
     func start() async {
@@ -137,7 +161,7 @@ final class CollectionModel {
     private func reloadSealedProducts() {
         guard !allSealed.isEmpty else {
             sealedProducts = [:]
-            sealedValue = (0, 0, 0)
+            sealedValue = (Money(0, moneyContext.display), 0, 0)
             return
         }
         // Keyed off `allSealed`, not `sealed`: a SOLD box still needs its product name for the
@@ -146,7 +170,13 @@ final class CollectionModel {
         let all = (try? store.allSealedProducts()) ?? []
         sealedProducts = Dictionary(uniqueKeysWithValues:
             all.filter { wanted.contains($0.tcgplayerId) }.map { ($0.tcgplayerId, $0) })
-        sealedValue = sealed.marketValue(products: sealedProducts)
+        reloadSealedValue()
+    }
+
+    /// Sealed prices are dollars: converted (and marked) in euros.
+    private func reloadSealedValue() {
+        let v = sealed.marketValue(products: sealedProducts)
+        sealedValue = (moneyContext.money(v.total, .usd), v.priced, v.boxes)
     }
 
     /// The catalog artifact was swapped under the live store (daily update installed
@@ -191,6 +221,10 @@ final class CollectionModel {
         valuesByGroup = byGroup.mapValues { totalValue($0) }
         recomputeSmartMembers()
         tinValue = totalValue(entries)
+        tinValueUsd = GroupStats.totalValue(entries: entries, prices: prices,
+                                            variantsByCard: variantsByCard, conditionsByCard: conditionsByCard,
+                                            matrixByCard: matrixByCard,
+                                            gradedByPrintingByCard: gradedByPrintingByCard).total
         let forTrade = entries.filter(\.isForTrade)
         tradeEntries = GroupStats.sortedByValueDescending(
             entries: forTrade, prices: prices,
@@ -200,10 +234,11 @@ final class CollectionModel {
     }
 
     /// `GroupStats.totalValue` with this model's price tables already threaded in.
-    private func totalValue(_ entries: [CollectionEntry]) -> (total: Double, pricedCards: Int, totalCards: Int) {
-        GroupStats.totalValue(entries: entries, prices: prices,
+    private func totalValue(_ entries: [CollectionEntry]) -> (total: Money, pricedCards: Int, totalCards: Int) {
+        GroupStats.totalMoney(entries: entries, prices: prices,
                               variantsByCard: variantsByCard, conditionsByCard: conditionsByCard,
-                              matrixByCard: matrixByCard, gradedByPrintingByCard: gradedByPrintingByCard)
+                              matrixByCard: matrixByCard, gradedByPrintingByCard: gradedByPrintingByCard,
+                              ctx: moneyContext)
     }
 
     func entries(in groupId: String) -> [CollectionEntry] {
@@ -258,21 +293,27 @@ final class CollectionModel {
                                      matrix: matrix, gradedByPrinting: gradedByPrinting)
     }
 
-    /// A non-English copy's Cardmarket euro price (nil for English copies) — see `GroupStats.euroValue`.
-    func euroValue(_ entry: CollectionEntry) -> Double? {
-        GroupStats.euroValue(entry, price: prices[entry.cardId])
-    }
-
-    /// Cards in other languages that a dollar total leaves out: one divider's, or the whole tin's
-    /// when `groupId` is nil.
-    func otherLanguageCards(inGroup groupId: String?) -> Int {
-        (groupId.map { id in entries.filter { $0.groupId == id } } ?? entries).otherLanguageCardCount
+    /// What a row shows for one entry: `entryValue`'s exactness rule, in the display currency,
+    /// any language (`GroupStats.entryMoney`).
+    func entryMoney(_ entry: CollectionEntry) -> Money? {
+        let variants = variantsByCard[entry.cardId] ?? []
+        let conditions = conditionsByCard[entry.cardId] ?? []
+        let matrix = matrixByCard[entry.cardId] ?? []
+        let graded = gradedByPrintingByCard[entry.cardId] ?? []
+        if entry.languageValue == .en,
+           !GroupStats.isPricedExactly(entry, price: prices[entry.cardId], variants: variants,
+                                       conditions: conditions, matrix: matrix, gradedByPrinting: graded) {
+            return nil
+        }
+        return GroupStats.entryMoney(entry, price: prices[entry.cardId], variants: variants,
+                                     conditions: conditions, matrix: matrix, gradedByPrinting: graded,
+                                     ctx: moneyContext)
     }
 
     /// A divider's value. Served from `valuesByGroup`; a divider with no entries has no bucket
     /// and reads as zero, which is what an empty divider is worth.
-    func groupValue(_ groupId: String) -> (total: Double, pricedCards: Int, totalCards: Int) {
-        valuesByGroup[groupId] ?? (0, 0, 0)
+    func groupValue(_ groupId: String) -> (total: Money, pricedCards: Int, totalCards: Int) {
+        valuesByGroup[groupId] ?? (Money(0, moneyContext.display), 0, 0)
     }
 
     /// The catalog's price date — prices always carry their as-of stamp (Caption Ledger Rule).
@@ -300,7 +341,12 @@ final class CollectionModel {
     func publishWidgetSnapshot() {
         guard widgetWriter != nil else { return }
         widgetSnapshotTask?.cancel()
-        let v = tinValue
+        // The widget prints one number: the tin total when it is one amount in the display
+        // currency; otherwise (no rate yet, two currencies) the dollar total of English copies.
+        let shown: (value: Double, currency: Currency, converted: Bool) =
+            tinValue.total.single.map { ($0.value, $0.currency, tinValue.total.converted) }
+            ?? (tinValueUsd, .usd, false)
+        let seriesFactor: Double? = shown.currency == .usd ? 1 : moneyContext.seriesFactor
         let entries = self.entries
         let prices = self.prices
         let variantsByCard = self.variantsByCard
@@ -325,18 +371,21 @@ final class CollectionModel {
                 if let base = series.points.last(where: { $0.date <= cutoff }), base.value > 0 {
                     delta7d = (last.value - base.value) / base.value
                 }
-                sparkline = series.points.suffix(12).map(\.value)
+                // The series is dollars; in euros it is drawn at today's rate, or not at all.
+                sparkline = seriesFactor.map { k in series.points.suffix(12).map { $0.value * k } }
             }
             await MainActor.run {
                 guard !Task.isCancelled else { return }
                 self?.widgetWriter?.schedule(WidgetSnapshot(
-                    totalValue: v.total,
+                    totalValue: shown.value,
                     cardCount: entries.cardCount,
                     delta7d: delta7d,
                     sparkline: sparkline,
                     asOf: asOf,
                     updatedAt: Date(),
-                    hidesPrices: CollectingMode.isOn ? true : nil))
+                    hidesPrices: CollectingMode.isOn ? true : nil,
+                    currency: shown.currency == .usd ? nil : shown.currency.code,
+                    converted: shown.converted ? true : nil))
             }
         }
     }
@@ -808,10 +857,14 @@ final class CollectionModel {
     ///
     /// Undoable through the same six-second toast as a delete, because the two gestures sit next
     /// to each other and one of them used to be the only option.
-    func markSold(_ entry: CollectionEntry, on date: Date, for amount: Double?) async {
+    func markSold(_ entry: CollectionEntry, on date: Date, for amount: Double?,
+                  currency: Currency = .usd) async {
         var sold = entry
         sold.soldAt = date
         sold.soldFor = amount
+        // The amount is typed in the copy's own currency once it has one; a copy with no amounts
+        // yet takes the one it was typed in (dollars are never written).
+        if amount != nil, !entry.hasTypedAmount { sold.currency = currency.stored }
         // The copy is gone, so it can't still be on offer — leaving the flag would keep it on a
         // trade list you'd bring to a meetup.
         sold.forTrade = nil
@@ -890,7 +943,8 @@ final class CollectionModel {
             next += d.qty
             var draft = d
             draft.acquiredVia = .pulled
-            if await commitScan(draft, to: .tin, pricePaid: paid, acquiredAt: date, openedFrom: opened.id) {
+            if await commitScan(draft, to: .tin, pricePaid: paid, acquiredAt: date, openedFrom: opened.id,
+                                currency: box.currencyValue) {
                 filed.insert(d.id)
             }
         }
@@ -975,7 +1029,7 @@ final class CollectionModel {
     /// caller can keep the draft in staging and let the user retry. `.tin` = ungrouped (groupId "").
     func commitScan(_ draft: ScanDraft, to destination: RouteDestination,
                     pricePaid: Double? = nil, acquiredAt: Date? = nil, acquiredFrom: String? = nil,
-                    openedFrom: String? = nil) async -> Bool {
+                    openedFrom: String? = nil, currency: Currency = .usd) async -> Bool {
         let groupId: String
         switch destination {
         case .group(let id): groupId = id
@@ -995,6 +1049,9 @@ final class CollectionModel {
                                     centering: draft.centering)
         entry.openedFrom = openedFrom
         entry.language = draft.languageValue.stored
+        // `pricePaid` is in `currency` (a pull's share of a euro box is euros); dollars and a copy
+        // with no amount write nothing.
+        entry.currency = pricePaid == nil ? nil : currency.stored
         // Same merge rule as every other add path, but this one keeps its own error handling:
         // the review screen re-presents the failure and keeps the draft, so `write`'s global
         // alert would double up on it.
@@ -1587,27 +1644,27 @@ struct CollectionView: View {
         // This is the one place the two are shown as one figure — and it has to be, because
         // tapping it opens the Portfolio, which totals them together.
         let total = v.total + model.sealedValue.total
+        let ctx = MoneyContext.current
+        let fraction = MoneyFormat.compactFraction(total)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Text(total, format: WidgetShared.tinCurrency(total))
+                Text(ctx.text(total, fraction: fraction))
                     .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .monospacedDigit()
-                    .animatedNumber(total)
+                    .animatedNumber(total.single?.value ?? 0)
                 Image(systemName: "chevron.right")
                     .font(.body.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .background { navLink(PortfolioRoute()) }
-            .accessibilityLabel("Tin value, \(total.formatted(.currency(code: "USD").precision(.fractionLength(0))))")
+            .accessibilityLabel("Tin value, \(ctx.spoken(total, fraction: 0))")
             .accessibilityHint("Shows portfolio value history")
             Text("\(v.totalCards) cards in your tin · \(v.pricedCards) of \(v.totalCards) priced")
                 .font(.footnote).foregroundStyle(.secondary)
-            if let line = CardLanguage.leftOutLine(model.otherLanguageCards(inGroup: nil)) {
-                Text(line).font(.footnote).foregroundStyle(.secondary)
-            }
             if model.sealedValue.boxes > 0 {
                 Text("plus ^[\(model.sealedValue.boxes) sealed box](inflect: true)")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            ConversionNote(money: total)
             if let asOf = model.priceAsOf {
                 AsOfLabel(date: asOf)
             }
@@ -1847,8 +1904,7 @@ struct CollectionView: View {
                         card: try? store.card(id: entry.cardId),
                         entry: entry,
                         dividerName: dividerName(entry),
-                        value: model.entryValue(entry),
-                        euro: model.euroValue(entry))
+                        value: model.entryMoney(entry))
                 }
                 // Reveal-then-tap IS the confirmation (Notes/Reminders): a dialog after the swipe
                 // made the row vanish, come back, and ask again. No full swipe, so it can't fire
@@ -1964,7 +2020,7 @@ struct TinRiffleRow: View {
     let color: Color
     let cards: [CardRecord]   // distinct, newest first
     let count: Int
-    let value: Double
+    let value: Money
     @Environment(\.hidesPrices) private var hidesPrices
 
     private var overflow: Int { max(0, count - cards.count) }
@@ -1976,7 +2032,7 @@ struct TinRiffleRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(count) \(count == 1 ? "card" : "cards")"
-                            + (hidesPrices ? "" : ", \(value.formatted(.currency(code: "USD").precision(.fractionLength(0))))"))
+                            + (hidesPrices ? "" : ", \(MoneyContext.current.spoken(value, fraction: 0))"))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -1999,10 +2055,10 @@ struct TinRiffleRow: View {
                 Text("\(count) \(count == 1 ? "card" : "cards")")
                     .font(.caption2).foregroundStyle(.secondary)
                 if !hidesPrices {
-                    Text(value, format: .currency(code: "USD").precision(.fractionLength(0)))
+                    Text(MoneyContext.current.text(value, fraction: 0))
                         .font(.system(.subheadline, design: .rounded).weight(.bold))
                         .monospacedDigit()
-                        .animatedNumber(value)
+                        .animatedNumber(value.single?.value ?? 0)
                 }
             }
             riffle

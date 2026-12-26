@@ -25,7 +25,32 @@ enum PriceAlerts {
     struct Crossing: Equatable {
         let cardId: String
         let target: Double
+        /// The new price, in `currency` — the target's own. Named for the dollar case it began as.
         let newUsd: Double
+        var currency: Currency = .usd
+    }
+
+    /// A wishlist target and the currency it was typed in.
+    struct Target: Equatable {
+        let amount: Double
+        let currency: Currency
+    }
+
+    /// Targets split by currency, each compared only with the price in its own currency: a euro
+    /// target against Cardmarket's `raw_eur`, a dollar target against `raw_usd`. Nothing is
+    /// converted, so an alert can't fire on an exchange-rate move.
+    static func crossings(oldUsd: [String: Double], newUsd: [String: Double],
+                          oldEur: [String: Double]?, newEur: [String: Double],
+                          targets: [String: Target], changedBasis: Set<String> = []) -> [Crossing] {
+        let usd = crossings(old: oldUsd, new: newUsd,
+                            targets: targets.filter { $0.value.currency == .usd }.mapValues(\.amount),
+                            changedBasis: changedBasis)
+        // Euro prices have no printing basis to flip, and a snapshot from before euro targets has
+        // no euro prices — no previous price, no crossing, as for a newly added card.
+        let eur = crossings(old: oldEur ?? [:], new: newEur,
+                            targets: targets.filter { $0.value.currency == .eur }.mapValues(\.amount))
+            .map { Crossing(cardId: $0.cardId, target: $0.target, newUsd: $0.newUsd, currency: .eur) }
+        return (usd + eur).sorted { ($0.newUsd / $0.target, $0.cardId) < ($1.newUsd / $1.target, $1.cardId) }
     }
 
     /// Cards that crossed their target between two snapshots.
@@ -59,17 +84,21 @@ enum PriceAlerts {
         if crossings.count <= 3 {
             return crossings.map { c in
                 Alert(title: "\(name(c)) is at your price",
-                      body: "Market price \(usd(c.newUsd)). Your target was \(usd(c.target)).")
+                      body: "Market price \(amount(c.newUsd, c.currency)). Your target was \(amount(c.target, c.currency)).")
             }
         }
-        let top = crossings.prefix(3).map { "\(name($0)) \(usd($0.newUsd))" }
+        let top = crossings.prefix(3).map { "\(name($0)) \(amount($0.newUsd, $0.currency))" }
         return [Alert(title: "\(crossings.count) wishlist cards are at your price",
                       body: top.joined(separator: ", ") + ", …")]
     }
 
     /// "$210" for whole dollars, "$3.75" otherwise.
-    static func usd(_ value: Double) -> String {
-        value == value.rounded() ? "$\(Int(value))" : String(format: "$%.2f", value)
+    static func usd(_ value: Double) -> String { amount(value, .usd) }
+
+    /// "$210" / "€3.75" — whole amounts without cents. The symbol leads in both, as elsewhere in
+    /// the app, so an alert reads the same in either currency.
+    static func amount(_ value: Double, _ currency: Currency) -> String {
+        value == value.rounded() ? "\(currency.symbol)\(Int(value))" : String(format: "\(currency.symbol)%.2f", value)
     }
 
     /// What the last check saw. `printings` is a true Optional (not a defaulted property) so a
@@ -80,6 +109,9 @@ enum PriceAlerts {
         var asOf: String?
         var prices: [String: Double]
         var printings: [String: String]?
+        /// Cardmarket euro prices, for euro targets. Optional: a snapshot written before euro
+        /// targets existed decodes, and its euro side reads as "no previous price".
+        var eurPrices: [String: Double]?
     }
 
     /// Cards whose quoted printing differs between the old and new snapshot.
@@ -136,12 +168,16 @@ final class PriceAlertsService {
 
         let records = (try? store.prices(cardIds: Array(wants.keys))) ?? [:]
         let newPrices = records.compactMapValues(\.rawUsd)
+        let newEur = records.compactMapValues(\.rawEur)
         let newPrintings = records.compactMapValues(\.rawPrinting)
 
         var posted: [PriceAlerts.Alert] = []
         if isEnabled(), let old = loadSnapshot(), old.catalogVersion != version {
+            let targets = wants.compactMapValues { w in
+                w.targetUsd.map { PriceAlerts.Target(amount: $0, currency: w.currencyValue) }
+            }
             let crossings = PriceAlerts.crossings(
-                old: old.prices, new: newPrices, targets: wants.compactMapValues(\.targetUsd),
+                oldUsd: old.prices, newUsd: newPrices, oldEur: old.eurPrices, newEur: newEur, targets: targets,
                 changedBasis: PriceAlerts.changedBasis(oldPrintings: old.printings, newPrintings: newPrintings))
             let names = ((try? store.cards(ids: crossings.map(\.cardId))) ?? [])
                 .reduce(into: [String: String]()) { $0[$1.id] = $1.name }
@@ -149,7 +185,7 @@ final class PriceAlertsService {
             for alert in posted { await notifier.post(title: alert.title, body: alert.body) }
         }
         save(PriceAlerts.Snapshot(catalogVersion: version, asOf: (try? store.priceAsOf()) ?? nil,
-                                  prices: newPrices, printings: newPrintings))
+                                  prices: newPrices, printings: newPrintings, eurPrices: newEur))
         return posted
     }
 }

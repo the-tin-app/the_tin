@@ -9,6 +9,10 @@ struct PriceHistoryChart: View {
     /// Portfolio screen hides this and owns its own range control (its stat row needs the
     /// selected range). Defaults to true so card detail is unchanged.
     var showsRangePicker: Bool = true
+    /// The currency the points are already in (the caller scales them; see `SeriesDisplay`).
+    var currency: Currency = .usd
+    /// The points were converted at the exchange rate: the callout says "≈".
+    var converted: Bool = false
     @State private var range: TimeRange = .all
     @State private var selectedDate: Date?
 
@@ -107,7 +111,7 @@ struct PriceHistoryChart: View {
             ForEach(visible) { s in
                 if s.id == visible.first?.id {
                     ForEach(s.points) { p in
-                        AreaMark(x: .value("Date", p.date), y: .value("USD", p.value))
+                        AreaMark(x: .value("Date", p.date), y: .value("Price", p.value))
                             .foregroundStyle(.linearGradient(
                                 colors: [color(s.name).opacity(0.25), .clear],
                                 startPoint: .top, endPoint: .bottom))
@@ -118,7 +122,7 @@ struct PriceHistoryChart: View {
                 // as a stray connector between the last point of one series and the first of
                 // the next, all in a single color).
                 ForEach(s.points) { p in
-                    LineMark(x: .value("Date", p.date), y: .value("USD", p.value),
+                    LineMark(x: .value("Date", p.date), y: .value("Price", p.value),
                              series: .value("Series", s.name))
                         .foregroundStyle(color(s.name))
                         .interpolationMethod(.monotone)
@@ -142,7 +146,7 @@ struct PriceHistoryChart: View {
                 AxisGridLine()
                 AxisValueLabel {
                     if let v = value.as(Double.self) {
-                        Text(v, format: .currency(code: "USD").precision(.fractionLength(0)))
+                        Text(MoneyFormat.plain(v, currency, fraction: 0))
                             .monospacedDigit()
                     }
                 }
@@ -158,7 +162,7 @@ struct PriceHistoryChart: View {
             ForEach(sel.values, id: \.name) { v in
                 HStack(spacing: 4) {
                     if sel.values.count > 1 { Circle().fill(v.color).frame(width: 6, height: 6) }
-                    Text(v.value, format: .currency(code: "USD")).font(.caption.weight(.semibold))
+                    Text((converted ? "≈ " : "") + MoneyFormat.plain(v.value, currency)).font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.primary)
                 }

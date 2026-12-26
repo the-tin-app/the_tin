@@ -9,10 +9,10 @@ struct Sparkline: View {
 
     var body: some View {
         Chart(points) { p in
-            AreaMark(x: .value("Date", p.date), y: .value("USD", p.value))
+            AreaMark(x: .value("Date", p.date), y: .value("Price", p.value))
                 .foregroundStyle(.linearGradient(colors: [color.opacity(0.3), .clear],
                                                  startPoint: .top, endPoint: .bottom))
-            LineMark(x: .value("Date", p.date), y: .value("USD", p.value))
+            LineMark(x: .value("Date", p.date), y: .value("Price", p.value))
                 .foregroundStyle(color)
                 .interpolationMethod(.monotone)
         }

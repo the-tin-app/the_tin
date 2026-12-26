@@ -65,8 +65,8 @@ final class DiscoverModel {
         case .forYou:
             return shelfCaptions[card.id]
         case .chase:
-            guard let usd = (try? store.price(cardId: card.id))?.rawUsd else { return nil }
-            return lastInputs?.hidesPrices == true ? "Chase" : "Chase · " + usd.formatted(.currency(code: "USD"))
+            guard let market = MoneyContext.current.market(try? store.price(cardId: card.id)) else { return nil }
+            return lastInputs?.hidesPrices == true ? "Chase" : "Chase · " + MoneyContext.current.text(market)
         case .fullArt:
             return card.rarity
         }

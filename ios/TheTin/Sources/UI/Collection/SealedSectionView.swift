@@ -10,7 +10,8 @@ import SwiftUI
 /// The caller renders these directly into the tin's `List` (not wrapped in a container view), so
 /// each row keeps its own swipe actions — `.swipeActions` only works on a direct child of a List.
 struct SealedSectionHeader: View {
-    let value: (total: Double, priced: Int, boxes: Int)
+    /// In the display currency: sealed prices are dollars, converted and marked in euros.
+    let value: (total: Money, priced: Int, boxes: Int)
     @Environment(\.hidesPrices) private var hidesPrices
 
     var body: some View {
@@ -21,10 +22,9 @@ struct SealedSectionHeader: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !hidesPrices {
-                    Text(value.total, format: .currency(code: "USD").precision(.fractionLength(0)))
+                    MoneyText(money: value.total, fraction: 0)
                         .font(.system(.subheadline, design: .rounded).weight(.bold))
-                        .monospacedDigit()
-                        .animatedNumber(value.total)
+                        .animatedNumber(value.total.single?.value ?? 0)
                 }
             }
             // Coverage stated whenever it's partial, for the same reason the card total states
@@ -66,10 +66,11 @@ struct SealedRow: View {
             Spacer(minLength: 8)
             // "—", never $0: a box this catalog can't price is unknown, not worthless.
             if !hidesPrices {
-                Text(value.map { $0.formatted(.currency(code: "USD").precision(.fractionLength(0))) } ?? "—")
+                Text(MoneyContext.current.usdText(value, fraction: 0))
                     .font(.system(.subheadline, design: .rounded).weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(value == nil ? .secondary : .primary)
+                    .accessibilityLabel(value == nil ? "no price" : MoneyContext.current.spoken(MoneyContext.current.usd(value), fraction: 0))
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)

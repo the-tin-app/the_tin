@@ -21,13 +21,16 @@ struct HuntingListView: View {
         let ids = wants.entries.filter { $0.value.hunt != nil }.map(\.key)
         let cards = (try? store.cards(ids: ids)) ?? []
         // compactMapValues: a null raw_usd (EUR/graded only) is treated as unpriced, not $0.
-        let rawUsd = ((try? store.prices(cardIds: ids)) ?? [:]).compactMapValues(\.rawUsd)
+        let records = (try? store.prices(cardIds: ids)) ?? [:]
+        let rawUsd = records.compactMapValues(\.rawUsd)
+        let rawEur = records.compactMapValues(\.rawEur)
         let setsById = Dictionary(uniqueKeysWithValues:
             ((try? store.sets()) ?? []).map { ($0.id, $0) })
-        let hunting = WishlistGrid.huntSorted(cards: cards, entries: wants.entries, prices: rawUsd)
+        let hunting = WishlistGrid.huntSorted(cards: cards, entries: wants.entries, prices: rawUsd,
+                                              eurPrices: rawEur)
 
         Group {
-            if hunting.isEmpty { empty } else { list(hunting, rawUsd: rawUsd, setsById: setsById) }
+            if hunting.isEmpty { empty } else { list(hunting, rawUsd: rawUsd, rawEur: rawEur, setsById: setsById) }
         }
         // Fills the denominator cache for whichever sets are on the hunt. The id is the set
         // list, so hunting a card from a new set refetches and nothing else does.
@@ -39,7 +42,7 @@ struct HuntingListView: View {
             }
         }
         .sheet(item: $editing) { card in
-            WishlistEditSheet(card: card, price: rawUsd[card.id], wants: wants)
+            WishlistEditSheet(card: card, price: records[card.id], wants: wants)
         }
     }
 
@@ -51,14 +54,14 @@ struct HuntingListView: View {
         }
     }
 
-    private func list(_ hunting: [CardRecord], rawUsd: [String: Double],
+    private func list(_ hunting: [CardRecord], rawUsd: [String: Double], rawEur: [String: Double],
                       setsById: [String: SetRecord]) -> some View {
         List {
             ForEach(hunting) { card in
                 HuntRow(card: card, entry: wants.entry(card.id),
                         setName: setsById[card.setId]?.name,
                         printedTotal: printedTotalBySet[card.setId],
-                        marketUsd: rawUsd[card.id])
+                        marketUsd: rawUsd[card.id], marketEur: rawEur[card.id])
                     .contentShape(Rectangle())
                     .onTapGesture { editing = card }
                     // `.onTapGesture` alone is silent to VoiceOver — a `Button` wrapping a row that

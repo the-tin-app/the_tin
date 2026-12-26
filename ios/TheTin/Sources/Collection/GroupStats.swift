@@ -31,6 +31,77 @@ enum GroupStats {
         return price?.rawUsd ?? conditions.first(where: { $0.condition == .nearMint })?.usd
     }
 
+    /// Whether `unitPrice` for these inputs lands on the raw market rung (`raw_usd`) — the one
+    /// rung that has a native euro twin (`raw_eur`). Mirrors `unitPrice`'s ladder exactly.
+    static func usesRawRung(grade: Grade? = nil, condition: CardCondition? = nil,
+                            variant: CardVariant? = nil, price: PriceRecord?,
+                            variants: [VariantPrice] = [], conditions: [ConditionPrice] = [],
+                            matrix: [MatrixPrice] = []) -> Bool {
+        if grade != nil { return false }
+        if let condition, let variant,
+           matrix.contains(where: { $0.condition == condition.catalog && variant.matches(printing: $0.printing) }) {
+            return false
+        }
+        if let condition, condition != .nm,
+           conditions.first(where: { $0.condition == condition.catalog })?.usd != nil { return false }
+        if variant?.price(in: variants) != nil { return false }
+        return price?.rawUsd != nil
+    }
+
+    /// An entry's value in the display currency (`MoneyContext`).
+    ///
+    /// - An English copy walks `unitPrice`'s ladder. In euros, the raw market rung is Cardmarket's
+    ///   own `raw_eur` (unmarked); every other rung is a dollar price, converted and marked.
+    /// - A copy in another language is priced at `raw_eur` (Cardmarket, every language): native in
+    ///   euros; in dollars it is converted and marked, or — with no rate yet — kept as a separate
+    ///   euro part that is never added to the dollars.
+    static func entryMoney(_ entry: CollectionEntry, price: PriceRecord?,
+                           variants: [VariantPrice] = [], conditions: [ConditionPrice] = [],
+                           matrix: [MatrixPrice] = [], gradedByPrinting: [GradedPrintingPrice] = [],
+                           ctx: MoneyContext) -> Money? {
+        guard entry.languageValue == .en else {
+            return euroValue(entry, price: price).map { ctx.money($0, .eur) }
+        }
+        let e = entry.pricedAs
+        if ctx.display == .eur, let eur = price?.rawEur,
+           usesRawRung(grade: e.gradeValue, condition: e.conditionValue, variant: e.variantValue,
+                       price: price, variants: variants, conditions: conditions, matrix: matrix) {
+            return Money(eur * Double(e.qty), .eur)
+        }
+        return ctx.usd(entryValue(entry, price: price, variants: variants, conditions: conditions,
+                                  matrix: matrix, gradedByPrinting: gradedByPrinting))
+    }
+
+    /// `totalValue` in the display currency, copies in every language included. A non-English copy
+    /// counts as priced when Cardmarket has a price for it.
+    static func totalMoney(entries: [CollectionEntry], prices: [String: PriceRecord],
+                           variantsByCard: [String: [VariantPrice]] = [:],
+                           conditionsByCard: [String: [ConditionPrice]] = [:],
+                           matrixByCard: [String: [MatrixPrice]] = [:],
+                           gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
+                           ctx: MoneyContext) -> (total: Money, pricedCards: Int, totalCards: Int) {
+        var total = Money.zero
+        var priced = 0
+        for entry in entries {
+            let variants = variantsByCard[entry.cardId] ?? []
+            let conditions = conditionsByCard[entry.cardId] ?? []
+            let matrix = matrixByCard[entry.cardId] ?? []
+            let graded = gradedByPrintingByCard[entry.cardId] ?? []
+            guard let value = entryMoney(entry, price: prices[entry.cardId], variants: variants,
+                                         conditions: conditions, matrix: matrix,
+                                         gradedByPrinting: graded, ctx: ctx) else { continue }
+            total += value
+            if entry.languageValue != .en
+                || isPricedExactly(entry, price: prices[entry.cardId], variants: variants,
+                                   conditions: conditions, matrix: matrix, gradedByPrinting: graded) {
+                priced += entry.qty
+            }
+        }
+        // An empty or unpriced tin is worth nothing in the display currency, not "no price".
+        if total.isEmpty { total = Money(0, ctx.display) }
+        return (total, priced, entries.cardCount)
+    }
+
     /// The price-change (`price_delta`) row that matches what an owned entry actually is — the
     /// change counterpart to `unitPrice`. MUST mirror `unitPrice`'s rung order so the % change
     /// tracks the SAME price the value uses: graded → PSA grade; else printing×condition matrix →

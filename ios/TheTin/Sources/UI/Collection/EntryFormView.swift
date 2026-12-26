@@ -37,6 +37,9 @@ struct EntryFormView: View {
     @State private var grade: Grade? = nil
     @State private var pricePaidText = ""
     @State private var gradingFeeText = ""
+    /// The currency this copy's amounts (paid, grading fee, sold for) are typed in. A copy holds
+    /// one; it starts as the display currency and is saved only when there is an amount.
+    @State private var amountCurrency: Currency = .usd
     @State private var hasAcquiredDate = false
     @State private var acquiredAt = Date()
     @State private var acquiredFrom = ""
@@ -85,7 +88,7 @@ struct EntryFormView: View {
 
     private var snapshot: [String] {
         [groupId, newGroupName, String(qty), condition.rawValue, variant.rawValue,
-         grade.map(String.init(describing:)) ?? "", pricePaidText, gradingFeeText,
+         grade.map(String.init(describing:)) ?? "", pricePaidText, gradingFeeText, amountCurrency.rawValue,
          hasAcquiredDate ? acquiredAt.description : "", acquiredFrom, String(forTrade),
          acquiredVia?.rawValue ?? "", photos.all.joined(separator: ","),
          centering?.summary ?? "", placeId, String(inPocket), String(page), String(pocket),
@@ -143,13 +146,18 @@ struct EntryFormView: View {
                     Text("Not recorded").tag(AcquiredVia?.none)
                     ForEach(AcquiredVia.allCases) { Text($0.label).tag(AcquiredVia?.some($0)) }
                 }
-                TextField("Price paid — total (USD)", text: $pricePaidText)
+                TextField("Price paid — total (\(amountCurrency.code))", text: $pricePaidText)
                     .keyboardType(.decimalPad)
                     .focused($fieldFocused)
                 if grade != nil {
-                    TextField("Grading fee paid", text: $gradingFeeText)
+                    TextField("Grading fee paid (\(amountCurrency.code))", text: $gradingFeeText)
                         .keyboardType(.decimalPad)
                         .focused($fieldFocused)
+                }
+                // Amounts keep the currency they were typed in; this says which, for every amount
+                // on the copy (a sale recorded later is typed in it too).
+                Picker("Amounts in", selection: $amountCurrency) {
+                    ForEach(Currency.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Acquired on", isOn: $hasAcquiredDate)
                 if hasAcquiredDate {
@@ -333,7 +341,7 @@ struct EntryFormView: View {
     /// "Reverse Holo · $140" when that printing is priced, else just the finish name.
     private func variantLabel(_ v: CardVariant) -> String {
         if let usd = v.price(in: variants), !hidesPrices {
-            return "\(v.label) · " + usd.formatted(.currency(code: "USD"))
+            return "\(v.label) · " + MoneyContext.current.usdText(usd)
         }
         return v.label
     }
@@ -343,7 +351,7 @@ struct EntryFormView: View {
     private func conditionLabel(_ c: CardCondition) -> String {
         let usd = matrix.first { $0.condition == c.catalog && variant.matches(printing: $0.printing) }?.usd
             ?? conditions.first { $0.condition == c.catalog }?.usd
-        if let usd, !hidesPrices { return "\(c.rawValue) · " + usd.formatted(.currency(code: "USD")) }
+        if let usd, !hidesPrices { return "\(c.rawValue) · " + MoneyContext.current.usdText(usd) }
         return c.rawValue
     }
 
@@ -418,6 +426,7 @@ struct EntryFormView: View {
             grade = existing.gradeValue
             pricePaidText = existing.pricePaid.map { String($0) } ?? ""
             gradingFeeText = existing.gradingFeeUsd.map { String($0) } ?? ""
+            amountCurrency = existing.typingCurrency(display: MoneyContext.current.display)
             hasAcquiredDate = existing.acquiredAt != nil
             acquiredAt = existing.acquiredAt ?? Date()
             acquiredFrom = existing.acquiredFrom ?? ""
@@ -436,6 +445,7 @@ struct EntryFormView: View {
             // New entries default to the tin itself, matching the scanner — filing behind a
             // divider is a choice, never a requirement.
             groupId = ""
+            amountCurrency = MoneyContext.current.display
             variant = .defaultFor(rarity: card.rarity)
             // The rarity heuristic can suggest a finish this card was never sold in — clamp
             // to the offered list so the picker never starts on a hidden option.
@@ -498,6 +508,8 @@ struct EntryFormView: View {
                 // to what it was before this field existed.
                 centering: centering)
             entry.language = language.stored
+            // Dollars are never written; nor is a currency for a copy with no amount at all.
+            entry.currency = entry.hasTypedAmount ? amountCurrency.stored : nil
             if let base {
                 entry.copyId = base.copyId
                 entry.copyLink = base.copyLink

@@ -91,6 +91,8 @@ struct ImportedRow {
     /// `CardLanguage` stored value: nil = English. Read from The Tin's `language` column and from
     /// Collectr's and TCGplayer's Language column.
     var language: String? = nil
+    /// `Currency.stored` for pricePaid / soldFor: nil = dollars.
+    var currency: String? = nil
 }
 
 /// One sealed-product row lifted from a CSV, pre-matching.
@@ -111,6 +113,7 @@ struct ImportedSealedRow {
     var addedAt: Date? = nil
     var soldAt: Date? = nil
     var soldFor: Double? = nil
+    var currency: String? = nil
 }
 
 enum MatchResult: Equatable {
@@ -365,6 +368,14 @@ struct CSVImportFormat {
 // MARK: - Import driver
 
 enum CollectionCSVImport {
+    /// The Tin's own trailing columns for a record typed in euros: the amounts as typed. nil when
+    /// the row was typed in dollars (or the file predates the columns), so the dollar columns hold.
+    static func typedAmounts(_ h: HeaderIndex, _ f: [String]) -> (paid: Double?, sold: Double?)? {
+        guard h.value("amounts_currency", in: f)?.uppercased() == Currency.eur.code else { return nil }
+        return (CSVField.money(h.value("price_paid_typed", in: f)),
+                CSVField.money(h.value("sold_for_typed", in: f)))
+    }
+
     static let rowCap = 20_000
 
     enum ImportError: LocalizedError, Equatable {
@@ -477,7 +488,8 @@ enum CollectionCSVImport {
                                addedAt: row.addedAt ?? now, variant: row.variant,
                                forTrade: row.forTrade ? true : nil,
                                soldAt: row.soldAt, soldFor: row.soldFor,
-                               acquiredVia: row.acquiredVia, language: row.language)
+                               acquiredVia: row.acquiredVia, language: row.language,
+                               currency: row.currency)
     }
 
     private static func sealedEntry(_ row: ImportedSealedRow, product: SealedProduct,
@@ -486,7 +498,7 @@ enum CollectionCSVImport {
                     qty: max(1, row.qty), pricePaid: row.pricePaid,
                     acquiredAt: row.acquiredAt, acquiredFrom: row.acquiredFrom,
                     acquiredVia: row.acquiredVia, addedAt: row.addedAt ?? now,
-                    soldAt: row.soldAt, soldFor: row.soldFor)
+                    soldAt: row.soldAt, soldFor: row.soldFor, currency: row.currency)
     }
 
     /// skipped-rows.csv: the file's original columns + a trailing skip_reason column.
@@ -522,6 +534,9 @@ enum CollectionCSVImport {
                     // and what it realised, which is the whole reason the row survives the sale.
                     s.soldAt = CSVField.date(h.value("sold_at", in: f))
                     s.soldFor = CSVField.money(h.value("sold_for", in: f))
+                    if let typed = CollectionCSVImport.typedAmounts(h, f) {
+                        (s.pricePaid, s.soldFor, s.currency) = (typed.paid, typed.sold, Currency.eur.stored)
+                    }
                     return .sealed(s)
                 }
                 return .skip("missing card_id")
@@ -567,6 +582,11 @@ enum CollectionCSVImport {
             // copy then was. An unrecognised value also reads as English rather than failing the
             // row, the `acquired_via` rule.
             row.language = h.value("language", in: f).flatMap(CardLanguage.init(importName:))?.stored
+            // Amounts typed in euros come back as typed, not as the dollar conversion the price
+            // columns hold.
+            if let typed = CollectionCSVImport.typedAmounts(h, f) {
+                (row.pricePaid, row.soldFor, row.currency) = (typed.paid, typed.sold, Currency.eur.stored)
+            }
             return .row(row)   // current_value/value_as_of are derived, intentionally ignored
         })
 

@@ -71,4 +71,22 @@ struct WantEntry: Codable, Hashable {
     /// synthesized `Decodable` demand the key, which would silently fail to decode every
     /// wishlist written before this field existed.
     var hunt: Hunt? = nil
+    /// The currency `targetUsd` was typed in — `Currency` rawValue; nil means US dollars. The
+    /// field keeps its old name because every stored wishlist already uses it; it is the amount in
+    /// THIS currency. A price alert compares it with the price in the same currency (`PriceAlerts`).
+    var currency: String? = nil
+    var currencyValue: Currency { Currency(stored: currency) }
+
+    /// The market price to hold against `targetUsd`: the one in the target's own currency —
+    /// Cardmarket's euros for a euro target, the dollar market for a dollar one. Never converted,
+    /// so "at your price" can't be an exchange-rate move.
+    func marketForTarget(usd: Double?, eur: Double?) -> Double? { currencyValue == .eur ? eur : usd }
+
+    /// The target in dollars, for eBay's dollar price band: as typed, or converted at `rate`.
+    /// nil for a euro target with no rate — eBay then gets no band rather than a wrong one.
+    func targetInDollars(rate: ExchangeRate?) -> Double? {
+        guard let t = targetUsd else { return nil }
+        if currencyValue == .usd { return t }
+        return rate.map { t * $0.usdPerEur }
+    }
 }

@@ -13,7 +13,10 @@ enum ShareItems {
     static func want(_ card: CardRecord, entry: WantEntry?, setName: String?) -> ShareList.Item {
         let priority = entry?.priority
         return ShareList.Item(c: card.id, n: card.name, s: setName,
-                              t: entry?.targetUsd,
+                              // The link's `t` is dollars — the web page and older apps print it
+                              // with "$" — so a target typed in euros is left off rather than
+                              // shown as the same number of dollars.
+                              t: entry?.currencyValue == .usd ? entry?.targetUsd : nil,
                               p: priority == nil || priority == .normal
                                  ? nil : priority?.label.lowercased())
     }

@@ -8,9 +8,19 @@ struct ReportTotals: Equatable {
     let totalEntries: Int
     let totalCards: Int      // Σ qty
     let costBasis: Double    // Σ pricePaid (pricePaid is the entry TOTAL — spec-locked)
-    /// Cards (Σ qty) in a language other than English: valued in euros on their rows and NOT in
-    /// `totalValue`, which is dollars. The cover says how many.
+    /// The total the report prints, in the display currency, copies in every language included
+    /// (`GroupStats.totalMoney`). `totalValue` stays the English dollar total it always was.
+    var value: Money = .zero
+    /// Cards (Σ qty) in a language other than English, valued at Cardmarket's price for every
+    /// language of the card. The cover says how many (the table marks them "†").
     var otherLanguageCards: Int = 0
+    /// What you paid, each amount in the currency it was typed in, shown in the display currency.
+    var basis: Money = .zero
+    /// The rate behind any converted amount, for the cover's note.
+    var rate: ExchangeRate? = nil
+    var display: Currency = .usd
+    /// The context every page of the report prints with.
+    var ctx: MoneyContext { MoneyContext(display: display, rate: rate) }
 }
 
 /// One appendix line: a divider's card count and value.
@@ -19,6 +29,8 @@ struct DividerSubtotal: Identifiable, Equatable {
     let name: String
     let cards: Int           // Σ qty
     let value: Double
+    /// `value` in the display currency, every language included.
+    var money: Money = .zero
 }
 
 /// One sealed line in the report. Sealed has no condition, grade or printing to put in a `detail`
@@ -33,6 +45,8 @@ struct SealedReportRow: Identifiable, Equatable {
     let acquiredFrom: String?
     let pricePaid: Double?
     let currentValue: Double?   // market × qty; nil when this catalog can't price it
+    /// The currency `pricePaid` was typed in.
+    var paidCurrency: Currency = .usd
 }
 
 enum InsuranceReport {
@@ -53,7 +67,8 @@ enum InsuranceReport {
                 qty: entry.qty,
                 acquiredAt: entry.acquiredAt, acquiredFrom: entry.acquiredFrom,
                 pricePaid: entry.pricePaid,
-                currentValue: p?.marketUsd.map { $0 * Double(entry.qty) })
+                currentValue: p?.marketUsd.map { $0 * Double(entry.qty) },
+                paidCurrency: entry.currencyValue)
         }
         .sorted { ($0.currentValue ?? -1) > ($1.currentValue ?? -1) }
     }
@@ -62,16 +77,26 @@ enum InsuranceReport {
                        variantsByCard: [String: [VariantPrice]],
                        conditionsByCard: [String: [ConditionPrice]],
                        matrixByCard: [String: [MatrixPrice]] = [:],
-                       gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:]) -> ReportTotals {
+                       gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
+                       ctx: MoneyContext = .dollars) -> ReportTotals {
         let v = GroupStats.totalValue(entries: entries, prices: prices,
                                       variantsByCard: variantsByCard,
                                       conditionsByCard: conditionsByCard,
                                       matrixByCard: matrixByCard,
                                       gradedByPrintingByCard: gradedByPrintingByCard)
-        return ReportTotals(totalValue: v.total, pricedCards: v.pricedCards,
+        let m = GroupStats.totalMoney(entries: entries, prices: prices,
+                                      variantsByCard: variantsByCard,
+                                      conditionsByCard: conditionsByCard,
+                                      matrixByCard: matrixByCard,
+                                      gradedByPrintingByCard: gradedByPrintingByCard, ctx: ctx)
+        let basis = entries.compactMap { e in ctx.typed(e.pricePaid, e.currencyValue) }.sum()
+        return ReportTotals(totalValue: v.total, pricedCards: m.pricedCards,
                             totalEntries: entries.count, totalCards: v.totalCards,
-                            costBasis: entries.compactMap(\.pricePaid).reduce(0, +),
-                            otherLanguageCards: entries.otherLanguageCardCount)
+                            costBasis: entries.filter { $0.currencyValue == .usd }
+                                .compactMap(\.pricePaid).reduce(0, +),
+                            value: m.total, otherLanguageCards: entries.otherLanguageCardCount,
+                            basis: basis.isEmpty ? Money(0, ctx.display) : basis,
+                            rate: ctx.rate, display: ctx.display)
     }
 
     /// Per-divider subtotals in tin order; ungrouped cards last as "No divider". Empty dividers
@@ -81,7 +106,8 @@ enum InsuranceReport {
                           variantsByCard: [String: [VariantPrice]],
                           conditionsByCard: [String: [ConditionPrice]],
                           matrixByCard: [String: [MatrixPrice]] = [:],
-                          gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:]) -> [DividerSubtotal] {
+                          gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
+                          ctx: MoneyContext = .dollars) -> [DividerSubtotal] {
         var buckets = [(id: String, name: String)]()
         buckets.append(contentsOf: groups.map { ($0.id, $0.name) })
         buckets.append(("", "No divider"))
@@ -93,7 +119,13 @@ enum InsuranceReport {
                                           conditionsByCard: conditionsByCard,
                                           matrixByCard: matrixByCard,
                                           gradedByPrintingByCard: gradedByPrintingByCard)
-            return DividerSubtotal(id: id, name: name, cards: inGroup.cardCount, value: v.total)
+            let m = GroupStats.totalMoney(entries: inGroup, prices: prices,
+                                          variantsByCard: variantsByCard,
+                                          conditionsByCard: conditionsByCard,
+                                          matrixByCard: matrixByCard,
+                                          gradedByPrintingByCard: gradedByPrintingByCard, ctx: ctx)
+            return DividerSubtotal(id: id, name: name, cards: inGroup.cardCount, value: v.total,
+                                   money: m.total)
         }
     }
 }
@@ -113,6 +145,10 @@ struct ReportRow: Identifiable, Equatable {
     let currentValue: Double? // entry total — GroupStats.entryValue, qty-inclusive
     /// A non-English copy's value instead: Cardmarket euros, all languages (`GroupStats.euroValue`).
     var euroValue: Double? = nil
+    /// The value the report prints, in the display currency (`GroupStats.entryMoney`).
+    var value: Money? = nil
+    /// What was paid, in the currency it was typed in, shown in the display currency.
+    var paid: Money? = nil
     /// The user's own photographs of this copy; nil or empty = nothing to exhibit.
     ///
     /// `var … = nil` rather than `let`: a synthesized memberwise init only gives a parameter a
@@ -128,7 +164,8 @@ extension InsuranceReport {
                      variantsByCard: [String: [VariantPrice]],
                      conditionsByCard: [String: [ConditionPrice]],
                      matrixByCard: [String: [MatrixPrice]] = [:],
-                     gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:]) -> [ReportRow] {
+                     gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
+                     ctx: MoneyContext = .dollars) -> [ReportRow] {
         let sorted = GroupStats.sortedByValueDescending(entries: entries, prices: prices,
                                                         variantsByCard: variantsByCard,
                                                         conditionsByCard: conditionsByCard,
@@ -152,17 +189,34 @@ extension InsuranceReport {
                                                     matrix: matrixByCard[entry.cardId] ?? [],
                                                     gradedByPrinting: gradedByPrintingByCard[entry.cardId] ?? []),
                 euroValue: GroupStats.euroValue(entry, price: prices[entry.cardId]),
+                value: GroupStats.entryMoney(entry, price: prices[entry.cardId],
+                                             variants: variantsByCard[entry.cardId] ?? [],
+                                             conditions: conditionsByCard[entry.cardId] ?? [],
+                                             matrix: matrixByCard[entry.cardId] ?? [],
+                                             gradedByPrinting: gradedByPrintingByCard[entry.cardId] ?? [],
+                                             ctx: ctx),
+                paid: ctx.typed(entry.pricePaid, entry.currencyValue),
                 photos: entry.photos)
         }
     }
 }
 
 extension ReportRow {
-    /// The value column: dollars, or for a copy in another language its euro price marked "†",
-    /// which the cover explains (`ReportCoverBody`). "—" when neither is known.
-    var valueText: String {
-        if let currentValue { return currentValue.formatted(.currency(code: "USD")) }
-        if let euroValue { return euroValue.formatted(.currency(code: "EUR")) + "†" }
+    /// The value column, in the display currency: "≈" when converted, "—" when unknown. A copy in
+    /// another language carries "†" — Cardmarket's price covers every language of the card — which
+    /// the cover explains (`ReportCoverBody`).
+    func valueText(_ display: Currency) -> String {
+        if let value {
+            let text = MoneyFormat.text(value, display: display)
+            return euroValue != nil ? text + "†" : text
+        }
+        if let currentValue { return MoneyFormat.plain(currentValue, .usd) }
+        if let euroValue { return MoneyFormat.plain(euroValue, .eur) + "†" }
         return "—"
     }
+}
+
+extension SealedReportRow {
+    func value(_ ctx: MoneyContext) -> Money? { ctx.usd(currentValue) }
+    func paid(_ ctx: MoneyContext) -> Money? { ctx.typed(pricePaid, paidCurrency) }
 }

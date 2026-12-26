@@ -78,15 +78,24 @@ struct WatchingView: View {
         }
     }
 
+    /// The tin's change over the week as an amount: total − total ÷ (1 + fraction).
+    static func weekChange(_ tin: WidgetSnapshot) -> Double {
+        guard let d = tin.delta7d, d > -1 else { return 0 }
+        return abs(tin.totalValue - tin.totalValue / (1 + d))
+    }
+
     /// `delta7d == nil` means no history coverage, so say nothing rather than draw a flat week.
     @ViewBuilder private var tinSection: some View {
         if let tin = model.tin, let delta = tin.delta7d {
             Section("Your tin this week") {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(tin.totalValue, format: WidgetShared.tinCurrency(tin.totalValue))
+                    Text(tin.totalText)
                         .font(.system(.title, design: .rounded).weight(.bold))
                         .monospacedDigit()
-                    Text("^[\(tin.cardCount) card](inflect: true) · \(delta < 0 ? "down" : "up") \(abs(delta), format: .currency(code: "USD").precision(.fractionLength(0))) this week")
+                    // `delta7d` is a FRACTION of the week-ago value (0.042 = +4.2%). It used to be
+                    // printed as dollars, so every week read "up $0". The amount is the total
+                    // minus what it was a week ago, in the widget total's own currency.
+                    Text("^[\(tin.cardCount) card](inflect: true) · \(delta < 0 ? "down" : "up") \(Self.weekChange(tin), format: .currency(code: tin.currencyCode).precision(.fractionLength(0))) this week")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -100,15 +109,15 @@ struct WatchingView: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(drop.card.name).font(.headline).lineLimit(1)
-                            Text(drop.targetUsd.map {
-                                "You're watching for \($0.formatted(.currency(code: "USD").precision(.fractionLength(0))))"
+                            Text(MoneyContext.current.typed(drop.targetUsd, drop.targetCurrency).map {
+                                "You're watching for \(MoneyContext.current.text($0, fraction: 0))"
                             } ?? "No target set")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
-                            if let usd = drop.marketUsd {
-                                Text(usd, format: .currency(code: "USD")).monospacedDigit()
+                            if let market = MoneyContext.current.market(usd: drop.marketUsd, eur: drop.marketEur) {
+                                MoneyText(money: market)
                             }
                             // Always a real drop here (past DiscoverConstants.dealsMaxPct7d),
                             // so this can never be the flat case.
@@ -132,8 +141,8 @@ struct WatchingView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if let usd = grail.marketUsd {
-                            Text(usd, format: .currency(code: "USD")).monospacedDigit()
+                        if let market = MoneyContext.current.market(usd: grail.marketUsd, eur: grail.marketEur) {
+                            MoneyText(money: market)
                         }
                     }
                 }

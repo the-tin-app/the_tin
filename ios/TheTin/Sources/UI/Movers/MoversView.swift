@@ -153,7 +153,7 @@ struct MoversView: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(hasWindowData(summary)
-                    ? "Your tin is \(summary.totalImpact >= 0 ? "up" : "down") \(abs(summary.totalImpact).formatted(.currency(code: "USD"))) \(longWindow == nil ? "since " : "")\(windowLabel)"
+                    ? "Your tin is \(summary.totalImpact >= 0 ? "up" : "down") \(MoneyContext.current.spoken(MoneyContext.current.usd(abs(summary.totalImpact)))) \(longWindow == nil ? "since " : "")\(windowLabel)"
                     : "No price changes for \(windowLabel) have reached the catalog yet")
             } else {
                 // No total to headline: these aren't your cards, so there's no holding to sum.
@@ -245,9 +245,11 @@ struct MoversView: View {
         }
     }
 
+    /// A dollar change from the catalog, in the display currency ("+$12", "−≈ €3").
     private func signed(_ v: Double) -> String {
-        (v >= 0 ? "+" : "−") +
-            abs(v).formatted(.currency(code: "USD").precision(.fractionLength(abs(v) < 1000 ? 2 : 0)))
+        let ctx = MoneyContext.current
+        let text = ctx.signedText(ctx.usd(v) ?? .zero, fraction: MoneyFormat.compactFraction(v))
+        return v == 0 ? "+" + text : text
     }
 
     private func tint(_ v: Double) -> Color {
@@ -293,7 +295,7 @@ private struct MarketMoverRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(card?.name ?? row.cardId).lineLimit(1)
                 HStack(spacing: 4) {
-                    Text(row.usd, format: .currency(code: "USD")).monospacedDigit()
+                    Text(MoneyContext.current.usdText(row.usd)).monospacedDigit()
                     // Which printing moved: "+40%" means different things for Unlimited and
                     // 1st Edition, and quoting one while pricing the other is what produced
                     // the impossible percentages.
@@ -310,7 +312,7 @@ private struct MarketMoverRow: View {
                 .foregroundStyle(row.pct > 0 ? Color.statusPositive : Color.statusNegative)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(card?.name ?? row.cardId), \(row.usd.formatted(.currency(code: "USD"))), \(row.pct >= 0 ? "up" : "down") \(abs(row.pct).formatted(.percent.precision(.fractionLength(1))))\(wanted ? ", on your wishlist" : "")\(owned ? ", in your tin" : "")")
+        .accessibilityLabel("\(card?.name ?? row.cardId), \(MoneyContext.current.spoken(MoneyContext.current.usd(row.usd))), \(row.pct >= 0 ? "up" : "down") \(abs(row.pct).formatted(.percent.precision(.fractionLength(1))))\(wanted ? ", on your wishlist" : "")\(owned ? ", in your tin" : "")")
     }
 }
 
@@ -324,7 +326,7 @@ private struct MoverRow: View {
             CardImageView(card: card, quality: "low").frame(width: 44)
             VStack(alignment: .leading, spacing: 1) {
                 Text(card?.name ?? row.cardId).lineLimit(1)
-                Text("×\(row.qty) · \(row.value.formatted(.currency(code: "USD")))")
+                Text("×\(row.qty) · \(MoneyContext.current.usdText(row.value))")
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
             Spacer()
@@ -346,11 +348,13 @@ private struct MoverRow: View {
     private var accessibilityLabel: String {
         let name = card?.name ?? row.cardId
         let direction = row.impact >= 0 ? "up" : "down"
-        let amount = abs(row.impact).formatted(.currency(code: "USD"))
+        let amount = MoneyContext.current.spoken(MoneyContext.current.usd(abs(row.impact)))
         return "\(name), \(row.qty) \(row.qty == 1 ? "copy" : "copies"), \(direction) \(amount)"
     }
 
     private func signed(_ v: Double) -> String {
-        (v >= 0 ? "+" : "−") + abs(v).formatted(.currency(code: "USD"))
+        let ctx = MoneyContext.current
+        let text = ctx.signedText(ctx.usd(v) ?? .zero)
+        return v == 0 ? "+" + text : text
     }
 }
