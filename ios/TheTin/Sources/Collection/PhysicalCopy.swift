@@ -53,7 +53,9 @@ struct PlaceRef: Equatable, Hashable, Codable {
 
 /// Who graded a slab. nil on a graded entry means PSA — what every row before this existed meant.
 enum GradingCompany: String, Codable, CaseIterable, Identifiable {
-    case psa, bgs, cgc, sgc, tag, other
+    // ACE added 2026-12-26 (ACE Grading). A build before it reads "ace" as Other — the decoder
+    // below — and keeps the raw string on the record, so nothing is lost through sync.
+    case psa, bgs, cgc, sgc, tag, ace, other
     var id: String { rawValue }
 
     init(from decoder: any Decoder) throws {
@@ -68,6 +70,7 @@ enum GradingCompany: String, Codable, CaseIterable, Identifiable {
         case .cgc: return "CGC"
         case .sgc: return "SGC"
         case .tag: return "TAG"
+        case .ace: return "ACE"
         case .other: return "Other"
         }
     }

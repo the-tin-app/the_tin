@@ -101,7 +101,7 @@ cards and forget to add them but file them into my binders".
 
 ## 3. Graders, TAG, and the grading tracker
 
-`GradingCompany`: PSA, BGS (Beckett), CGC, SGC, TAG, Other. TAG's scale is a 1–10 grade plus a
+`GradingCompany`: PSA, BGS (Beckett), CGC, SGC, TAG, ACE, Other (ACE added 2026-12-26; a build before it reads `ace` as Other and keeps the string). TAG's scale is a 1–10 grade plus a
 1000-point score, so a TAG slab stores `grade` (the 1–10) and `gradeLabel` ("Pristine 10 · 994").
 
 **Prices for non-PSA slabs — [Tomas 2].** `price_latest` has PSA columns only, so until 2026-12-26 a
@@ -115,7 +115,7 @@ to every download (`parseGradedPrices`):
 | `usd` | the same PPT figure the PSA columns get. Never written without a sale behind it. |
 | `sales_count`, `last_sale` | how many sales, and the newest dated one (NULL when unknown). |
 
-Rules for the app — **not built yet**:
+Rules for the app — **built in 1.0.8** (`CollectionEntry.slabPrice(in:)`, `SlabPrices.swift`; `GroupStats` asks it first):
 
 - **Own grade or nothing.** A slab takes its company's price for its exact grade, half grades
   included. A missing 9.5 never borrows the 9 or the 10, and no company borrows PSA's. With no price
@@ -124,15 +124,22 @@ Rules for the app — **not built yet**:
   ("9.5"), else from `grade`. At 10, "Black Label", "Perfect" and "Pristine" in `gradeLabel` pick
   that tier; "Gem Mint" picks `gemMint`, else the whole 10. `cgc10`, `sgc10` and `tag10` as a whole
   include Pristine sales; `bgs10` excludes Black Label.
-- **Open, Tomas's call:** a Pristine, Perfect or Black Label 10 whose tier has no price: raw NM, or
-  the company's ordinary 10, said on the card.
+- **Premium tiers — Tomas's call, 2026-12-26:** a Pristine, Perfect or Black Label 10 whose tier
+  has no price of its own uses that company's ordinary 10, said on the card and in the form ("CGC 10
+  price, no Pristine sales yet"). With neither, raw NM.
+- **PSA.** Whole grades stay on `price_latest`'s columns, unchanged. A PSA half grade takes its
+  `psa8_5` row; with none it prices as PSA always has (the whole grade below it).
+- **"Other"** has no prices and stays at raw NM.
 - **Main printing only.** The prices are for the card's main printing. A copy whose `variant` doesn't
-  match `rawPrinting` stays at raw NM. (PSA slabs don't check this today.)
+  match `rawPrinting` stays at raw NM. A copy with no printing recorded, or a card whose
+  `rawPrinting` is unknown, counts as the main printing. (PSA's whole grades don't check this.)
 - **Real prices can be lower than raw.** A TAG 7 that sells under a raw NM copy shows that price, as
   a PSA 7 already does.
 - **Old prices are kept and dated.** Show "last sale Mar 2025" when `last_sale` is over 90 days old.
-- **No change arrows** for these slabs: `price_delta` has PSA grades only. (Before this, a TAG 9
-  showed the PSA 9 change beside a raw price.)
+- **No change arrows** for these slabs: `price_delta` has PSA grades only. A slab valued at raw NM
+  shows the raw NM copy's change. (Before this, a TAG 9 showed the PSA 9 change beside a raw price,
+  in Movers too.)
+- **Euros.** These are US-dollar prices: in euro mode they are converted and marked "≈".
 - **Old catalogs, old apps.** No table reads as no price, so the raw NM rule applies. Apps before
   1.0.8 never read the table.
 

@@ -127,7 +127,8 @@ enum Movers {
             // `unitDelta` is the change counterpart of the same ladder `entryValue` walks, so the
             // percentage always belongs to the price the value was taken from — a played copy
             // reports its condition's move, not the raw market's.
-            guard let pct = GroupStats.unitDelta(entry, records: deltasByCard[entry.cardId] ?? [])?
+            guard let pct = GroupStats.unitDelta(entry, records: deltasByCard[entry.cardId] ?? [],
+                                                 price: prices[entry.cardId])?
                     .pct(for: period), pct > -1 else { continue }
             // Same basis-flip guard as the market list: an entry with no printing recorded falls
             // through to the raw rung, which can quote a different printing than it did yesterday.

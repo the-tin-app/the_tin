@@ -55,6 +55,7 @@ struct CardQuickActions: ViewModifier {
                               variants: (try? store?.variantPrices(cardId: card.id)) ?? [],
                               conditions: (try? store?.conditionPrices(cardId: card.id)) ?? [],
                               matrix: (try? store?.matrixPrices(cardId: card.id)) ?? [],
+                              price: (try? store?.price(cardId: card.id)) ?? nil,
                               onCreateGroup: { await collection.createGroup(name: $0) }) { entry in
                     await collection.saveEntry(entry)
                 }

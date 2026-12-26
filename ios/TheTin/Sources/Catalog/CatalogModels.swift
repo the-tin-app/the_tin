@@ -316,6 +316,10 @@ struct PriceRecord: Equatable {
     /// it the way the pipeline does — `IS`, not `=`, so unlabelled-vs-unlabelled still matches.
     let rawPrinting: String?
     let asOf: String
+    /// Every grader's slab prices this card has in `graded_price` (COPIES.md §3), PSA half grades
+    /// included; whole PSA grades are the psa columns above. Empty on a catalog without the table.
+    /// Read through `CollectionEntry.slabPrice(in:)`, never directly by grade.
+    var slabs: [SlabPrice] = []
 
     /// Grades default to nil so call sites name only the columns they care about. Labels must
     /// appear in ascending declaration order (Swift rule), matching how existing callers read.
