@@ -18,6 +18,9 @@ struct CandidateConsistency: Equatable {
     let nameAgrees: Bool      // winner's catalog basename appears in the OCR text
     let denomOk: Bool         // OCR denominator absent OR == winner set's printed_total
     let hasTwinInPool: Bool   // winner has a card_twin also present in the candidate pool
+    /// Another card with the winner's exact name could not be compared this frame (see
+    /// `SameNameCheck`), so the winner can't be told apart from it: chooser, never a lock.
+    var sameNameUnresolved: Bool = false
 }
 
 struct LockConfig {
@@ -165,11 +168,11 @@ final class ScanSession {
         if strong && separated && stable && covered {
             if let cons = obs.consistency {                 // OCR consistency evaluated this frame → gate is active
                 if let f = cons[top.key] {
-                    if f.nameAgrees && f.denomOk && !f.hasTwinInPool {
+                    if f.nameAgrees && f.denomOk && !f.hasTwinInPool && !f.sameNameUnresolved {
                         locked = true; lockedCardId = top.key
                         return .lock(cardId: top.key)
                     }
-                    return chooser(ranked)   // inconsistent OR twin-in-pool → chooser, NOT wrong-lock
+                    return chooser(ranked)   // inconsistent, twin-in-pool or same-name unresolved → chooser, NOT wrong-lock
                 }
                 // Leader wasn't evaluated THIS frame (OCR hiccup shrank the pool / early-exit
                 // stopped before it). Nothing contradicts it — keep guiding; a later frame

@@ -192,14 +192,14 @@ actor ScanPipeline {
             pool = timer.measure("pool") { narrowing.pool(fields: fields) }
             cachedFields = fields; cachedPool = pool
         }
-        let poolSet = Set(pool)
-        let results = timer.measure("match") { (try? matcher.matchRanked(query: query, rankedIds: pool)) ?? [] }
+        let ranked = timer.measure("match") { (try? matcher.matchRanked(query: query, rankedIds: pool)) ?? [] }
+        // An unread number lets a same-name printing win by early exit: compare those first.
+        let (results, cons) = timer.measure("consistency") {
+            SameNameCheck.confirm(results: ranked, query: query, fields: fields, pool: pool,
+                                  narrowing: narrowing, matcher: matcher) }
         // The pool no longer explains what we're looking at — a swapped card, or a read that was
         // wrong to begin with. Drop it so the next frame re-reads the text.
         if (results.first?.inliers ?? 0) < Self.poolReuseFloor { invalidateTextCache() }
-        let cons = timer.measure("consistency") { Dictionary(results.map { ($0.cardId,
-            narrowing.consistency(cardId: $0.cardId, fields: fields, pool: poolSet)) },
-            uniquingKeysWith: { a, _ in a }) }
         heavyFrames += 1
         if heavyFrames % 8 == 1 {   // one line every 8 heavy frames — enough to read cadence off Console
             Self.log.info("heavy frame #\(self.heavyFrames) pool=\(pool.count) \(timer.summary)")
