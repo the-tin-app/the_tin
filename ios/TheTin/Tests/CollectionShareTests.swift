@@ -39,7 +39,7 @@ final class CollectionShareTests: XCTestCase {
         XCTAssertEqual(items[0].s, "Evolving Skies")
         XCTAssertEqual(items[0].q, 2)
         XCTAssertEqual(items[0].d, "LP")
-        XCTAssertEqual(items[1].g, "Grade 9")
+        XCTAssertEqual(items[1].g, "PSA 9", "a graded row with no grader saved is PSA")
         XCTAssertTrue(items.allSatisfy { $0.t == nil }, "no price of any kind")
 
         // And the bytes: nothing about money or where a card came from reaches the link.
@@ -138,5 +138,24 @@ final class CollectionShareTests: XCTestCase {
             print("share size: \(rows) rows -> \(sealed.count) bytes sealed")
             XCTAssertLessThan(sealed.count, limit, "\(rows) rows")
         }
+    }
+    func testTheGradeNamesItsGraderButNeverTheCert() {
+        func graded(_ grade: String?, grader: String? = nil, label: String? = nil) -> CollectionEntry {
+            var e = entry("a", "swsh7-215", group: "", grade: grade)
+            e.grader = grader; e.gradeLabel = label; e.certNumber = "84512345"
+            return e
+        }
+        XCTAssertEqual(ShareItems.gradeText(graded("psa10")), "PSA 10")
+        XCTAssertEqual(ShareItems.gradeText(graded("psa10", grader: GradingCompany.tag.rawValue)), "TAG 10")
+        XCTAssertEqual(ShareItems.gradeText(graded("psa9", grader: GradingCompany.bgs.rawValue, label: "9.5")), "BGS 9.5")
+        XCTAssertEqual(ShareItems.gradeText(graded("psa10", grader: GradingCompany.tag.rawValue, label: "Pristine 10")),
+                       "TAG Pristine 10")
+        XCTAssertEqual(ShareItems.gradeText(graded("psa8", grader: GradingCompany.cgc.rawValue, label: "  ")), "CGC 8")
+        XCTAssertEqual(ShareItems.gradeText(graded("psa7", grader: GradingCompany.other.rawValue)), "Grade 7")
+        XCTAssertNil(ShareItems.gradeText(graded(nil, grader: GradingCompany.tag.rawValue)), "raw copies have no grade")
+
+        let item = ShareList.Item(c: "swsh7-215", q: 1, g: ShareItems.gradeText(graded("psa10")))
+        let raw = String(data: try! JSONEncoder().encode(ShareList.Payload(k: .collection, i: [item])), encoding: .utf8)!
+        XCTAssertFalse(raw.contains("84512345"), "the cert number stays out of the link")
     }
 }
