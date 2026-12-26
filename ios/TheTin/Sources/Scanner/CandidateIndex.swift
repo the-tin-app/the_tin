@@ -7,6 +7,17 @@ import Foundation
 protocol CandidateNarrowing {
     func pool(fields: OcrFields) -> [String]
     func consistency(cardId: String, fields: OcrFields, pool: Set<String>) -> CandidateConsistency
+    /// Every OTHER catalog card printed under exactly this card's name ("Mina" sm8-183 for sm8-211).
+    func sameNameCards(as cardId: String) -> [String]
+    /// The frame's OCR read this card's own collector number.
+    func numberAgrees(cardId: String, fields: OcrFields) -> Bool
+}
+
+extension CandidateNarrowing {
+    // Defaults keep today's behaviour for narrowings that can't answer: no siblings, so
+    // `SameNameCheck` never steps in.
+    func sameNameCards(as cardId: String) -> [String] { [] }
+    func numberAgrees(cardId: String, fields: OcrFields) -> Bool { true }
 }
 
 final class CandidateIndex: CandidateNarrowing {
@@ -20,6 +31,8 @@ final class CandidateIndex: CandidateNarrowing {
     // printed_total per set, cached at init (store.printedTotal is a per-call DB hit) — twins()
     // stays live since card_twin lookups are already cheap single-row reads.
     private var printedTotalBySet: [String: Int] = [:]
+    /// Lowercased full catalog name -> every card id printed under it (SameNameCheck).
+    private var byName: [String: [String]] = [:]
     private let store: CatalogStore
 
     init(store: CatalogStore) throws {
@@ -35,8 +48,19 @@ final class CandidateIndex: CandidateNarrowing {
                 byNumberTotal["\(normalized)/\(total)", default: []].append(c.id)
                 byNumber[normalized, default: []].append(c.id)
                 byId[c.id] = (c.name.lowercased(), c.number, c.hp, Self.baseName(c.name), set.id)
+                byName[c.name.lowercased(), default: []].append(c.id)
             }
         }
+    }
+
+    func sameNameCards(as cardId: String) -> [String] {
+        guard let name = byId[cardId]?.name else { return [] }
+        return (byName[name] ?? []).filter { $0 != cardId }.sorted()
+    }
+
+    func numberAgrees(cardId: String, fields: OcrFields) -> Bool {
+        guard let info = byId[cardId] else { return false }
+        return matchesNumber(info.number, fields.numerators)
     }
 
     func candidates(number: String?, total: Int?, name: String?) -> [String] {

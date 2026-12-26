@@ -9,7 +9,7 @@ import CoreVideo
 /// confident wrong-locks across the 64 real through-plastic photos.
 ///
 /// It reproduces `ScanPipeline.process` exactly — detect → fingerprint → OCR → narrow →
-/// confirm → per-candidate consistency → `ScanSession` lock gate — but factored so the heavy
+/// confirm → same-name check → per-candidate consistency → `ScanSession` lock gate — but factored so the heavy
 /// per-plate work (fingerprint + full-plate `.accurate` OCR + RANSAC over the pool) runs ONCE
 /// per photo instead of once per frame: the fixture plate is a static image, so re-OCRing it
 /// each frame is pure waste, and driving the async `ScanPipeline.process` 6×/photo jetsam-kills
@@ -127,11 +127,9 @@ final class LabeledPhotoAccuracyTests: XCTestCase {
 
         let fields = TextGate.extract(plate: frame)
         let pool = narrowing.pool(fields: fields)
-        let poolSet = Set(pool)
-        let results = (try? matcher.matchRanked(query: query, rankedIds: pool)) ?? []
-        let cons = Dictionary(results.map { ($0.cardId,
-            narrowing.consistency(cardId: $0.cardId, fields: fields, pool: poolSet)) },
-            uniquingKeysWith: { a, _ in a })
+        let ranked = (try? matcher.matchRanked(query: query, rankedIds: pool)) ?? []
+        let (results, cons) = SameNameCheck.confirm(results: ranked, query: query, fields: fields, pool: pool,
+                                                    narrowing: narrowing, matcher: matcher)
         let obs = FrameObservation(
             candidates: results.map { (id: $0.cardId, inliers: $0.inliers) },
             coverage: 1.0, cardPresent: true, gated: !pool.isEmpty, consistency: cons)
