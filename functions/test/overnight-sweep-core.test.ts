@@ -199,6 +199,27 @@ describe("runOvernightSweep", () => {
     ]);
   });
 
+  it("writes other graders' prices to graded_price, creating the table, without touching the PSA columns", async () => {
+    const db = freshDb();
+    let tag = 300;
+    const c = { ...client, getSetEnrichment: async () => ([{ tcgPlayerId: 111, cardNumber: "4", name: "Charizard",
+      priceHistory: [], pricesRaw, gradedLatest: { psa10: 460, tag10: tag }, gradedSeries: [],
+      ebayRaw: { salesByGrade: {
+        psa10: { count: 14, medianPrice: 460 },
+        tag10: { count: 4, medianPrice: tag, labels: { pristine: { count: 1, medianPrice: 700 } } },
+      } } }]) };
+    const sets = [{ setId: "base", pptName: "Base" }];
+    const s = await runOvernightSweep(db as any, c as any, sets, ledger(), opts, never);
+    expect(s.gradedPriceRows).toBe(2);
+    tag = 310; // a resumed sweep replaces, never duplicates
+    await runOvernightSweep(db as any, c as any, sets, ledger(), opts, never);
+    expect(db.prepare("SELECT * FROM graded_price ORDER BY label").all()).toEqual([
+      { card_id: "base-4", grade: "tag10", label: "", usd: 310, sales_count: 4, last_sale: null },
+      { card_id: "base-4", grade: "tag10", label: "pristine", usd: 700, sales_count: 1, last_sale: null },
+    ]);
+    expect(db.prepare("SELECT psa10 FROM price_latest").pluck().get()).toBe(460);
+  });
+
   it("no liquidity fields → no phantom write; empty ebay → no graded_sales rows", async () => {
     const db = freshDb();
     // pricesRaw carries `low` (for the low_usd test below), so this "no liquidity fields" case

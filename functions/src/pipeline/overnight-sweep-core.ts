@@ -3,7 +3,7 @@ import type { Database as Db } from "better-sqlite3";
 import { matchPptToOurCards, type OurCardRef } from "./matcher";
 import { PSA_COLUMNS } from "./ppt-export";
 import { parseWeeklyHistory, parseConditionHistory, parseLatestByCondition, parseLatestByVariant, parseMatrix, parseLiquidity, parseConditionSales, parseRawLow, parsePrimaryRaw } from "./ppt-history";
-import { parseGradedSales } from "./ppt-graded";
+import { parseGradedSales, parseGradedPrices } from "./ppt-graded";
 import type { PptEnrichmentCard } from "../upstream/ppt";
 import type { PopulationRow } from "./ppt-population";
 
@@ -20,7 +20,7 @@ export interface OvernightOptions { populationEnabled: boolean; asOf: string; }
 export interface OvernightSummary {
   setsDone: number; historyRows: number; gradedRows: number; popRows: number;
   condHistoryRows: number; byCondRows: number; byVariantRows: number; matrixRows: number; condSalesRows: number;
-  liquidityRows: number; gradedSalesRows: number; rawRows: number;
+  liquidityRows: number; gradedSalesRows: number; gradedPriceRows: number; rawRows: number;
   stoppedEarly: boolean; stopReason?: string;
 }
 
@@ -47,7 +47,9 @@ CREATE INDEX IF NOT EXISTS idx_price_by_variant_card ON price_by_variant(card_id
 CREATE INDEX IF NOT EXISTS idx_price_matrix_card ON price_matrix(card_id);
 CREATE TABLE IF NOT EXISTS graded_sales(card_id TEXT NOT NULL, grade TEXT NOT NULL,
   sales_count INTEGER NOT NULL, confidence TEXT, as_of TEXT NOT NULL, PRIMARY KEY(card_id, grade));
-CREATE INDEX IF NOT EXISTS idx_graded_sales_card ON graded_sales(card_id);`;
+CREATE INDEX IF NOT EXISTS idx_graded_sales_card ON graded_sales(card_id);
+CREATE TABLE IF NOT EXISTS graded_price(card_id TEXT NOT NULL, grade TEXT NOT NULL, label TEXT NOT NULL,
+  usd REAL NOT NULL, sales_count INTEGER NOT NULL, last_sale TEXT, PRIMARY KEY(card_id, grade, label)) WITHOUT ROWID;`;
 
 export async function runOvernightSweep(
   db: Db, client: SweepClient, sets: OvernightSet[], ledger: OvernightLedger,
@@ -82,6 +84,7 @@ export async function runOvernightSweep(
     ON CONFLICT(card_id) DO UPDATE SET
       sellers=COALESCE(@sellers, sellers), listings=COALESCE(@listings, listings), low_usd=COALESCE(@low, low_usd)`);
   const insGs = db.prepare("INSERT OR REPLACE INTO graded_sales(card_id, grade, sales_count, confidence, as_of) VALUES (?,?,?,?,?)");
+  const insGp = db.prepare("INSERT OR REPLACE INTO graded_price(card_id, grade, label, usd, sales_count, last_sale) VALUES (?,?,?,?,?,?)");
   // PPT is the single source for the raw quote. build-catalog's export pass fills raw_usd from
   // the tcgcsv product feed first; this REBASES it onto PPT's own primary printing, so raw_usd,
   // raw_printing, low_usd, price_by_variant, price_matrix, price_by_condition and price_history
@@ -97,7 +100,7 @@ export async function runOvernightSweep(
   const ourStmt = db.prepare("SELECT id, number, name, tcgplayer_id AS tcgplayerId FROM card WHERE set_id = ?");
 
   const sum: OvernightSummary = {
-    setsDone: 0, historyRows: 0, gradedRows: 0, popRows: 0, condHistoryRows: 0, byCondRows: 0, byVariantRows: 0, matrixRows: 0, condSalesRows: 0, liquidityRows: 0, gradedSalesRows: 0, rawRows: 0, stoppedEarly: false,
+    setsDone: 0, historyRows: 0, gradedRows: 0, popRows: 0, condHistoryRows: 0, byCondRows: 0, byVariantRows: 0, matrixRows: 0, condSalesRows: 0, liquidityRows: 0, gradedSalesRows: 0, gradedPriceRows: 0, rawRows: 0, stoppedEarly: false,
   };
 
   // ---- Phase A: per set (history + graded) ----
@@ -169,6 +172,10 @@ export async function runOvernightSweep(
         for (const gs of parseGradedSales(pc.ebayRaw)) {
           insGs.run(m.id, gs.grade, gs.salesCount, gs.confidence, opts.asOf);
           sum.gradedSalesRows++;
+        }
+        for (const gp of parseGradedPrices(pc.ebayRaw)) {
+          insGp.run(m.id, gp.grade, gp.label, gp.usd, gp.salesCount, gp.lastSale);
+          sum.gradedPriceRows++;
         }
         setSource.run(pc.tcgPlayerId, m.id);
       }
