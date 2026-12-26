@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { parseLatestGraded, detectGradedHistoryMode, parseGradedHistory, parseGradedSales } from "../src/pipeline/ppt-graded";
+import { parseLatestGraded, detectGradedHistoryMode, parseGradedHistory, parseGradedSales, parseGradedPrices } from "../src/pipeline/ppt-graded";
 import { parseWeeklyHistory } from "../src/pipeline/ppt-history";
 
 // Real PPT shapes (confirmed by the live-captured fixture, see ppt-enrichment-sample.json).
@@ -102,6 +102,56 @@ describe("fixture-driven: real captured PPT enrichment sample", () => {
       { grade: "psa9", salesCount: 1, confidence: "low" },
       { grade: "psa10", salesCount: 14, confidence: "high" },
       { grade: "ace10", salesCount: 1, confidence: "low" },
+    ]);
+  });
+});
+
+describe("parseGradedPrices", () => {
+  const price = (usd: number, count = 3) => ({ count, medianPrice: usd - 1, smartMarketPrice: { price: usd } });
+
+  it("keeps every grader and half grade verbatim, and leaves whole PSA grades to price_latest", () => {
+    const rows = parseGradedPrices({
+      salesByGrade: { psa10: price(400), psa8_5: price(90), tag10: price(300), cgc9_5: price(120), ace9: price(40) },
+      priceHistory: { tag10: { "2026-12-16": { average: 310 }, "2025-05-03": { average: 200 } }, ace9: {} },
+    });
+    expect(rows).toEqual([
+      { grade: "psa8_5", label: "", usd: 90, salesCount: 3, lastSale: null },
+      { grade: "tag10", label: "", usd: 300, salesCount: 3, lastSale: "2026-12-16" },
+      { grade: "cgc9_5", label: "", usd: 120, salesCount: 3, lastSale: null },
+      { grade: "ace9", label: "", usd: 40, salesCount: 3, lastSale: null },
+    ]);
+  });
+
+  it("prices each tier of a 10 on its own sales; unlabeled listings name no tier", () => {
+    const rows = parseGradedPrices({ salesByGrade: {
+      cgc10: { ...price(100, 9), labels: { pristine: price(250, 2), gemMint: price(80, 5), unlabeled: price(90, 2), perfect: { count: 0 } } },
+      // PPT keeps Black Label out of bgs10's own stats, which can leave the grade itself empty.
+      bgs10: { count: 0, medianPrice: null, labels: { blackLabel: price(5000, 1) } },
+    } });
+    expect(rows.map((r) => [r.grade, r.label, r.usd, r.salesCount])).toEqual([
+      ["cgc10", "", 100, 9], ["cgc10", "pristine", 250, 2], ["cgc10", "gemMint", 80, 5], ["bgs10", "blackLabel", 5000, 1],
+    ]);
+  });
+
+  it("never writes a price without a sale, a non-positive price, or a grade no company issues", () => {
+    expect(parseGradedPrices({ salesByGrade: {
+      tag9: { count: 0, medianPrice: 50 }, tag8: { medianPrice: 50 }, tag7: { count: 2, medianPrice: 0 },
+      psa9_69: price(5), bgs9_2: price(5), cgc10_5: price(5), cgc11: price(5), auth: price(5), tag6: null,
+    } })).toEqual([]);
+    for (const junk of [null, undefined, "x", {}, { salesByGrade: "nope" }]) expect(parseGradedPrices(junk)).toEqual([]);
+  });
+
+  it("takes the median where PPT flags its smart price as an outlier", () => {
+    const [flagged, plain] = parseGradedPrices({
+      salesByGrade: { tag10: price(9000), tag9: price(60) }, smartPriceOutlierByGrade: { tag10: true, tag9: false },
+    });
+    expect([flagged.usd, plain.usd]).toEqual([8999, 60]);
+  });
+
+  it("reads the real captured sample", () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "ppt-enrichment-sample.json"), "utf8"));
+    expect(parseGradedPrices(fixture.data[0].ebay)).toEqual([
+      { grade: "ace10", label: "", usd: 26.87, salesCount: 1, lastSale: "2026-05-21" },
     ]);
   });
 });

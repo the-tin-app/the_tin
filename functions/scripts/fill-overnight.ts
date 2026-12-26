@@ -156,7 +156,7 @@ async function main() {
   // `raw` counts cards whose raw_usd/raw_printing were rebased onto PPT's primary printing. Far
   // below the card count means most cards still carry the tcgcsv export's quote — the very split
   // this rebase exists to close, so it belongs in the nightly line rather than only in tests.
-  console.log(`[overnight] +${summary.setsDone} sets · ${summary.historyRows} history · ${summary.gradedRows} graded · ${summary.rawRows} raw · ${summary.popRows} pop${summary.stoppedEarly ? ` · STOPPED (${summary.stopReason})` : ""}`);
+  console.log(`[overnight] +${summary.setsDone} sets · ${summary.historyRows} history · ${summary.gradedRows} graded · ${summary.gradedPriceRows} grader prices · ${summary.rawRows} raw · ${summary.popRows} pop${summary.stoppedEarly ? ` · STOPPED (${summary.stopReason})` : ""}`);
 
   if (summary.stoppedEarly) {
     if (isRateLimitStop(summary.stopReason)) {

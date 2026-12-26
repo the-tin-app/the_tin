@@ -52,6 +52,11 @@ CREATE INDEX idx_graded_history_card ON graded_history(card_id);
 CREATE TABLE graded_sales(card_id TEXT NOT NULL REFERENCES card(id), grade TEXT NOT NULL,
   sales_count INTEGER NOT NULL, confidence TEXT, as_of TEXT NOT NULL, PRIMARY KEY(card_id, grade));
 CREATE INDEX idx_graded_sales_card ON graded_sales(card_id);
+-- Latest price per grade for what price_latest has no column for: every grader but PSA, plus PSA half
+-- grades. In every tier, unlike graded_history. label '' = the grade as a whole, else a tier of a 10
+-- ('pristine', 'gemMint', ...). as_of is price_latest's; last_sale is the newest dated sale, if known.
+CREATE TABLE graded_price(card_id TEXT NOT NULL REFERENCES card(id), grade TEXT NOT NULL, label TEXT NOT NULL,
+  usd REAL NOT NULL, sales_count INTEGER NOT NULL, last_sale TEXT, PRIMARY KEY(card_id, grade, label)) WITHOUT ROWID;
 CREATE TABLE price_history_cond(card_id TEXT NOT NULL REFERENCES card(id), condition TEXT NOT NULL, date TEXT NOT NULL,
   raw_usd REAL NOT NULL, PRIMARY KEY(card_id, condition, date));
 CREATE TABLE price_by_condition(card_id TEXT NOT NULL REFERENCES card(id), condition TEXT NOT NULL, usd REAL NOT NULL,
