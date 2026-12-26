@@ -296,6 +296,14 @@ struct SettingsView: View {
                     Image(systemName: "arrow.up.right").font(.caption2).foregroundStyle(.tertiary)
                 }
             }
+            // Credit for the bundled card-names.json (MIT): the German, Italian, French, Spanish and
+            // Portuguese names the scanner reads come from TCGdex's open card database.
+            Link(destination: URL(string: "https://github.com/tcgdex/cards-database")!) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Card names in other languages")
+                    Text("From TCGdex, under the MIT licence").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             LabeledContent("Version", value: Self.appVersion)
                 // TestFlight only: five taps reveal Settings → Testing (see `TestingTools`).
                 // Inert on the App Store, where `channel` is never `.testFlight`.

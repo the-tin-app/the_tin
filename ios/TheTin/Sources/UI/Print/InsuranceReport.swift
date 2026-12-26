@@ -8,6 +8,9 @@ struct ReportTotals: Equatable {
     let totalEntries: Int
     let totalCards: Int      // Σ qty
     let costBasis: Double    // Σ pricePaid (pricePaid is the entry TOTAL — spec-locked)
+    /// Cards (Σ qty) in a language other than English: valued in euros on their rows and NOT in
+    /// `totalValue`, which is dollars. The cover says how many.
+    var otherLanguageCards: Int = 0
 }
 
 /// One appendix line: a divider's card count and value.
@@ -67,7 +70,8 @@ enum InsuranceReport {
                                       gradedByPrintingByCard: gradedByPrintingByCard)
         return ReportTotals(totalValue: v.total, pricedCards: v.pricedCards,
                             totalEntries: entries.count, totalCards: v.totalCards,
-                            costBasis: entries.compactMap(\.pricePaid).reduce(0, +))
+                            costBasis: entries.compactMap(\.pricePaid).reduce(0, +),
+                            otherLanguageCards: entries.otherLanguageCardCount)
     }
 
     /// Per-divider subtotals in tin order; ungrouped cards last as "No divider". Empty dividers
@@ -107,6 +111,8 @@ struct ReportRow: Identifiable, Equatable {
     let acquiredFrom: String?
     let pricePaid: Double?    // entry total (spec-locked)
     let currentValue: Double? // entry total — GroupStats.entryValue, qty-inclusive
+    /// A non-English copy's value instead: Cardmarket euros, all languages (`GroupStats.euroValue`).
+    var euroValue: Double? = nil
     /// The user's own photographs of this copy; nil or empty = nothing to exhibit.
     ///
     /// `var … = nil` rather than `let`: a synthesized memberwise init only gives a parameter a
@@ -130,7 +136,8 @@ extension InsuranceReport {
                                                         gradedByPrintingByCard: gradedByPrintingByCard)
         return sorted.map { entry in
             let card = cards[entry.cardId]
-            let detail = [entry.variantValue?.label, entry.condition, entry.gradeValue?.label]
+            let detail = [entry.languageValue == .en ? nil : entry.languageValue.label,
+                          entry.variantValue?.label, entry.condition, entry.gradeValue?.label]
                 .compactMap { $0 }.joined(separator: " · ")
             return ReportRow(
                 id: entry.id, card: card,
@@ -144,7 +151,18 @@ extension InsuranceReport {
                                                     conditions: conditionsByCard[entry.cardId] ?? [],
                                                     matrix: matrixByCard[entry.cardId] ?? [],
                                                     gradedByPrinting: gradedByPrintingByCard[entry.cardId] ?? []),
+                euroValue: GroupStats.euroValue(entry, price: prices[entry.cardId]),
                 photos: entry.photos)
         }
+    }
+}
+
+extension ReportRow {
+    /// The value column: dollars, or for a copy in another language its euro price marked "†",
+    /// which the cover explains (`ReportCoverBody`). "—" when neither is known.
+    var valueText: String {
+        if let currentValue { return currentValue.formatted(.currency(code: "USD")) }
+        if let euroValue { return euroValue.formatted(.currency(code: "EUR")) + "†" }
+        return "—"
     }
 }

@@ -33,9 +33,15 @@ final class CandidateIndex: CandidateNarrowing {
     private var printedTotalBySet: [String: Int] = [:]
     /// Lowercased full catalog name -> every card id printed under it (SameNameCheck).
     private var byName: [String: [String]] = [:]
+    /// The card's German, Italian, French, Spanish and Portuguese names (where they differ from the
+    /// English), as `baseName` forms of the accent-folded name — the name check's second chance.
+    private var translatedBase: [String: [String]] = [:]
+    /// Accent-folded words (3+ letters) of those names → card ids, sorted for prefix lookup — the
+    /// text pass's second chance, beside the English FTS one.
+    private var translatedWords: [(word: String, ids: [String])] = []
     private let store: CatalogStore
 
-    init(store: CatalogStore) throws {
+    init(store: CatalogStore, names: CardNames = .bundled) throws {
         self.store = store
         for set in try store.sets() {
             let total = set.total                        // catalog set total
@@ -51,6 +57,36 @@ final class CandidateIndex: CandidateNarrowing {
                 byName[c.name.lowercased(), default: []].append(c.id)
             }
         }
+        // Translations only for cards this catalog has: the names file covers every TCGdex card,
+        // and a translated name must never put a card the catalog can't show into the pool.
+        var words: [String: [String]] = [:]
+        for (id, langs) in names.names where byId[id] != nil {
+            let folded = langs.values.map(CardLanguageReading.fold)
+            translatedBase[id] = Array(Set(folded.map(Self.baseName))).filter { $0.count >= 3 }.sorted()
+            for w in Set(folded.flatMap { $0.components(separatedBy: CharacterSet.alphanumerics.inverted) })
+            where w.count >= 3 {
+                words[w, default: []].append(id)
+            }
+        }
+        translatedWords = words.map { ($0.key, $0.value.sorted()) }.sorted { $0.word < $1.word }
+    }
+
+    /// Cards whose translated name has a word the OCR read. A token matches a word it equals, or —
+    /// four letters or more, because Vision breaks long German words — a word it begins.
+    private func translatedTextIds(_ tokens: [String]) -> Set<String> {
+        guard !translatedWords.isEmpty else { return [] }
+        var out = Set<String>()
+        for token in Set(tokens.map(CardLanguageReading.fold)) {
+            // First word >= token: binary search on the sorted list.
+            var lo = 0, hi = translatedWords.count
+            while lo < hi { let mid = (lo + hi) / 2; if translatedWords[mid].word < token { lo = mid + 1 } else { hi = mid } }
+            var i = lo
+            while i < translatedWords.count, translatedWords[i].word.hasPrefix(token) {
+                if translatedWords[i].word == token || token.count >= 4 { out.formUnion(translatedWords[i].ids) }
+                i += 1
+            }
+        }
+        return out
     }
 
     func sameNameCards(as cardId: String) -> [String] {
@@ -102,6 +138,7 @@ final class CandidateIndex: CandidateNarrowing {
     func pool(fields: OcrFields) -> [String] {
         let tokens = significantTokens(fields.rawText)
         let textIds = Set((try? store.cardIdsMatchingText(tokens: tokens)) ?? [])
+            .union(translatedTextIds(tokens))
 
         var numberMatchIds = Set<String>()
         for (id, info) in byId where matchesNumber(info.number, fields.numerators) {
@@ -181,8 +218,15 @@ final class CandidateIndex: CandidateNarrowing {
         // `team rockets moltres`, "Ethan's Ho-Ohe" vs `ethans ho-oh` — three correct winners refused
         // by a comparison neither side was wrong about. A genuinely garbled read ("MegaChanizardXex"
         // for Charizard) still fails, which is what this leg is for.
-        let nameAgrees = info.basename.count >= 3
+        var nameAgrees = info.basename.count >= 3
             && Self.squashed(fields.rawText).contains(info.basename)
+        // A German, Italian, French, Spanish or Portuguese printing prints its own name. Same
+        // squashed comparison, on accent-folded text: OCR is pinned to en-US and drops the accents
+        // ("Schwäche" comes back "Schwache") about as often as it keeps them.
+        if !nameAgrees, let translated = translatedBase[cardId] {
+            let folded = Self.squashed(CardLanguageReading.fold(fields.rawText))
+            nameAgrees = translated.contains { folded.contains($0) }
+        }
         let denomOk: Bool
         if let denominator = fields.denominator {
             denomOk = printedTotalBySet[info.setId] == Int(denominator)

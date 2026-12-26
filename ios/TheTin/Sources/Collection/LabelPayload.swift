@@ -36,9 +36,13 @@ struct LabelPayload: Equatable {
     /// every label of a copy that has an ID, published or not — publishing later makes the same
     /// sticker show the record, with no reprint.
     var record: (id: String, key: String)? = nil
+    /// `l`: the language the copy is printed in, when it isn't English. Absent means English or
+    /// unknown — every label printed before this existed — never an error (rule 4).
+    var language: CardLanguage? = nil
 
     static func == (a: LabelPayload, b: LabelPayload) -> Bool {
         a.cardId == b.cardId && a.printing == b.printing && a.condition == b.condition
+            && a.language == b.language
             && a.entryId == b.entryId && a.copyId == b.copyId
             && a.record?.id == b.record?.id && a.record?.key == b.record?.key
     }
@@ -62,7 +66,8 @@ struct LabelPayload: Equatable {
     /// whose serie segment isn't in the id, and cards TCGdex lacks fall back to the TCGplayer CDN.
     static func url(cardId: String, printing: CardVariant?, condition: CardCondition?,
                     entryId: String?, name: String? = nil, imageURL: String? = nil,
-                    copyId: String? = nil, recordFragment: String? = nil) -> URL {
+                    copyId: String? = nil, recordFragment: String? = nil,
+                    language: CardLanguage? = nil) -> URL {
         var components = URLComponents()
         components.scheme = "https"
         components.host = host
@@ -79,6 +84,9 @@ struct LabelPayload: Equatable {
         if let entryId { items.append(URLQueryItem(name: "e", value: entryId)) }
         // `i` is a NEW letter (rule 3). Before `n`/`img`: it identifies the copy, they decorate it.
         if let copyId { items.append(URLQueryItem(name: "i", value: copyId)) }
+        // `l` is a NEW letter (rule 3), written only for a non-English copy so an English label's
+        // code is exactly as short as it always was.
+        if let language, language != .en { items.append(URLQueryItem(name: "l", value: language.rawValue)) }
         // LAST, and capped. Every character here costs QR modules, and this is the one parameter
         // nothing functional depends on — so it is the first thing to sacrifice if a code ever
         // scans unreliably, and it must never push the id or the copy's facts out of a short code.
@@ -106,7 +114,8 @@ struct LabelPayload: Equatable {
                     imageURL: String? = nil) -> URL {
         url(cardId: entry.cardId, printing: entry.variantValue,
             condition: entry.conditionValue, entryId: entry.id, name: name, imageURL: imageURL,
-            copyId: entry.copyId, recordFragment: entry.copyId == nil ? nil : entry.copyLink?.fragment)
+            copyId: entry.copyId, recordFragment: entry.copyId == nil ? nil : entry.copyLink?.fragment,
+            language: entry.languageValue)
     }
 
     /// nil when this isn't a card link at all. A card link with nothing else on it is valid and
@@ -135,7 +144,8 @@ struct LabelPayload: Equatable {
                             condition: value("c").flatMap(CardCondition.init(rawValue:)),
                             entryId: value("e"),
                             copyId: value("i").flatMap(CopyID.normalize),
-                            record: CopyLink.parse(fragment: url.fragment))
+                            record: CopyLink.parse(fragment: url.fragment),
+                            language: value("l").flatMap(CardLanguage.init(rawValue:)))
     }
 }
 

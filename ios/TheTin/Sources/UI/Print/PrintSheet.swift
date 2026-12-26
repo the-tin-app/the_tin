@@ -9,6 +9,9 @@ struct PrintItem: Identifiable, Equatable {
     let chips: [String]     // trade: printing/condition/grade/×qty (only what's set); want: rarity
     let unitPrice: Double?  // nil prints "—"
     let qty: Int            // shown ×N beside the price so a vendor prices per card
+    /// A non-English copy's UNIT price in euros (Cardmarket, all languages), printed instead of
+    /// `unitPrice`, which is nil for one.
+    var euroPrice: Double? = nil
 }
 
 enum PrintSheet {
@@ -37,12 +40,14 @@ enum PrintSheet {
                                              conditions: conditionsByCard[entry.cardId] ?? [],
                                              matrix: matrixByCard[entry.cardId] ?? [],
                                              gradedByPrinting: gradedByPrintingByCard[entry.cardId] ?? [])
-            var chips = [entry.variantValue?.label, entry.condition, entry.gradeValue?.label]
+            var chips = [entry.languageValue == .en ? nil : entry.languageValue.label,
+                         entry.variantValue?.label, entry.condition, entry.gradeValue?.label]
                 .compactMap { $0 }
             if entry.qty > 1 { chips.append("×\(entry.qty)") }
             return PrintItem(id: entry.id, card: card,
                              setName: setNames[card.setId] ?? card.setId,
-                             chips: chips, unitPrice: unit, qty: entry.qty)
+                             chips: chips, unitPrice: unit, qty: entry.qty,
+                             euroPrice: GroupStats.euroValue(one, price: prices[entry.cardId]))
         }
     }
 
@@ -119,8 +124,15 @@ struct SheetCell: View {
                     Rectangle().fill(.black.opacity(0.15)).frame(height: 0.5)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Spacer(minLength: 0)
-                        Text(item.unitPrice.map { $0.formatted(.currency(code: "USD")) } ?? "—")
-                            .font(.system(size: 12, weight: .bold))
+                        if item.unitPrice == nil, let eur = item.euroPrice {
+                            Text(CardLanguage.euroSource)
+                                .font(.system(size: 7)).foregroundStyle(.black.opacity(0.6))
+                            Text(eur.formatted(.currency(code: "EUR")))
+                                .font(.system(size: 12, weight: .bold))
+                        } else {
+                            Text(item.unitPrice.map { $0.formatted(.currency(code: "USD")) } ?? "—")
+                                .font(.system(size: 12, weight: .bold))
+                        }
                         if item.qty > 1 {
                             Text("×\(item.qty)")
                                 .font(.system(size: 9)).foregroundStyle(.black.opacity(0.6))

@@ -42,7 +42,7 @@ enum PortfolioHistory {
     /// `histories` values must be oldest-first (as `CatalogStore.priceHistory` returns them).
     /// The trailing defaulted `now:` exists for tests — the widget feature's pinned call shape
     /// compiles unchanged since new params are all defaulted.
-    static func series(entries: [CollectionEntry],
+    static func series(entries allEntries: [CollectionEntry],
                        histories: [String: [PricePoint]],
                        prices: [String: PriceRecord],
                        variantsByCard: [String: [VariantPrice]],
@@ -50,6 +50,10 @@ enum PortfolioHistory {
                        matrixByCard: [String: [MatrixPrice]] = [:],
                        gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
                        now: Date = Date()) -> PortfolioSeries {
+        // A dollar series of dollar-priced copies. A copy in another language has no dollar value
+        // (`GroupStats.entryValue`), so it leaves the paid and sold sides too — left in, what you
+        // paid for it would read as a loss the size of the card.
+        let entries = allEntries.filter { $0.languageValue == .en }
         // Coverage describes the CHART's completeness, so it counts what you still own — a sold
         // card contributes a flat known number, never an interpolated one, so it can't be
         // "missing history".

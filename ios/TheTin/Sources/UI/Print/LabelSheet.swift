@@ -80,7 +80,8 @@ enum LabelSheet {
                 [entry.graderValue.map(\.label), entry.gradeLabel ?? String(g.rawValue.dropFirst(3))]
                     .compactMap { $0 }.joined(separator: " ")
             }
-            let detail = [entry.variantValue?.label, entry.grade == nil ? condition : nil, grade,
+            let detail = [entry.languageValue == .en ? nil : entry.languageValue.label,
+                          entry.variantValue?.label, entry.grade == nil ? condition : nil, grade,
                           entry.copyId.map { "ID \($0)" }]
                 .compactMap { $0 }.joined(separator: " · ")
             let item = LabelItem(id: entry.id, name: card?.name ?? entry.cardId,
