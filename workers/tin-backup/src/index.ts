@@ -4,6 +4,7 @@ import { handleSync, type SyncEnv } from "./sync";
 import { handlePush, type PushEnv } from "./push";
 import type { ApnsEnv } from "./apns";
 import type { LimitEnv } from "./shareLimits";
+import { handleRates, type RatesDeps } from "./rates";
 
 export interface Env extends LimitEnv, SyncEnv, PushEnv, ApnsEnv {
   BUCKET: R2Bucket;
@@ -32,7 +33,13 @@ export async function handle(
   req: Request,
   env: Env,
   verify: (token: string, env: Env) => Promise<boolean> = verifyAppCheckToken,
+  ratesDeps: () => RatesDeps = () => ({ fetchFn: fetch, cache: caches.default, now: Date.now }),
 ): Promise<Response> {
+  // The euro reference rate (rates.ts). Same App Check as the catalog; the request it makes to
+  // the ECB carries nothing from this one.
+  if (new URL(req.url).pathname === "/rates") {
+    return handleRates(req, req.headers.get("X-Firebase-AppCheck"), (t) => verify(t, env), ratesDeps());
+  }
   // Routed before the catalog's GET-only and App-Check-on-everything rules: a share's GET is
   // public by design, and its writes carry their own proof. See share.ts.
   if (new URL(req.url).pathname.startsWith("/share/")) return handleShare(req, env, verify);
