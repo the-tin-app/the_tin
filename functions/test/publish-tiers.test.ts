@@ -31,6 +31,9 @@ describe("splitTiers", () => {
       CREATE TABLE graded_history(card_id TEXT, grade TEXT, date TEXT, usd REAL);
       CREATE TABLE price_matrix(card_id TEXT, printing TEXT, condition TEXT, usd REAL, as_of TEXT);
       CREATE TABLE graded_by_printing(card_id TEXT, printing TEXT, grade TEXT, usd REAL, as_of TEXT);
+      CREATE TABLE graded_price(card_id TEXT, grade TEXT, label TEXT, usd REAL, sales_count INTEGER, last_sale TEXT,
+        PRIMARY KEY(card_id, grade, label)) WITHOUT ROWID;
+      INSERT INTO graded_price VALUES ('c1', 'tag10', '', 80.0, 3, '2026-06-30');
       INSERT INTO card VALUES ('c1', 'Pikachu');
       INSERT INTO price_latest VALUES ('c1', 2.0);
       INSERT INTO price_history VALUES ('c1', '2026-07-01', 1.5);
@@ -43,6 +46,14 @@ describe("splitTiers", () => {
   });
 
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("every tier carries other graders' latest prices, so no download is left with PSA only", () => {
+    for (const path of Object.values(splitTiers(sourcePath, join(dir, "out")))) {
+      const db = new Database(path);
+      expect(db.prepare("SELECT grade, usd FROM graded_price").all()).toEqual([{ grade: "tag10", usd: 80 }]);
+      db.close();
+    }
+  });
 
   it("casual: keeps card+latest, price_history present but EMPTY, drops cond+graded", () => {
     const { casualPath } = splitTiers(sourcePath, join(dir, "out"));
