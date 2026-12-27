@@ -50,6 +50,8 @@ struct StagingReviewView: View {
                                                          entries: collection.entries,
                                                          wanted: wants?.wanted ?? []),
                              variantPrices: variantsByCard[draft.cardId] ?? [],
+                             euro: draft.languageValue == .en ? nil : prices[draft.cardId]?.rawEur.map { $0 * Double(draft.qty) },
+                             onLanguage: { staging.updateLanguage(id: draft.id, $0); repriceAll() },
                              onVariant: { staging.updateVariant(id: draft.id, $0); repriceAll() },
                              onCondition: { staging.updateCondition(id: draft.id, $0); repriceAll() },
                              onRemove: { staging.remove(id: draft.id) },
@@ -63,6 +65,10 @@ struct StagingReviewView: View {
                         Spacer()
                         // Sums the same per-draft snapshots as the scan tray's running total.
                         if !hidesPrices { Text(staging.totalUsd, format: .currency(code: "USD")) }
+                    }
+                    if !hidesPrices, let line = CardLanguage.leftOutLine(
+                        staging.drafts.filter { $0.languageValue != .en }.reduce(0) { $0 + $1.qty }) {
+                        Text(line).textCase(nil)
                     }
                 }
             }
@@ -265,7 +271,10 @@ struct StagingReviewView: View {
     private func repriceAll() {
         guard pricesLoaded else { return }
         staging.reprice { d in
-            GroupStats.unitPrice(condition: d.condition, variant: d.variant,
+            // A dollar price is an English card's; any other language has none (its euro price
+            // shows on the row instead and stays out of the total).
+            guard d.languageValue == .en else { return nil }
+            return GroupStats.unitPrice(condition: d.condition, variant: d.variant,
                                  price: prices[d.cardId],
                                  variants: variantsByCard[d.cardId] ?? [],
                                  conditions: conditionsByCard[d.cardId] ?? [],
@@ -289,6 +298,9 @@ private struct DraftRow: View {
     /// on the row, so a stack of scans can be triaged without opening each card.
     let knowledge: ScanKnowledge
     let variantPrices: [VariantPrice]   // card's real PPT printings — filters the finish picker
+    /// Cardmarket's euro price for a non-English draft (all languages); nil for English.
+    let euro: Double?
+    let onLanguage: (CardLanguage) -> Void
     let onVariant: (CardVariant) -> Void
     let onCondition: (CardCondition) -> Void
     let onRemove: () -> Void
@@ -314,6 +326,8 @@ private struct DraftRow: View {
                     Spacer()
                     if hidesPrices {
                         EmptyView()
+                    } else if draft.languageValue != .en {
+                        EuroPriceLabel(value: euro)
                     } else if let p = draft.priceUsdSnapshot {
                         Text(p, format: .currency(code: "USD")).foregroundStyle(.secondary)
                     } else { Text("—").foregroundStyle(.secondary) }
@@ -340,6 +354,18 @@ private struct DraftRow: View {
                 }
                 // Plain tinted menus (no borders/icons) so labels never hyphenate on
                 // narrow rows; approved mockup option A, CTA wording "File in…".
+                // The language the scanner read. A guess says so ("English?"), because a wrong
+                // language is a wrong price: picking one here settles it.
+                Menu {
+                    ForEach(CardLanguage.pickerOrder) { l in Button(l.appLabel) { onLanguage(l) } }
+                } label: {
+                    menuLabel(draft.languageValue.appLabel + (draft.languageUnsure == true ? "?" : ""))
+                }
+                .accessibilityLabel("Language, \(draft.languageValue.appLabel)\(draft.languageUnsure == true ? ", not sure" : "")")
+                if let note = CardLanguage.betaNote(for: draft.languageValue) {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 16) {
                     Menu {
                         ForEach(EntryFormView.validVariants(catalog: variantPrices, current: draft.variant)) {

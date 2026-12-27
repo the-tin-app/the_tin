@@ -104,10 +104,37 @@ cards and forget to add them but file them into my binders".
 `GradingCompany`: PSA, BGS (Beckett), CGC, SGC, TAG, Other. TAG's scale is a 1–10 grade plus a
 1000-point score, so a TAG slab stores `grade` (the 1–10) and `gradeLabel` ("Pristine 10 · 994").
 
-**Prices for non-PSA slabs — [Tomas 2].** The catalog's graded prices are PSA (`graded_history`).
-Options: (a) value a BGS/CGC/TAG 9 at the PSA 9 price, labelled "PSA-equivalent"; (b) value it at
-raw NM until the catalog carries that grader; (c) no value, excluded from totals. **Recommend (b)**:
-never shows a number we don't have, and a slab is never worth *less* than raw in our totals.
+**Prices for non-PSA slabs — [Tomas 2].** `price_latest` has PSA columns only, so until 2026-12-26 a
+BGS/CGC/TAG slab was valued as a raw Near Mint copy. The nightly job now writes **`graded_price`**
+to every download (`parseGradedPrices`):
+
+| column | meaning |
+|---|---|
+| `grade` | company + grade, PPT's key: `tag10`, `cgc9_5`, `psa8_5`. Whole PSA grades stay in `price_latest`. |
+| `label` | `''` = the grade as a whole. For a 10, also `pristine`, `gemMint`, `perfect`, `blackLabel` where PPT splits them. |
+| `usd` | the same PPT figure the PSA columns get. Never written without a sale behind it. |
+| `sales_count`, `last_sale` | how many sales, and the newest dated one (NULL when unknown). |
+
+Rules for the app — **not built yet**:
+
+- **Own grade or nothing.** A slab takes its company's price for its exact grade, half grades
+  included. A missing 9.5 never borrows the 9 or the 10, and no company borrows PSA's. With no price
+  it stays at raw NM, as before, and the form says so.
+- **Which row.** The number comes from `gradeLabel` when it names one within half a grade of `grade`
+  ("9.5"), else from `grade`. At 10, "Black Label", "Perfect" and "Pristine" in `gradeLabel` pick
+  that tier; "Gem Mint" picks `gemMint`, else the whole 10. `cgc10`, `sgc10` and `tag10` as a whole
+  include Pristine sales; `bgs10` excludes Black Label.
+- **Open, Tomas's call:** a Pristine, Perfect or Black Label 10 whose tier has no price: raw NM, or
+  the company's ordinary 10, said on the card.
+- **Main printing only.** The prices are for the card's main printing. A copy whose `variant` doesn't
+  match `rawPrinting` stays at raw NM. (PSA slabs don't check this today.)
+- **Real prices can be lower than raw.** A TAG 7 that sells under a raw NM copy shows that price, as
+  a PSA 7 already does.
+- **Old prices are kept and dated.** Show "last sale Mar 2025" when `last_sale` is over 90 days old.
+- **No change arrows** for these slabs: `price_delta` has PSA grades only. (Before this, a TAG 9
+  showed the PSA 9 change beside a raw price.)
+- **Old catalogs, old apps.** No table reads as no price, so the raw NM rule applies. Apps before
+  1.0.8 never read the table.
 
 ## 4. Copy IDs — "it is THIS card" — optional, on the phone
 
@@ -287,6 +314,29 @@ Answer to "how do I turn an existing divider into a binder that I can organize a
 - **Rules for both:** a pocket holding a card is never filled again; a stack split shares out its
   price paid and grading fee so totals don't move; one write, one **Undo** (removes split-off
   copies, restores every card and the divider's home). The check sheet carries its own Undo.
+
+## Card languages (2026-12-26, 1.0.8)
+
+A copy can be printed in German, Italian, French, Spanish or Portuguese. The catalog stays English
+and keyed by TCGdex id: a German Glurak is the same catalog card as an English Charizard, so the
+language is a fact about the COPY, like its condition.
+
+- **Stored:** optional top-level `language` on `CollectionEntry` and `ScanDraft` (`CardLanguage`
+  rawValue). Missing means English, and English is never written. `isSameCopy` compares it. Sync
+  carries it through older builds (`SyncCodec.carryingUnknownFields`).
+- **Scanner:** `ios/TheTin/Resources/card-names.json` (built by `ios/scripts/build_card_names.py`
+  from TCGdex's MIT card database, pinned commit) lets the candidate pool and the name check accept
+  the translated name; KP, PS and PV read as HP. The language is read from the matched name,
+  printed words and the SV-era language mark (`CardLanguageReading`); unsure means English, and the
+  review screen says so. Every language's words are one row in `CardLanguage.table`.
+- **Price:** the catalog's dollar prices are the English card's, so a non-English copy has no
+  dollar value (`GroupStats.entryValue` is nil) and drops out of every dollar total, history,
+  export and report. It shows Cardmarket's `raw_eur`, marked "Cardmarket, all languages", and
+  totals say how many cards they leave out.
+- **Everywhere else:** the edit form and scan review show and change it; CSV export/import has a
+  `language` column; Collectr and TCGplayer imports keep these five languages (others still skip);
+  labels print it and carry it as QR parameter `l`; printed reports and trade sheets show it with
+  the euro price; eBay searches from a non-English copy name the language.
 
 ## Decisions
 

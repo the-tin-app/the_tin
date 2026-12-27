@@ -3,12 +3,17 @@ import Foundation
 /// Outbound marketplace URLs for the card-detail links section. Pure string building —
 /// URLComponents does the escaping. Plain links today; affiliate params can bolt on later.
 enum MarketplaceLinks {
-    static func ebayCurrent(name: String, setName: String?, number: String) -> URL {
-        ebay(query: query(name: name, setName: setName, number: number), sold: false)
+    /// `language` names a non-English printing in the search ("German Charizard …"): sellers say
+    /// the language of a card that isn't English, so the word finds the copy you have — and
+    /// English adds nothing, so an English search is exactly what it always was.
+    static func ebayCurrent(name: String, setName: String?, number: String,
+                            language: CardLanguage = .en) -> URL {
+        ebay(query: query(name: name, setName: setName, number: number, language: language), sold: false)
     }
 
-    static func ebaySold(name: String, setName: String?, number: String) -> URL {
-        ebay(query: query(name: name, setName: setName, number: number), sold: true)
+    static func ebaySold(name: String, setName: String?, number: String,
+                         language: CardLanguage = .en) -> URL {
+        ebay(query: query(name: name, setName: setName, number: number, language: language), sold: true)
     }
 
     /// Product page when the catalog knows the TCGplayer id, else a scoped search.
@@ -182,8 +187,9 @@ enum MarketplaceLinks {
                           : String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), v)
     }
 
-    private static func query(name: String, setName: String?, number: String) -> String {
-        [name, setName, number].compactMap { $0 }.joined(separator: " ")
+    private static func query(name: String, setName: String?, number: String,
+                              language: CardLanguage = .en) -> String {
+        [language == .en ? nil : language.label, name, setName, number].compactMap { $0 }.joined(separator: " ")
     }
 
     private static func ebay(query: String, sold: Bool) -> URL {

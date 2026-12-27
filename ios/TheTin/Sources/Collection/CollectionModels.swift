@@ -392,6 +392,10 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     var events: [CopyEvent]? = nil
     /// The `SealedEntry` this copy was pulled from (opening log).
     var openedFrom: String? = nil
+    /// The language this copy is printed in — `CardLanguage` rawValue. nil means English, which is
+    /// what every copy recorded before this existed is; English is never written, so those copies
+    /// stay byte-identical. Top-level and Optional for the decode reason above.
+    var language: String? = nil
 
     var isForTrade: Bool { forTrade == true }
     var isSold: Bool { soldAt != nil }
@@ -400,6 +404,7 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     var variantValue: CardVariant? { variant.flatMap(CardVariant.init(rawValue:)) }
     var conditionValue: CardCondition? { condition.flatMap(CardCondition.init(rawValue:)) }
     var acquiredViaValue: AcquiredVia? { acquiredVia.flatMap(AcquiredVia.init(rawValue:)) }
+    var languageValue: CardLanguage { CardLanguage(stored: language) }
 
     /// Nothing recorded about *how this copy was acquired* — so one such row is
     /// interchangeable with another and folding them into a quantity loses nothing.
@@ -452,6 +457,9 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
             && variantValue == other.variantValue
             && isForTrade == other.isForTrade
             && acquiredViaValue == other.acquiredViaValue
+            // A German copy and an English copy of the same card are two different things to own,
+            // price and sell. Compared parsed, so nil and "en" are both English.
+            && languageValue == other.languageValue
             && graderValue == other.graderValue
             && place?.placeId == other.place?.placeId
             && !hasAcquisitionDetail && !other.hasAcquisitionDetail

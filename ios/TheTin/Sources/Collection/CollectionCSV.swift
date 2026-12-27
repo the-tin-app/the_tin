@@ -17,7 +17,12 @@ enum CollectionCSV {
                          // this by position as often as by name. Two columns rather than one
                          // "55/45 L-R · 53/47 T-B" string, so a spreadsheet can sort on either
                          // axis without anyone parsing it back apart.
-                         "centering_lr", "centering_tb"]
+                         "centering_lr", "centering_tb",
+                         // Appended for the same reason. A `CardLanguage` code ("de"); blank is
+                         // English, as a missing field is everywhere else. current_value is blank
+                         // for any other language: it is a dollar column, and only an English
+                         // copy has a dollar price.
+                         "language"]
 
     /// ISO 8601 with time, UTC — every exported date column uses this.
     static let iso: ISO8601DateFormatter = {
@@ -97,7 +102,8 @@ enum CollectionCSV {
                     e.isForTrade ? "true" : "",
                     date(e.soldAt), money(e.soldFor), e.acquiredVia ?? "", "",
                     e.centering.map { pair($0.horizontal) } ?? "",
-                    e.centering.map { pair($0.vertical) } ?? ""]
+                    e.centering.map { pair($0.vertical) } ?? "",
+                    e.languageValue.stored ?? ""]
         }
         return data([header] + rows + sealedRows(sealed, products: sealedProducts, sets: sets))
     }
@@ -123,9 +129,9 @@ enum CollectionCSV {
                     "", money(value), value == nil ? "" : (p?.asOf ?? ""),
                     "", date(s.soldAt), money(s.soldFor), s.acquiredVia ?? "",
                     String(s.productId),
-                    // A sealed box has no borders to centre. Blank, but present: every row has
-                    // to be the same width as the header or the file is malformed.
-                    "", ""]
+                    // A sealed box has no borders to centre, nor a language. Blank, but present:
+                    // every row has to be the same width as the header or the file is malformed.
+                    "", "", ""]
         }
     }
 

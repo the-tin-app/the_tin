@@ -11,6 +11,30 @@ struct AsOfLabel: View {
     }
 }
 
+/// A non-English copy's price: Cardmarket's euro price, which covers every language of the card,
+/// and says so — on screen and to VoiceOver — so it can't be taken for this copy's own price or
+/// added to a dollar figure by eye.
+struct EuroPriceLabel: View {
+    let value: Double?
+    var hidesNoData: Bool = false
+    @Environment(\.hidesPrices) private var hidesPrices
+
+    var body: some View {
+        if hidesPrices {
+            EmptyView()
+        } else if let value {
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(value, format: .currency(code: "EUR")).font(.caption.bold()).monospacedDigit()
+                Text(CardLanguage.euroSource).font(.caption2).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(value.formatted(.currency(code: "EUR"))), \(CardLanguage.euroSource)")
+        } else if !hidesNoData {
+            Text("no data").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct PriceLabel: View {
     let value: Double?
     /// Show nothing instead of "no data" when there's no value.

@@ -63,7 +63,8 @@ struct TradeOwnedPicker: View {
                     CollectionEntryRow(card: try? store.card(id: entry.cardId),
                                        entry: entry,
                                        dividerName: dividerName(entry),
-                                       value: model.entryValue(entry))
+                                       value: model.entryValue(entry),
+                                       euro: model.euroValue(entry))
                     OnTableBadge(copies: onTable[entry.id], limit: entry.qty)
                 }
             }

@@ -154,6 +154,9 @@ struct PortfolioView: View {
                     .monospacedDigit()
                     .foregroundStyle(delta >= 0 ? Color.statusPositive : Color.statusNegative)
             }
+            if let line = CardLanguage.leftOutLine(model.otherLanguageCards(inGroup: nil)) {
+                Text(line).font(.footnote).foregroundStyle(.secondary)
+            }
             if sealed.boxes > 0 {
                 Text("\(cards, format: .currency(code: "USD").precision(.fractionLength(0))) in cards · \(sealed.total, format: .currency(code: "USD").precision(.fractionLength(0))) in ^[\(sealed.boxes) sealed box](inflect: true)")
                     .font(.footnote).foregroundStyle(.secondary)

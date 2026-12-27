@@ -510,9 +510,11 @@ final class CollectrImportTests: XCTestCase {
             "Main,Pokemon,Scarlet & Violet,Pikachu,25/198,,Reverse Holofoil,Ungraded,Lightly Played,$5,1,$6,,No,2026-01-10,,Japanese",
             "Main,Pokemon,Scarlet & Violet,Pikachu,25/198,,Master Ball Reverse Holo,Ungraded,Lightly Played,$5,3,$6,,No,2026-01-10,,English",
         ], header: header + ",Language")
-        XCTAssertTrue(result.skipped[0].reason.contains("non-English"))
+        // Japanese is still a language the app can't show or price, so it still skips, by name.
+        XCTAssertTrue(result.skipped[0].reason.contains("language not supported (Japanese)"))
         let e = try XCTUnwrap(result.entries.first)
         XCTAssertEqual(e.qty, 3)
+        XCTAssertNil(e.language)   // English is never written
         XCTAssertEqual(e.variant, CardVariant.reverseHolo.rawValue)   // Master Ball → reverse holo
         XCTAssertEqual(e.condition, "LP")
     }
@@ -565,9 +567,18 @@ final class TCGplayerImportTests: XCTestCase {
         XCTAssertEqual(e.condition, "NM")
     }
 
+    /// German, Italian, French, Spanish and Portuguese copies import and keep their language.
+    func testSupportedLanguageRowImportsWithItsLanguage() throws {
+        let result = try run(["2,Pikachu,Pikachu,Scarlet & Violet,025/198,SVI,Normal,Near Mint,German,Common,4,1,$1,$1"])
+        let e = try XCTUnwrap(result.entries.first)
+        XCTAssertEqual(e.cardId, "sv1-25")
+        XCTAssertEqual(e.language, "de")
+        XCTAssertTrue(result.skipped.isEmpty)
+    }
+
     func testNonEnglishRowSkipped() throws {
         let result = try run(["1,Pikachu,Pikachu,Scarlet & Violet,025/198,SVI,Normal,Near Mint,Japanese,Common,4,1,$1,$1"])
-        XCTAssertTrue(result.skipped[0].reason.contains("non-English"))
+        XCTAssertTrue(result.skipped[0].reason.contains("language not supported (Japanese)"))
     }
 }
 

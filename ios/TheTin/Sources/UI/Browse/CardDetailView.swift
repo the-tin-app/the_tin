@@ -614,6 +614,12 @@ struct CardDetailView: View {
                                         Image(systemName: "pencil").font(.caption2).foregroundStyle(.tertiary)
                                     }
                                     paidLine(entry)
+                                    if entry.languageValue != .en, !hidesPrices {
+                                        // No dollar price for this copy: Cardmarket's, marked.
+                                        HStack(spacing: 4) {
+                                            EuroPriceLabel(value: GroupStats.euroValue(entry, price: model.price))
+                                        }
+                                    }
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -731,6 +737,7 @@ struct CardDetailView: View {
     /// The source is appended only when recorded; nil adds nothing rather than saying "unknown".
     private func sleeveText(_ entry: CollectionEntry) -> String {
         var parts = ["×\(entry.qty)"]
+        if entry.languageValue != .en { parts.append(entry.languageValue.appLabel) }
         if let v = entry.variantValue { parts.append(v.label) }
         if let g = entry.gradeValue { parts.append(g.label) }
         else if let c = entry.condition { parts.append(c) }
@@ -976,6 +983,15 @@ struct CardDetailView: View {
                                          value: v, isEstimate: tail.contains(where: \.isEstimate))]
     }
 
+    /// The language the eBay searches name: the copy this page was opened from, or — opened from
+    /// anywhere else — the one language every copy you still own of this card is in. English
+    /// otherwise, which adds nothing to the search.
+    private var ebayLanguage: CardLanguage {
+        if let l = highlight?.language { return l }
+        let owned = Set((collection?.entries ?? []).filter { $0.cardId == model.card.id }.map(\.languageValue))
+        return owned.count == 1 ? owned.first! : .en
+    }
+
     /// Marketplace links (approved mockup variant A): disclosure rows below PSA Population,
     /// each opening an in-app Safari sheet. Plain URLs — no affiliate params.
     private var marketplaceSection: some View {
@@ -984,12 +1000,14 @@ struct CardDetailView: View {
                 marketplaceRow("eBay — current listings", systemImage: "cart",
                                url: MarketplaceLinks.ebayCurrent(name: model.card.name,
                                                                 setName: model.setName,
-                                                                number: model.card.number))
+                                                                number: model.card.number,
+                                                                language: ebayLanguage))
                 Divider()
                 marketplaceRow("eBay — sold listings", systemImage: "checkmark.seal",
                                url: MarketplaceLinks.ebaySold(name: model.card.name,
                                                              setName: model.setName,
-                                                             number: model.card.number))
+                                                             number: model.card.number,
+                                                             language: ebayLanguage))
                 Divider()
                 marketplaceRow("TCGPlayer — card page", systemImage: "tag",
                                url: MarketplaceLinks.tcgplayer(tcgplayerId: model.card.tcgplayerId,
