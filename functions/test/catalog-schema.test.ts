@@ -18,6 +18,7 @@ describe("catalog schema", () => {
     const names = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r: any) => r.name);
     expect(names).toContain("population");
     expect(names).toContain("graded_history");
+    expect(names).toContain("graded_price");
     // shape sanity: insert one row each, idempotent PK
     db.prepare("INSERT INTO population VALUES (?,?,?,?,?,?,?)").run("c1", "PSA", "g10", 2500, 20.7, 12075, "2026-07-07");
     db.prepare("INSERT INTO graded_history VALUES (?,?,?,?)").run("c1", "psa10", "2026-07-01", 450);
