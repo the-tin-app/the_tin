@@ -233,6 +233,10 @@ struct ReportCoverBody: View {
                 Text("\(totals.totalCards) cards · \(totals.totalEntries) entries")
                 // Coverage note — an insurance document must not silently pretend coverage.
                 Text("Valued: \(totals.pricedCards) of \(totals.totalCards) cards")
+                if totals.otherLanguageCards > 0 {
+                    // The dagger the table prints beside a euro value.
+                    Text("† \(totals.otherLanguageCards) in other languages: Cardmarket's euro price for all languages, not in the dollar total")
+                }
                 if photographed > 0 {
                     Text("Photographed: \(photographed) of \(totals.totalEntries) entries")
                 }
@@ -326,7 +330,7 @@ struct ReportTableBody: View {
             cell(row.acquiredFrom ?? "", width: 70)
             cell(row.pricePaid.map { $0.formatted(.currency(code: "USD")) } ?? "",
                  width: 54, alignment: .trailing)
-            Text(row.currentValue.map { $0.formatted(.currency(code: "USD")) } ?? "—")
+            Text(row.valueText)
                 .font(.system(size: 9, weight: .bold))
                 .frame(width: 58, alignment: .trailing)
         }
@@ -570,7 +574,7 @@ struct ReportPhotoBody: View {
         var parts = [row.name]
         if !row.setLine.isEmpty { parts.append(row.setLine) }
         if !row.detail.isEmpty { parts.append(row.detail) }
-        parts.append(row.currentValue.map { $0.formatted(.currency(code: "USD")) } ?? "—")
+        parts.append(row.valueText)
         return parts.joined(separator: " · ")
     }
 }

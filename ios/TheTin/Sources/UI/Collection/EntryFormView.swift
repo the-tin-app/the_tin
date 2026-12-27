@@ -33,6 +33,7 @@ struct EntryFormView: View {
     @State private var qty = 1
     @State private var condition: CardCondition = .nm
     @State private var variant: CardVariant = .regular
+    @State private var language: CardLanguage = .en
     @State private var grade: Grade? = nil
     @State private var pricePaidText = ""
     @State private var gradingFeeText = ""
@@ -88,7 +89,7 @@ struct EntryFormView: View {
          hasAcquiredDate ? acquiredAt.description : "", acquiredFrom, String(forTrade),
          acquiredVia?.rawValue ?? "", photos.all.joined(separator: ","),
          centering?.summary ?? "", placeId, String(inPocket), String(page), String(pocket),
-         grader.rawValue, gradeLabel, certNumber, note]
+         grader.rawValue, gradeLabel, certNumber, note, language.rawValue]
     }
     private var isDirty: Bool { snapshot != baseline }
 
@@ -107,6 +108,14 @@ struct EntryFormView: View {
                     }
                 }
                 Stepper("Quantity: \(qty)", value: $qty, in: 1...999)
+                // The language it's printed in. Not English means no dollar price: the copy shows
+                // Cardmarket's euro price for all languages and stays out of dollar totals.
+                Picker("Language", selection: $language) {
+                    ForEach(CardLanguage.pickerOrder) { Text($0.appLabel).tag($0) }
+                }
+                if let note = CardLanguage.betaNote(for: language) {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
                 Picker("Printing", selection: $variant) {
                     ForEach(Self.validVariants(catalog: variants, current: existing?.variantValue)) {
                         Text(variantLabel($0)).tag($0)
@@ -405,6 +414,7 @@ struct EntryFormView: View {
             qty = existing.qty
             condition = existing.condition.flatMap(CardCondition.init(rawValue:)) ?? .nm
             variant = existing.variantValue ?? .defaultFor(rarity: card.rarity)
+            language = existing.languageValue
             grade = existing.gradeValue
             pricePaidText = existing.pricePaid.map { String($0) } ?? ""
             gradingFeeText = existing.gradingFeeUsd.map { String($0) } ?? ""
@@ -487,6 +497,7 @@ struct EntryFormView: View {
                 // Same nil-when-absent rule as `photos`: an unmeasured entry stays byte-identical
                 // to what it was before this field existed.
                 centering: centering)
+            entry.language = language.stored
             if let base {
                 entry.copyId = base.copyId
                 entry.copyLink = base.copyLink

@@ -88,6 +88,9 @@ struct ImportedRow {
     /// The Tin only — the divider this copy was filed under. Empty string means deliberately
     /// ungrouped (the tin at large), which is NOT the same as "this format didn't say".
     var divider: String? = nil
+    /// `CardLanguage` stored value: nil = English. Read from The Tin's `language` column and from
+    /// Collectr's and TCGplayer's Language column.
+    var language: String? = nil
 }
 
 /// One sealed-product row lifted from a CSV, pre-matching.
@@ -131,9 +134,11 @@ final class CardMatcher {
     private let setIds: Set<String>
     private let cardIdByTcgplayerId: [Int: String]
     private var cardsBySet: [String: [CardRecord]] = [:]
+    private let names: CardNames
 
-    init(store: CatalogStore) {
+    init(store: CatalogStore, names: CardNames = .bundled) {
         self.store = store
+        self.names = names
         let sets = (try? store.sets()) ?? []
         var byName: [String: String] = [:]
         for s in sets where byName[Self.norm(s.name)] == nil { byName[Self.norm(s.name)] = s.id }
@@ -177,7 +182,10 @@ final class CardMatcher {
             return .matched(hit)
         }
         if let name = row.cardName.map(Self.norm) {
-            let hits = cards.filter { Self.norm($0.name) == name }
+            // The English name, or — for a copy exported in its own language — the card's German,
+            // Italian, French, Spanish or Portuguese one.
+            let hits = cards.filter { Self.norm($0.name) == name
+                || names.translations(of: $0.id).values.contains { Self.norm($0) == name } }
             if hits.count == 1 { return .matched(hits[0]) }   // ambiguous names stay unmatched
         }
         return .unmatched("no match in \(setId) for \(row.cardName ?? "?") #\(row.number ?? "?")")
@@ -469,7 +477,7 @@ enum CollectionCSVImport {
                                addedAt: row.addedAt ?? now, variant: row.variant,
                                forTrade: row.forTrade ? true : nil,
                                soldAt: row.soldAt, soldFor: row.soldFor,
-                               acquiredVia: row.acquiredVia)
+                               acquiredVia: row.acquiredVia, language: row.language)
     }
 
     private static func sealedEntry(_ row: ImportedSealedRow, product: SealedProduct,
@@ -555,6 +563,10 @@ enum CollectionCSVImport {
             // column read as an empty divider, and every one of those rows would claim to be a
             // deliberately-unfiled card instead of one we know nothing about.
             row.divider = h.has("divider") ? (h.value("divider", in: f) ?? "") : nil
+            // Absent in files exported before the column existed → English, which is what every
+            // copy then was. An unrecognised value also reads as English rather than failing the
+            // row, the `acquired_via` rule.
+            row.language = h.value("language", in: f).flatMap(CardLanguage.init(importName:))?.stored
             return .row(row)   // current_value/value_as_of are derived, intentionally ignored
         })
 
@@ -570,8 +582,12 @@ enum CollectionCSVImport {
             if let cat = h.value("Category", in: f), CardMatcher.norm(cat) != "pokemon" {
                 return .skip("non-Pokémon category (\(cat))")
             }
-            if let lang = h.value("Language", in: f), CardMatcher.norm(lang) != "english" {
-                return .skip("non-English language (\(lang))")
+            // English and the five other languages the app keeps (`CardLanguage`) import; any other
+            // still skips with its name, because the catalog has no way to show or price it.
+            var language: String?
+            if let lang = h.value("Language", in: f) {
+                guard let l = CardLanguage(importName: lang) else { return .skip("language not supported (\(lang))") }
+                language = l.stored
             }
             let name = h.value("Product Name", in: f)
             let set = h.value("Set", in: f)
@@ -605,6 +621,7 @@ enum CollectionCSVImport {
             row.pricePaid = CSVField.money(h.value("Average Cost Paid", in: f))
             row.addedAt = CSVField.date(h.value("Date Added", in: f))
             row.acquiredFrom = h.value("Notes", in: f)
+            row.language = language
             return .row(row)   // "Market Price"/"Price Override"/"Watchlist" intentionally ignored
         })
 
@@ -616,10 +633,11 @@ enum CollectionCSVImport {
         name: "TCGplayer Card List", experimental: false,
         detect: { $0.has("Product ID") && $0.has("Simple Name") },
         map: { h, f in
-            if let lang = h.value("Language", in: f), CardMatcher.norm(lang) != "english" {
-                return .skip("non-English language (\(lang))")
-            }
             var row = ImportedRow()
+            if let lang = h.value("Language", in: f) {
+                guard let l = CardLanguage(importName: lang) else { return .skip("language not supported (\(lang))") }
+                row.language = l.stored
+            }
             row.tcgplayerId = h.value("Product ID", in: f).flatMap(Int.init)
             row.setName = h.value("Set", in: f)
             row.setCode = h.value("Set Code", in: f)

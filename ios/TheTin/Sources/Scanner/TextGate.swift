@@ -40,15 +40,22 @@ struct OcrFields: Equatable {
             }
         }
 
+        // HP first, exactly as before; only when no "HP" reading exists, what a German (KP), French
+        // (PV) or Italian/Spanish/Portuguese (PS) card prints in its place (`CardLanguage.hpWords`).
+        // Two passes rather than one alternation, so an English card can never have its HP taken
+        // from a stray "PS 30" earlier in the text. The other words need word boundaries for the
+        // same reason; "HP" keeps its original, boundary-free patterns.
         var hp: Int?
-        if let prefixRegex = try? NSRegularExpression(pattern: #"HP\s*[:.]?\s*(\d{2,3})"#),
-           let m = prefixRegex.firstMatch(in: text, range: fullRange), m.numberOfRanges == 2 {
-            hp = Int(ns.substring(with: m.range(at: 1)))
-        }
-        if hp == nil,
-           let suffixRegex = try? NSRegularExpression(pattern: #"(\d{2,3})\s*HP"#),
-           let m = suffixRegex.firstMatch(in: text, range: fullRange), m.numberOfRanges == 2 {
-            hp = Int(ns.substring(with: m.range(at: 1)))
+        let others = CardLanguage.hpWords.filter { $0 != "HP" }.joined(separator: "|")
+        let passes = [(#"HP\s*[:.]?\s*(\d{2,3})"#, #"(\d{2,3})\s*HP"#),
+                      (#"\b(?:"# + others + #")\s*[:.]?\s*(\d{2,3})"#, #"(\d{2,3})\s*(?:"# + others + #")\b"#)]
+        for (prefix, suffix) in passes where hp == nil {
+            for pattern in [prefix, suffix] where hp == nil {
+                if let re = try? NSRegularExpression(pattern: pattern),
+                   let m = re.firstMatch(in: text, range: fullRange), m.numberOfRanges == 2 {
+                    hp = Int(ns.substring(with: m.range(at: 1)))
+                }
+            }
         }
 
         return OcrFields(rawText: text, numerators: numerators, denominator: denominator, hp: hp)

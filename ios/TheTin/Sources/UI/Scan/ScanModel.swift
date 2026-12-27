@@ -111,6 +111,10 @@ actor ScanPipeline {
     /// The picture for the card currently in frame, or nil if it has left. Asked for once per lock.
     func currentPlate() -> Data? { lastPlate }
 
+    /// The OCR read of the card currently in frame, or nil if it has left. Asked for once per lock,
+    /// to tell which language the card is printed in.
+    func currentFields() -> OcrFields? { cachedFields }
+
     init(detector: CardDetector, textGate: TextGate, matcher: Matcher, narrowing: CandidateNarrowing,
          fingerThrottle: Int,
          minFocus: Double = 0, maxGlare: Double = 1,
@@ -536,7 +540,14 @@ final class ScanModel {
         // and that total is the number you watch while scanning, so it has to be the honest one.
         // Three single-card indexed reads, against a per-frame ORB match that dwarfs them.
         let variant = CardVariant.defaultFor(rarity: card?.rarity)
-        let price = GroupStats.unitPrice(
+        // Which language it's printed in, from the same OCR read the lock used. English when
+        // unsure; the review screen says it guessed and lets you change it.
+        let reading = await pipeline.currentFields().map {
+            CardLanguageReading.read(text: $0.rawText, cardId: cardId, englishName: card?.name)
+        } ?? CardLanguageReading(language: .en, sure: false)
+        // A dollar price is an English card's price. Any other language gets none here — the tray
+        // and review show its Cardmarket euro price instead, outside the dollar total.
+        let price = reading.language != .en ? nil : GroupStats.unitPrice(
             condition: stagingCondition, variant: variant,
             price: try? store.price(cardId: cardId),
             variants: (try? store.variantPrices(cardId: cardId)) ?? [],
@@ -549,7 +560,9 @@ final class ScanModel {
         let draft = ScanDraft(id: id, cardId: cardId,
                               variant: variant, condition: stagingCondition,
                               qty: 1, addedAt: Date(), priceUsdSnapshot: price,
-                              acquiredVia: stagingVia, plateFile: plateFile)
+                              acquiredVia: stagingVia, plateFile: plateFile,
+                              language: reading.language.stored,
+                              languageUnsure: reading.sure ? nil : true)
         staging.append(draft)
         onCaptured(draft)
         // The card's name, not its catalog id — this line read "Added swsh7-215 — next card".

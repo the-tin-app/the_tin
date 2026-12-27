@@ -427,7 +427,9 @@ final class TradeSession {
                           condition: e.conditionValue ?? .nm,
                           qty: line.copies, addedAt: now,
                           priceUsdSnapshot: pricing.lineValue(TradeLine(entry: e, copies: 1)),
-                          acquiredVia: .traded))
+                          acquiredVia: .traded,
+                          // The card you receive is the one they had: same language.
+                          language: e.languageValue.stored))
         }
         return plan
     }

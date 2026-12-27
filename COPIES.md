@@ -315,6 +315,29 @@ Answer to "how do I turn an existing divider into a binder that I can organize a
   price paid and grading fee so totals don't move; one write, one **Undo** (removes split-off
   copies, restores every card and the divider's home). The check sheet carries its own Undo.
 
+## Card languages (2026-12-26, 1.0.8)
+
+A copy can be printed in German, Italian, French, Spanish or Portuguese. The catalog stays English
+and keyed by TCGdex id: a German Glurak is the same catalog card as an English Charizard, so the
+language is a fact about the COPY, like its condition.
+
+- **Stored:** optional top-level `language` on `CollectionEntry` and `ScanDraft` (`CardLanguage`
+  rawValue). Missing means English, and English is never written. `isSameCopy` compares it. Sync
+  carries it through older builds (`SyncCodec.carryingUnknownFields`).
+- **Scanner:** `ios/TheTin/Resources/card-names.json` (built by `ios/scripts/build_card_names.py`
+  from TCGdex's MIT card database, pinned commit) lets the candidate pool and the name check accept
+  the translated name; KP, PS and PV read as HP. The language is read from the matched name,
+  printed words and the SV-era language mark (`CardLanguageReading`); unsure means English, and the
+  review screen says so. Every language's words are one row in `CardLanguage.table`.
+- **Price:** the catalog's dollar prices are the English card's, so a non-English copy has no
+  dollar value (`GroupStats.entryValue` is nil) and drops out of every dollar total, history,
+  export and report. It shows Cardmarket's `raw_eur`, marked "Cardmarket, all languages", and
+  totals say how many cards they leave out.
+- **Everywhere else:** the edit form and scan review show and change it; CSV export/import has a
+  `language` column; Collectr and TCGplayer imports keep these five languages (others still skip);
+  labels print it and carry it as QR parameter `l`; printed reports and trade sheets show it with
+  the euro price; eBay searches from a non-English copy name the language.
+
 ## Decisions
 
 1. A divider can name a default place, opt-in per divider — **built**.

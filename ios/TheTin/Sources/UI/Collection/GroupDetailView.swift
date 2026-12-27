@@ -8,6 +8,9 @@ struct CollectionEntryRow: View {
     let entry: CollectionEntry
     var dividerName: String? = nil
     let value: Double?
+    /// A non-English copy's Cardmarket euro price (`GroupStats.euroValue`), shown in place of
+    /// `value`, which is always nil for one.
+    var euro: Double? = nil
     var delta: DeltaRecord? = nil
     /// Sold rows have no current value *by definition*, so they leave the price column empty
     /// rather than claiming the catalog failed them.
@@ -19,7 +22,7 @@ struct CollectionEntryRow: View {
                 CardImageView(card: card, quality: "low").frame(width: 44)
                 VStack(alignment: .leading) {
                     Text(card.name).lineLimit(2)
-                    Text("×\(entry.qty)\(entry.variantValue.map { " · \($0.label)" } ?? "")\(entry.condition.map { " · \($0)" } ?? "")\(entry.gradeValue.map { " · \($0.label)" } ?? "")")
+                    Text("×\(entry.qty)\(entry.languageValue == .en ? "" : " · \(entry.languageValue.appLabel)")\(entry.variantValue.map { " · \($0.label)" } ?? "")\(entry.condition.map { " · \($0)" } ?? "")\(entry.gradeValue.map { " · \($0.label)" } ?? "")")
                         .font(.caption).foregroundStyle(.secondary)
                     if let dividerName {
                         Text(dividerName).font(.caption2).foregroundStyle(.tertiary)
@@ -29,7 +32,11 @@ struct CollectionEntryRow: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    PriceLabel(value: value, hidesNoData: hidesNoData)
+                    if entry.languageValue != .en {
+                        EuroPriceLabel(value: euro, hidesNoData: hidesNoData)
+                    } else {
+                        PriceLabel(value: value, hidesNoData: hidesNoData)
+                    }
                     DeltaBadge(record: delta)
                 }
             } else {
@@ -491,6 +498,9 @@ struct GroupDetailView: View {
                     .animatedNumber(value.total)
                 Text("Priced \(value.pricedCards) of \(value.totalCards) \(value.totalCards == 1 ? "card" : "cards")")
                     .font(.footnote).foregroundStyle(.secondary)
+                if let line = CardLanguage.leftOutLine(model.otherLanguageCards(inGroup: group?.id)) {
+                    Text(line).font(.footnote).foregroundStyle(.secondary)
+                }
                 if let asOf = try? store.priceAsOf() { AsOfLabel(date: asOf) }
             }
         }
@@ -668,6 +678,7 @@ struct GroupDetailView: View {
             dividerName: showDivider
                 ? model.groups.first(where: { $0.id == entry.groupId })?.name : nil,
             value: model.entryValue(entry),
+            euro: model.euroValue(entry),
             delta: deltaRecord(entry))
         // A NavigationLink row owns its own tap, so in selection mode it eats the tick instead of
         // toggling — the row has to be a plain, selectable row while selecting. `.tag` pins the

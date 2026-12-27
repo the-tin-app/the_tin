@@ -258,6 +258,17 @@ final class CollectionModel {
                                      matrix: matrix, gradedByPrinting: gradedByPrinting)
     }
 
+    /// A non-English copy's Cardmarket euro price (nil for English copies) — see `GroupStats.euroValue`.
+    func euroValue(_ entry: CollectionEntry) -> Double? {
+        GroupStats.euroValue(entry, price: prices[entry.cardId])
+    }
+
+    /// Cards in other languages that a dollar total leaves out: one divider's, or the whole tin's
+    /// when `groupId` is nil.
+    func otherLanguageCards(inGroup groupId: String?) -> Int {
+        (groupId.map { id in entries.filter { $0.groupId == id } } ?? entries).otherLanguageCardCount
+    }
+
     /// A divider's value. Served from `valuesByGroup`; a divider with no entries has no bucket
     /// and reads as zero, which is what an empty divider is worth.
     func groupValue(_ groupId: String) -> (total: Double, pricedCards: Int, totalCards: Int) {
@@ -983,6 +994,7 @@ final class CollectionModel {
                                     photos: adoptedPlate(draft, entryId: entryId),
                                     centering: draft.centering)
         entry.openedFrom = openedFrom
+        entry.language = draft.languageValue.stored
         // Same merge rule as every other add path, but this one keeps its own error handling:
         // the review screen re-presents the failure and keeps the draft, so `write`'s global
         // alert would double up on it.
@@ -1589,6 +1601,9 @@ struct CollectionView: View {
             .accessibilityHint("Shows portfolio value history")
             Text("\(v.totalCards) cards in your tin · \(v.pricedCards) of \(v.totalCards) priced")
                 .font(.footnote).foregroundStyle(.secondary)
+            if let line = CardLanguage.leftOutLine(model.otherLanguageCards(inGroup: nil)) {
+                Text(line).font(.footnote).foregroundStyle(.secondary)
+            }
             if model.sealedValue.boxes > 0 {
                 Text("plus ^[\(model.sealedValue.boxes) sealed box](inflect: true)")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -1832,7 +1847,8 @@ struct CollectionView: View {
                         card: try? store.card(id: entry.cardId),
                         entry: entry,
                         dividerName: dividerName(entry),
-                        value: model.entryValue(entry))
+                        value: model.entryValue(entry),
+                        euro: model.euroValue(entry))
                 }
                 // Reveal-then-tap IS the confirmation (Notes/Reminders): a dialog after the swipe
                 // made the row vanish, come back, and ask again. No full swipe, so it can't fire

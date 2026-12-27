@@ -16,6 +16,8 @@ struct SetID: Hashable { let raw: String }
 struct CardHighlight: Hashable {
     let printing: CardVariant?
     let condition: CardCondition?
+    /// The copy's language when it isn't English — names it in the page's eBay searches.
+    var language: CardLanguage? = nil
 
     /// nil when the link said nothing about the copy — a plain share link, or a label from a
     /// version we don't read. "Highlight nothing" and "no highlight" must be the same value, or
@@ -29,6 +31,7 @@ struct CardHighlight: Hashable {
     /// What an owned entry recorded about itself — the same two facts its tin row prices from.
     init?(entry: CollectionEntry) {
         self.init(printing: entry.variantValue, condition: entry.conditionValue)
+        language = entry.languageValue == .en ? nil : entry.languageValue
     }
 }
 

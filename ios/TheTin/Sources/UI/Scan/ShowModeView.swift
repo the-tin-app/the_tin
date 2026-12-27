@@ -81,7 +81,12 @@ struct ShowModeView: View {
         .task(id: staging.drafts.map(\.cardId)) { loadMarkets() }
     }
 
-    private func market(_ d: ScanDraft) -> Double? { markets[d.cardId] ?? d.priceUsdSnapshot }
+    /// A dollar market is an English card's; a card in another language gets no dollar offer ("—")
+    /// rather than one priced off the English printing.
+    private func market(_ d: ScanDraft) -> Double? {
+        guard d.languageValue == .en else { return nil }
+        return markets[d.cardId] ?? d.priceUsdSnapshot
+    }
     private func name(_ d: ScanDraft) -> String { (try? store.card(id: d.cardId))?.name ?? d.cardId }
     private func usd(_ v: Double) -> String { v.formatted(.currency(code: "USD")) }
 

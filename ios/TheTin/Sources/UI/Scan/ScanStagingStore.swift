@@ -24,6 +24,14 @@ struct ScanDraft: Identifiable, Equatable, Codable {
     /// picture the centring editor draws its lines on. Nil for drafts staged before this existed,
     /// for look-ups, and whenever the card left the frame before the lock resolved.
     var plateFile: String? = nil
+    /// `CardLanguage` rawValue the card is printed in; nil = English. Same "missing means English"
+    /// rule as `CollectionEntry.language`, and Optional for the same decode reason as the rest.
+    var language: String? = nil
+    /// The scanner couldn't tell the language and wrote English. nil = it was sure, or the draft
+    /// came from somewhere with no reading (a look-up, a trade).
+    var languageUnsure: Bool? = nil
+
+    var languageValue: CardLanguage { CardLanguage(stored: language) }
 }
 
 /// Local, ephemeral holding area for scanned drafts. NOT part of `collection.entries`, so
@@ -77,6 +85,11 @@ final class ScanStagingStore {
     func updateVariant(id: String, _ v: CardVariant) {
         guard let i = drafts.firstIndex(where: { $0.id == id }) else { return }
         drafts[i].variant = v; persist(drafts)
+    }
+    /// Choosing a language by hand settles it: the "not sure" mark goes.
+    func updateLanguage(id: String, _ l: CardLanguage) {
+        guard let i = drafts.firstIndex(where: { $0.id == id }) else { return }
+        drafts[i].language = l.stored; drafts[i].languageUnsure = nil; persist(drafts)
     }
     func updateCondition(id: String, _ c: CardCondition) {
         guard let i = drafts.firstIndex(where: { $0.id == id }) else { return }

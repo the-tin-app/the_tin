@@ -37,6 +37,8 @@ enum GroupStats {
     /// card-level condition → printing → raw. (Bug 2026-07-21: this ladder had silently dropped the
     /// matrix + condition rungs, so every played/ungraded copy showed the raw market change.)
     static func unitDelta(_ entry: CollectionEntry, records: [DeltaRecord]) -> DeltaRecord? {
+        // Every delta is a dollar price's change; a non-English copy has no dollar price.
+        guard entry.languageValue == .en else { return nil }
         if let grade = entry.gradeValue {
             return records.first { $0.kind == .psa && $0.key == String(grade.numeric) }
         }
@@ -70,17 +72,31 @@ enum GroupStats {
     }
 
     /// Spec §5.2: entry value = qty × unit price for the entry's grade/condition/printing.
+    ///
+    /// nil for a copy printed in another language. Every dollar price the catalog holds is the
+    /// English card's, and a German or Italian copy does not sell for it — so such a copy has NO
+    /// dollar value, and because every total, history, export and report sums this, it drops out
+    /// of all of them in one place. Its price is `euroValue`, shown on its own and never added in.
     static func entryValue(_ entry: CollectionEntry, price: PriceRecord?,
                            variants: [VariantPrice] = [],
                            conditions: [ConditionPrice] = [],
                            matrix: [MatrixPrice] = [],
                            gradedByPrinting: [GradedPrintingPrice] = []) -> Double? {
+        guard entry.languageValue == .en else { return nil }
         let entry = entry.pricedAs
         guard let unit = unitPrice(grade: entry.gradeValue, condition: entry.conditionValue,
                                    variant: entry.variantValue, price: price,
                                    variants: variants, conditions: conditions,
                                    matrix: matrix, gradedByPrinting: gradedByPrinting) else { return nil }
         return unit * Double(entry.qty)
+    }
+
+    /// A non-English copy's price: Cardmarket's `raw_eur` × qty, which covers every language of the
+    /// card together (the UI says so — `CardLanguage.euroSource`). nil for an English copy, which
+    /// is priced in dollars, and for a card Cardmarket has no price for.
+    static func euroValue(_ entry: CollectionEntry, price: PriceRecord?) -> Double? {
+        guard entry.languageValue != .en, let eur = price?.rawEur else { return nil }
+        return eur * Double(entry.qty)
     }
 
     /// Whether the entry's *recorded* condition/grade actually has its own price row — distinct
@@ -161,4 +177,10 @@ enum GroupStats {
 extension Array where Element == CollectionEntry {
     /// Physical card count = Σ qty (an entry with qty 3 is 3 cards, not 1).
     var cardCount: Int { reduce(0) { $0 + $1.qty } }
+
+    /// Cards (Σ qty) printed in a language other than English — the ones a dollar total leaves
+    /// out. Sold copies aren't counted: they aren't in the total for a different reason.
+    var otherLanguageCardCount: Int {
+        lazy.filter { !$0.isSold && $0.languageValue != .en }.reduce(0) { $0 + $1.qty }
+    }
 }

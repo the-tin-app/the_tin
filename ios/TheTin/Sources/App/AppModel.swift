@@ -172,8 +172,9 @@ final class AppModel {
     /// link for a copy that isn't mine, its owner's published record is fetched and shown on top.
     /// Not published (404), offline, or a bad key: only the card page, exactly as before.
     func openLabel(_ payload: LabelPayload) {
-        openCard(id: payload.cardId,
-                 highlight: CardHighlight(printing: payload.printing, condition: payload.condition))
+        var highlight = CardHighlight(printing: payload.printing, condition: payload.condition)
+        highlight?.language = payload.language
+        openCard(id: payload.cardId, highlight: highlight)
         guard let link = payload.record else { return }
         // My own copy: its full history is already in the app, under the card.
         if collection?.allEntries.contains(where: { $0.copyLink?.id == link.id }) == true { return }
