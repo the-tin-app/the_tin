@@ -93,7 +93,7 @@ private struct EntryCardPage: View {
     @Environment(\.hidesPrices) private var hidesPrices
 
     private var card: CardRecord? { try? store.card(id: entry.cardId) }
-    private var value: Double? { model.entryValue(entry) }
+    private var value: Money? { model.entryMoney(entry) }
 
     var body: some View {
         ScrollView {
@@ -113,10 +113,12 @@ private struct EntryCardPage: View {
                 if !hidesPrices {
                     VStack(spacing: 3) {
                         if let value {
-                            Text(value, format: .currency(code: "USD"))
+                            MoneyText(money: value)
                                 .font(.system(.title, design: .rounded).weight(.bold))
-                                .monospacedDigit()
-                                .animatedNumber(value)
+                                .animatedNumber(value.single?.value ?? 0)
+                            if entry.languageValue != .en {
+                                Text(CardLanguage.euroSource).font(.caption).foregroundStyle(.secondary)
+                            }
                         } else {
                             Text("No price data").font(.title3).foregroundStyle(.secondary)
                         }
@@ -172,19 +174,28 @@ private struct EntryCardPage: View {
             .background(accent.opacity(0.3), in: Capsule())
     }
 
-    private func paidDelta(paid: Double) -> some View {
-        HStack(spacing: 6) {
-            Text("paid \(paid, format: .currency(code: "USD"))")
+    private func paidDelta(paid paidAmount: Double) -> some View {
+        let ctx = MoneyContext.current
+        // Paid in the currency it was typed in, shown in the display currency. The up/down amount
+        // needs both in one currency; with no rate and two currencies it is left out.
+        let paid = ctx.money(paidAmount, entry.currencyValue)
+        let delta = value.flatMap { v -> Money? in
+            let d = v - paid
+            return d.single == nil ? nil : d
+        }
+        return HStack(spacing: 6) {
+            Text("paid \(ctx.text(paid))")
                 .foregroundStyle(.secondary)
-            if let value {
-                let delta = value - paid
+                .accessibilityLabel("paid \(ctx.spoken(paid))")
+            if let delta, let d = delta.single {
+                let magnitude = delta.scaled(by: d.value < 0 ? -1 : 1)
                 HStack(spacing: 2) {
-                    Image(systemName: delta >= 0 ? "arrow.up" : "arrow.down").font(.caption2.bold())
-                    Text(abs(delta), format: .currency(code: "USD"))
+                    Image(systemName: d.value >= 0 ? "arrow.up" : "arrow.down").font(.caption2.bold())
+                    Text(ctx.text(magnitude))
                 }
-                .foregroundStyle(delta >= 0 ? Color.statusPositive : Color.statusNegative)
+                .foregroundStyle(d.value >= 0 ? Color.statusPositive : Color.statusNegative)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(delta >= 0 ? "up" : "down") \(abs(delta).formatted(.currency(code: "USD"))) since you bought it")
+                .accessibilityLabel("\(d.value >= 0 ? "up" : "down") \(ctx.spoken(magnitude)) since you bought it")
             }
         }
         .font(.caption.weight(.medium))

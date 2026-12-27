@@ -20,6 +20,12 @@ struct PortfolioSeries: Equatable {
     let points: [PortfolioPoint]
     let cardsWithHistory: Int
     let totalCards: Int
+    /// Copies left out because they need an exchange rate that isn't there yet: a copy in another
+    /// language (priced in euros) or one whose paid / sold-for amount was typed in euros. The
+    /// series is dollars and never adds the two currencies together without a rate.
+    var leftOutForRate: Int = 0
+    /// Copies in the series that were converted from euros at the rate.
+    var convertedCopies: Int = 0
 }
 
 /// Reconstructs the collection's value over time from per-card weekly `price_history`. Pure —
@@ -49,11 +55,23 @@ enum PortfolioHistory {
                        conditionsByCard: [String: [ConditionPrice]],
                        matrixByCard: [String: [MatrixPrice]] = [:],
                        gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
+                       usdPerEur: Double? = nil,
                        now: Date = Date()) -> PortfolioSeries {
-        // A dollar series of dollar-priced copies. A copy in another language has no dollar value
-        // (`GroupStats.entryValue`), so it leaves the paid and sold sides too — left in, what you
-        // paid for it would read as a loss the size of the card.
-        let entries = allEntries.filter { $0.languageValue == .en }
+        // A dollar series. A copy in another language is priced in euros (Cardmarket's raw_eur)
+        // and a typed amount keeps the currency it was typed in, so both need the rate. With no
+        // rate such a copy leaves the series whole — paid and sold sides too, or what you paid
+        // would read as a loss the size of the card.
+        func needsRate(_ e: CollectionEntry) -> Bool {
+            e.languageValue != .en || (e.currencyValue == .eur && (e.pricePaid != nil || e.soldFor != nil))
+        }
+        let entries = usdPerEur == nil ? allEntries.filter { !needsRate($0) } : allEntries
+        let leftOut = allEntries.count - entries.count
+        let convertedCopies = usdPerEur == nil ? 0 : allEntries.filter(needsRate).count
+        /// A typed amount in dollars.
+        func dollars(_ amount: Double?, _ e: CollectionEntry) -> Double {
+            guard let amount else { return 0 }
+            return e.currencyValue == .eur ? amount * (usdPerEur ?? 0) : amount
+        }
         // Coverage describes the CHART's completeness, so it counts what you still own — a sold
         // card contributes a flat known number, never an interpolated one, so it can't be
         // "missing history".
@@ -74,8 +92,14 @@ enum PortfolioHistory {
                                          gradedByPrinting: gradedByPrintingByCard[$0.cardId] ?? []) }
         // Current per-unit value (same math as the tin header's total). nil = no price data.
         let currentUnits = entries.map { e -> Double? in
-            guard e.qty > 0,
-                  let total = GroupStats.entryValue(e, price: prices[e.cardId],
+            guard e.qty > 0 else { return nil }
+            if e.languageValue != .en {
+                // No euro history: a copy in another language holds flat at today's converted value.
+                guard let eur = GroupStats.euroValue(e, price: prices[e.cardId]),
+                      let rate = usdPerEur else { return nil }
+                return eur * rate / Double(e.qty)
+            }
+            guard let total = GroupStats.entryValue(e, price: prices[e.cardId],
                                                     variants: variantsByCard[e.cardId] ?? [],
                                                     conditions: conditionsByCard[e.cardId] ?? [],
                                                     matrix: matrixByCard[e.cardId] ?? [],
@@ -84,7 +108,8 @@ enum PortfolioHistory {
             return total / Double(e.qty)
         }
         guard let earliest = ownedDates.min() else {
-            return PortfolioSeries(points: [], cardsWithHistory: 0, totalCards: 0)
+            return PortfolioSeries(points: [], cardsWithHistory: 0, totalCards: 0, leftOutForRate: leftOut,
+                                   convertedCopies: convertedCopies)
         }
         var dates: [Date] = []
         var d = earliest
@@ -97,16 +122,16 @@ enum PortfolioHistory {
             var realised = 0.0
             let isNow = bucket == dates.count - 1
             for (i, entry) in entries.enumerated() where ownedDates[i] <= date {
-                basis += entry.pricePaid ?? 0   // per-entry TOTAL — never × qty (spec, resolved 2026-07-14)
+                basis += dollars(entry.pricePaid, entry)   // per-entry TOTAL — never × qty (spec, resolved 2026-07-14)
                 // Already sold by this bucket: it is no longer part of what you hold, so it adds
                 // nothing to `value` — that's what keeps the headline equal to the tin total.
                 // What you got for it lands in `realised` instead. `soldFor` is nil for a trade or
                 // a gift: no cash came in, and whatever was received counts as its own entry.
                 if let soldAt = entry.soldAt, soldAt <= date {
-                    realised += entry.soldFor ?? 0
+                    realised += dollars(entry.soldFor, entry)
                     continue
                 }
-                let history = trusted[entry.cardId] ?? []
+                let history = entry.languageValue == .en ? (trusted[entry.cardId] ?? []) : []
                 // The "now" bucket prices at TODAY's prices — identical math to the tin header,
                 // so the portfolio headline always agrees with it (weekly history lags the daily
                 // price_latest). A card with no history holds flat at today's value across every
@@ -119,7 +144,8 @@ enum PortfolioHistory {
             }
             return PortfolioPoint(date: date, value: value, costBasis: basis, realised: realised)
         }
-        return PortfolioSeries(points: points, cardsWithHistory: covered, totalCards: cardIds.count)
+        return PortfolioSeries(points: points, cardsWithHistory: covered, totalCards: cardIds.count,
+                               leftOutForRate: leftOut, convertedCopies: convertedCopies)
     }
 
     /// When the entry entered the collection. A future-dated `acquiredAt` (typo) clamps to `addedAt`.

@@ -61,12 +61,12 @@ struct SealedCard: View {
             Text(product.name).font(.caption).lineLimit(2)
             if let market = product.marketUsd, !hidesPrices {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(market, format: .currency(code: "USD")).font(.caption.weight(.semibold))
+                    Text(MoneyContext.current.usdText(market)).font(.caption.weight(.semibold))
                     Text("market").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             if let low = product.lowUsd, !hidesPrices {
-                Text("low \(low, format: .currency(code: "USD"))")
+                Text("low \(MoneyContext.current.usdText(low))")
                     .font(.caption2).foregroundStyle(.secondary)
             }
             // The only way into the tin in v1. Sealed isn't in catalog search or the scanner, so

@@ -17,6 +17,8 @@ struct SealedEntryFormView: View {
     @FocusState private var fieldFocused: Bool
     @State private var qty = 1
     @State private var pricePaidText = ""
+    /// The currency the paid amount is typed in (`SealedEntry.currency`).
+    @State private var amountCurrency: Currency = .usd
     @State private var acquiredVia: AcquiredVia? = nil
     @State private var hasAcquiredDate = false
     @State private var acquiredAt = Date()
@@ -27,7 +29,7 @@ struct SealedEntryFormView: View {
     @State private var confirmingDiscard = false
 
     private var snapshot: [String] {
-        [String(qty), pricePaidText, acquiredVia?.rawValue ?? "",
+        [String(qty), pricePaidText, amountCurrency.rawValue, acquiredVia?.rawValue ?? "",
          hasAcquiredDate ? acquiredAt.description : "", acquiredFrom]
     }
     private var isDirty: Bool { snapshot != baseline }
@@ -42,7 +44,7 @@ struct SealedEntryFormView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(product.name).font(.subheadline.weight(.medium)).lineLimit(3)
                         if let market = product.marketUsd {
-                            Text("\(market, format: .currency(code: "USD")) market")
+                            Text("\(MoneyContext.current.usdText(market)) market")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -54,9 +56,12 @@ struct SealedEntryFormView: View {
                     Text("Not recorded").tag(AcquiredVia?.none)
                     ForEach(AcquiredVia.allCases) { Text($0.label).tag(AcquiredVia?.some($0)) }
                 }
-                TextField("Price paid — total (USD)", text: $pricePaidText)
+                TextField("Price paid — total (\(amountCurrency.code))", text: $pricePaidText)
                     .keyboardType(.decimalPad)
                     .focused($fieldFocused)
+                Picker("Amounts in", selection: $amountCurrency) {
+                    ForEach(Currency.allCases) { Text($0.label).tag($0) }
+                }
                 Toggle("Acquired on", isOn: $hasAcquiredDate)
                 if hasAcquiredDate {
                     DatePicker("Date", selection: $acquiredAt, displayedComponents: .date)
@@ -90,17 +95,21 @@ struct SealedEntryFormView: View {
         if let existing {
             qty = existing.qty
             pricePaidText = existing.pricePaid.map { String($0) } ?? ""
+            amountCurrency = existing.pricePaid != nil || existing.soldFor != nil
+                ? existing.currencyValue : MoneyContext.current.display
             acquiredVia = existing.acquiredViaValue
             hasAcquiredDate = existing.acquiredAt != nil
             acquiredAt = existing.acquiredAt ?? Date()
             acquiredFrom = existing.acquiredFrom ?? ""
+        } else {
+            amountCurrency = MoneyContext.current.display
         }
         baseline = snapshot
     }
 
     private func save() {
         Task {
-            let entry = SealedEntry(
+            var entry = SealedEntry(
                 id: existing?.id ?? UUID().uuidString,
                 productId: product.tcgplayerId,
                 qty: qty,
@@ -117,6 +126,8 @@ struct SealedEntryFormView: View {
                 // same fix, as `EntryFormView`'s soldAt/soldFor.
                 soldAt: existing?.soldAt,
                 soldFor: existing?.soldFor)
+            // Dollars are never written; nor is a currency for a box with no amount.
+            entry.currency = entry.pricePaid != nil || entry.soldFor != nil ? amountCurrency.stored : nil
             if await onSave(entry) { dismiss() }
         }
     }

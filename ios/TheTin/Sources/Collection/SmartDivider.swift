@@ -33,7 +33,9 @@ struct DividerRule: Equatable, Codable {
 
     /// "Over $50 · TAG · Binder 2" for the divider's subtitle.
     func summary(placeName: (String) -> String?) -> String {
-        [minValueUsd.map { "Over \($0.formatted(.currency(code: "USD").precision(.fractionLength(0))))" },
+        // The rule's threshold is a dollar amount (it is held against `entryValue`, which is
+        // dollars), so it is named in dollars whatever the display currency.
+        [minValueUsd.map { "Over \(MoneyFormat.plain($0, .usd, fraction: 0))" },
          rarity, type, gradedOnly == true ? "Graded" : nil,
          grader.flatMap(GradingCompany.init(rawValue:))?.label,
          placeId.flatMap(placeName), forTradeOnly == true ? "For trade" : nil,

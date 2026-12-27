@@ -50,7 +50,7 @@ struct StagingReviewView: View {
                                                          entries: collection.entries,
                                                          wanted: wants?.wanted ?? []),
                              variantPrices: variantsByCard[draft.cardId] ?? [],
-                             euro: draft.languageValue == .en ? nil : prices[draft.cardId]?.rawEur.map { $0 * Double(draft.qty) },
+                             value: draftMoney(draft),
                              onLanguage: { staging.updateLanguage(id: draft.id, $0); repriceAll() },
                              onVariant: { staging.updateVariant(id: draft.id, $0); repriceAll() },
                              onCondition: { staging.updateCondition(id: draft.id, $0); repriceAll() },
@@ -63,12 +63,18 @@ struct StagingReviewView: View {
                     HStack {
                         Text("^[\(staging.drafts.count) card](inflect: true)")
                         Spacer()
-                        // Sums the same per-draft snapshots as the scan tray's running total.
-                        if !hidesPrices { Text(staging.totalUsd, format: .currency(code: "USD")) }
+                        // The rows' own figures summed, in the display currency — copies in other
+                        // languages included at Cardmarket's price.
+                        if !hidesPrices {
+                            let total = staging.drafts.compactMap { draftMoney($0) }.sum()
+                            Text(MoneyContext.current.text(total.isEmpty ? Money(0, MoneyContext.current.display) : total))
+                                .accessibilityLabel(MoneyContext.current.spoken(total))
+                        }
                     }
-                    if !hidesPrices, let line = CardLanguage.leftOutLine(
-                        staging.drafts.filter { $0.languageValue != .en }.reduce(0) { $0 + $1.qty }) {
-                        Text(line).textCase(nil)
+                    if !hidesPrices,
+                       let note = ConversionNote.text(staging.drafts.compactMap { draftMoney($0) }.sum(),
+                                                      rate: MoneyContext.current.rate) {
+                        Text(note).textCase(nil)
                     }
                 }
             }
@@ -268,6 +274,25 @@ struct StagingReviewView: View {
     /// the same silent fallback the collection UI uses (spec: no caveat text). No-op until
     /// loadPricesAndReprice has completed a fully-successful load (see its doc) — guards the
     /// per-edit onVariant/onCondition callers too, so a failed open can't get nil-ed by an edit.
+    /// One draft's price in the display currency. English: the snapshot `repriceAll` keeps (a
+    /// dollar price), except that in euros the raw market rung is Cardmarket's own figure. Another
+    /// language: Cardmarket's all-languages euro price × qty.
+    private func draftMoney(_ d: ScanDraft) -> Money? {
+        let ctx = MoneyContext.current
+        let price = prices[d.cardId]
+        guard d.languageValue == .en else {
+            return price?.rawEur.map { ctx.money($0 * Double(d.qty), .eur) }
+        }
+        if ctx.display == .eur, let eur = price?.rawEur,
+           GroupStats.usesRawRung(condition: d.condition, variant: d.variant, price: price,
+                                  variants: variantsByCard[d.cardId] ?? [],
+                                  conditions: conditionsByCard[d.cardId] ?? [],
+                                  matrix: matrixByCard[d.cardId] ?? []) {
+            return Money(eur * Double(d.qty), .eur)
+        }
+        return ctx.usd(d.priceUsdSnapshot)
+    }
+
     private func repriceAll() {
         guard pricesLoaded else { return }
         staging.reprice { d in
@@ -298,8 +323,8 @@ private struct DraftRow: View {
     /// on the row, so a stack of scans can be triaged without opening each card.
     let knowledge: ScanKnowledge
     let variantPrices: [VariantPrice]   // card's real PPT printings — filters the finish picker
-    /// Cardmarket's euro price for a non-English draft (all languages); nil for English.
-    let euro: Double?
+    /// The draft's price in the display currency (`draftMoney`).
+    let value: Money?
     let onLanguage: (CardLanguage) -> Void
     let onVariant: (CardVariant) -> Void
     let onCondition: (CardCondition) -> Void
@@ -327,9 +352,9 @@ private struct DraftRow: View {
                     if hidesPrices {
                         EmptyView()
                     } else if draft.languageValue != .en {
-                        EuroPriceLabel(value: euro)
-                    } else if let p = draft.priceUsdSnapshot {
-                        Text(p, format: .currency(code: "USD")).foregroundStyle(.secondary)
+                        CopyPriceLabel(language: draft.languageValue, value: value)
+                    } else if let value {
+                        MoneyText(money: value).foregroundStyle(.secondary)
                     } else { Text("—").foregroundStyle(.secondary) }
                 }
                 if let caption = knowledge.caption {

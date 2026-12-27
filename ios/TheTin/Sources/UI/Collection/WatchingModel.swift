@@ -21,6 +21,7 @@ import Observation
         let setName: String?
         let printedTotal: Int?
         let marketUsd: Double?
+        var marketEur: Double? = nil
         let delta7d: Double?
         var id: String { card.id }
     }
@@ -28,7 +29,9 @@ import Observation
     struct DropItem: Identifiable {
         let card: CardRecord
         let targetUsd: Double?
+        var targetCurrency: Currency = .usd
         let marketUsd: Double?
+        var marketEur: Double? = nil
         let pct7d: Double
         var id: String { card.id }
     }
@@ -43,6 +46,7 @@ import Observation
     struct GrailItem: Identifiable {
         let card: CardRecord
         let marketUsd: Double?
+        var marketEur: Double? = nil
         let trend: Trend
         var id: String { card.id }
     }
@@ -114,7 +118,9 @@ import Observation
         let cardsById = Dictionary(uniqueKeysWithValues:
             ((try? store.cards(ids: allIds)) ?? []).map { ($0.id, $0) })
         // compactMapValues: a null raw_usd (EUR- or graded-only) is unpriced, not $0.
-        let prices = ((try? store.prices(cardIds: allIds)) ?? [:]).compactMapValues(\.rawUsd)
+        let records = (try? store.prices(cardIds: allIds)) ?? [:]
+        let prices = records.compactMapValues(\.rawUsd)
+        let eurPrices = records.compactMapValues(\.rawEur)
         let deltas = (try? store.deltas(cardIds: allIds)) ?? [:]
         let setsById = Dictionary(uniqueKeysWithValues:
             ((try? store.sets()) ?? []).map { ($0.id, $0) })
@@ -132,12 +138,13 @@ import Observation
 
         hunting = WishlistGrid
             .huntSorted(cards: huntIds.compactMap { cardsById[$0] }, entries: entries,
-                        prices: prices)
+                        prices: prices, eurPrices: eurPrices)
             .map { card in
                 HuntingItem(card: card, entry: entries[card.id],
                             setName: setsById[card.setId]?.name,
                             printedTotal: printedTotals[card.setId],
-                            marketUsd: prices[card.id], delta7d: pct7d(card.id))
+                            marketUsd: prices[card.id], marketEur: eurPrices[card.id],
+                            delta7d: pct7d(card.id))
             }
 
         let dropPcts = Dictionary(uniqueKeysWithValues:
@@ -145,7 +152,8 @@ import Observation
         drops = Self.rankedDrops(pct7dById: dropPcts).compactMap { id in
             guard let card = cardsById[id], let pct = dropPcts[id] else { return nil }
             return DropItem(card: card, targetUsd: entries[id]?.targetUsd,
-                            marketUsd: prices[id], pct7d: pct)
+                            targetCurrency: entries[id]?.currencyValue ?? .usd,
+                            marketUsd: prices[id], marketEur: eurPrices[id], pct7d: pct)
         }
 
         let histories = (try? store.priceHistory(cardIds: grailIds)) ?? [:]
@@ -153,7 +161,7 @@ import Observation
             guard let card = cardsById[id],
                   let t = Self.trend(weeklyUsd: (histories[id] ?? []).map(\.value))
             else { return nil }
-            return GrailItem(card: card, marketUsd: prices[id], trend: t)
+            return GrailItem(card: card, marketUsd: prices[id], marketEur: eurPrices[id], trend: t)
         }
         .sorted { abs($0.trend.pct) > abs($1.trend.pct) }
 

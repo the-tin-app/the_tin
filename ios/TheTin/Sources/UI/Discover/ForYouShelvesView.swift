@@ -32,6 +32,7 @@ private struct ShelfRow: View {
 
     @State private var cards: [CardRecord] = []
     @State private var prices: [String: Double] = [:]
+    @State private var eurPrices: [String: Double] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -53,7 +54,7 @@ private struct ShelfRow: View {
                         ForEach(0..<4, id: \.self) { _ in SkeletonTile() }
                     }
                     ForEach(cards) { card in
-                        DiscoverTile(card: card, value: prices[card.id], wants: wants,
+                        DiscoverTile(card: card, value: prices[card.id], eur: eurPrices[card.id], wants: wants,
                                      collection: collection, store: store)
                     }
                 }
@@ -69,10 +70,12 @@ private struct ShelfRow: View {
                 let byId = Dictionary(uniqueKeysWithValues:
                     ((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) })
                 let priced = (try? store.previewPrices(cardIds: ids)) ?? [:]
-                return (ids.compactMap { byId[$0] }, priced)
+                let eur = (try? store.previewEur(cardIds: ids)) ?? [:]
+                return (ids.compactMap { byId[$0] }, priced, eur)
             }.value
             cards = loaded.0
             prices = loaded.1
+            eurPrices = loaded.2
         }
     }
 }

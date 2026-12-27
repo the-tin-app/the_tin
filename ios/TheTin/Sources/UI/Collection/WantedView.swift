@@ -176,7 +176,7 @@ private struct SetGoalRow: View {
                     } else {
                         Text("· ^[\(progress.remaining) card](inflect: true) left")
                         if progress.gapValue > 0 {
-                            Text("· \(progress.gapValue, format: .currency(code: "USD").precision(.fractionLength(0)))")
+                            Text("· \(MoneyContext.current.usdText(progress.gapValue, fraction: 0))")
                                 .monospacedDigit()
                         }
                     }

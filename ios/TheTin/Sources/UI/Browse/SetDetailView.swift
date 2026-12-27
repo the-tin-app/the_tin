@@ -84,7 +84,7 @@ struct SetDetailView: View {
                 ProgressView(value: Double(completion.owned), total: Double(max(completion.total, 1)))
                 if !hidesPrices {
                     HStack {
-                        Text("Set raw value: \(model.rawTotal, format: .currency(code: "USD"))")
+                        Text("Set raw value: \(MoneyContext.current.usdText(model.rawTotal))")
                         if let asOf = model.asOf { AsOfLabel(date: asOf) }
                     }
                     .font(.footnote)
@@ -143,7 +143,7 @@ struct SetDetailView: View {
                                         CardBadges(owned: owned.contains(card.id), wanted: wanted.contains(card.id))
                                     }
                                 Text(card.name).font(.caption).lineLimit(1)
-                                PriceLabel(value: model.prices[card.id]?.rawUsd)
+                                PriceLabel(money: MoneyContext.current.market(model.prices[card.id]))
                             }
                         }
                         .buttonStyle(.plain)

@@ -69,7 +69,7 @@ final class CollectionModelTests: XCTestCase {
 
         XCTAssertEqual(model.entries(in: group.id).count, 2)
         let value = model.groupValue(group.id)
-        XCTAssertEqual(value.total, 1010)        // 2 × psa10 505; Metapod unpriced
+        XCTAssertEqual(value.total.only(.usd), 1010)        // 2 × psa10 505; Metapod unpriced
         XCTAssertEqual(value.pricedCards, 2)     // physical cards (qty 2), not entry rows
         XCTAssertEqual(value.totalCards, 3)
     }
@@ -278,15 +278,15 @@ final class CollectionModelTests: XCTestCase {
                 matrixByCard: model.matrixByCard,
                 gradedByPrintingByCard: model.gradedByPrintingByCard)
             let cached = model.groupValue(group)
-            XCTAssertEqual(cached.total, direct.total, accuracy: 0.001, "group \(group)")
+            XCTAssertEqual(cached.total.only(.usd) ?? -1, direct.total, accuracy: 0.001, "group \(group)")
             XCTAssertEqual(cached.pricedCards, direct.pricedCards, "group \(group)")
             XCTAssertEqual(cached.totalCards, direct.totalCards, "group \(group)")
         }
 
         // The whole tin is every bucket, so its card count is the sum of theirs.
         XCTAssertEqual(model.tinValue.totalCards, 4)
-        XCTAssertEqual(model.tinValue.total,
-                       [a, b, ""].reduce(0) { $0 + model.groupValue($1).total }, accuracy: 0.001)
+        XCTAssertEqual(model.tinValue.total.only(.usd) ?? -1,
+                       [a, b, ""].reduce(0) { $0 + (model.groupValue($1).total.only(.usd) ?? 0) }, accuracy: 0.001)
         // A divider that has never held a card has no bucket at all.
         XCTAssertEqual(model.groupValue("never-existed").totalCards, 0)
     }
@@ -868,7 +868,7 @@ final class CollectionModelTests: XCTestCase {
         XCTAssertEqual(model.tradeEntries.count, 1)
         XCTAssertEqual(model.tradeEntries.first?.cardId, "swsh7-215")
         XCTAssertEqual(model.tradeValue.totalCards, 2)   // physical cards, not rows
-        XCTAssertEqual(model.tradeValue.total, 185)      // 2 × raw 92.5
+        XCTAssertEqual(model.tradeValue.total.only(.usd), 185)      // 2 × raw 92.5
     }
 
     /// Duplicates are counted in physical copies across every row for a card, so two separate

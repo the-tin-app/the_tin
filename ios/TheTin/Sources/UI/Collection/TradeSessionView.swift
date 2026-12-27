@@ -191,7 +191,9 @@ struct TradeSessionView: View {
     /// on the table, and the reason someone opens a shared list in the app rather than reading it.
     @ViewBuilder private func offersSection(_ session: TradeSession) -> some View {
         let candidates = model.tradeEntries.map {
-            TradeOfferBuilder.Candidate(entryId: $0.id, value: model.entryValue($0) ?? 0)
+            // In the balance's currency, like every figure on this screen.
+            TradeOfferBuilder.Candidate(entryId: $0.id,
+                                        value: model.entryMoney($0)?.only(session.pricing.ctx.display) ?? 0)
         }
         // A suggestion naming exactly what's already up is not an offer, it's a no-op row that
         // reads as a choice. Drop it — the section is about changing the pile, not restating it.
@@ -382,7 +384,8 @@ struct TradeSessionView: View {
         let cash = Binding(get: { mine ? session.yours.cashUsd : session.theirs.cashUsd },
                            set: { if mine { session.yours.cashUsd = $0 } else { session.theirs.cashUsd = $0 } })
         HStack {
-            Label("Cash", systemImage: "dollarsign.circle")
+            Label("Cash (\(session.pricing.ctx.display.code))",
+                  systemImage: session.pricing.ctx.display == .eur ? "eurosign.circle" : "dollarsign.circle")
             Spacer()
             TextField("0", value: cash,
                       format: .number.precision(.fractionLength(0...2)))
@@ -501,8 +504,13 @@ struct TradeSessionView: View {
         executed = nil
     }
 
+    /// A figure on this screen, in the balance's currency; "≈" when anything on the table was
+    /// converted at the exchange rate.
     private func currency(_ v: Double) -> String {
-        v.formatted(WidgetShared.tinCurrency(v))
+        guard let session else { return MoneyFormat.plain(v, .usd, fraction: MoneyFormat.compactFraction(v)) }
+        let ctx = session.pricing.ctx
+        let mark = session.pricing.isConverted([session.yours, session.theirs]) ? "≈ " : ""
+        return mark + MoneyFormat.plain(v, ctx.display, fraction: MoneyFormat.compactFraction(v))
     }
 
     private func percent(_ p: Double) -> String {

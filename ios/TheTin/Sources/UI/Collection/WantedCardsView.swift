@@ -54,14 +54,18 @@ struct WantedCardsView: View {
             : r.allCards.filter { $0.name.localizedCaseInsensitiveContains(search) }
         if let pf = priorityFilter { base = base.filter { priority($0.id) == pf } }
         return WishlistGrid.sorted(cards: base, entries: wants.entries, prices: r.rawUsd,
+                                   eurPrices: r.priceRecords.compactMapValues(\.rawEur),
                                    setDates: r.setsById.mapValues { $0.releaseDate ?? "" }, by: sort)
     }
 
-    private func totalUsd(_ r: Resolved) -> Double {
-        r.allCards.compactMap { r.rawUsd[$0.id] }.reduce(0, +)
+    /// What the wishlist would cost at market, in the display currency (raw_eur in euros).
+    private func total(_ r: Resolved) -> Money {
+        let ctx = MoneyContext.current
+        return r.allCards.compactMap { ctx.market(r.priceRecords[$0.id]) }.sum()
     }
     private func atTargetCount(_ r: Resolved) -> Int {
-        r.allCards.filter { WishlistGrid.isOnSale($0, entry: wants.entry($0.id), price: r.rawUsd[$0.id]) }.count
+        r.allCards.filter { WishlistGrid.isOnSale($0, entry: wants.entry($0.id), price: r.rawUsd[$0.id],
+                                                  eur: r.priceRecords[$0.id]?.rawEur) }.count
     }
 
     var body: some View {
@@ -101,7 +105,7 @@ struct WantedCardsView: View {
         .onChange(of: collection?.catalogGeneration) { catalog.clear() }
         .task(id: wants.entries) { rebuildShareLink(r) }
         .sheet(item: $editing) { card in
-            WishlistEditSheet(card: card, price: r.rawUsd[card.id], wants: wants)
+            WishlistEditSheet(card: card, price: r.priceRecords[card.id], wants: wants)
         }
     }
 
@@ -115,7 +119,7 @@ struct WantedCardsView: View {
             let grouped = groupedBySet(cards, setsById: r.setsById)
             ForEach(grouped, id: \.setId) { section in
                 Section {
-                    rows(section.cards, rawUsd: r.rawUsd)
+                    rows(section.cards, prices: r.priceRecords)
                 } header: { sectionHeader(section.name) }
             }
         } else if sort == .priority && priorityFilter == nil {
@@ -125,12 +129,12 @@ struct WantedCardsView: View {
                 let group = cards.filter { priority($0.id) == p }
                 if !group.isEmpty {
                     Section {
-                        rows(group, rawUsd: r.rawUsd)
+                        rows(group, prices: r.priceRecords)
                     } header: { sectionHeader("\(p.label) priority") }
                 }
             }
         } else {
-            Section { rows(cards, rawUsd: r.rawUsd) }
+            Section { rows(cards, prices: r.priceRecords) }
         }
     }
 
@@ -139,14 +143,14 @@ struct WantedCardsView: View {
     }
 
     private func header(_ r: Resolved) -> some View {
-        let total = totalUsd(r)
+        let total = total(r)
         let atTarget = atTargetCount(r)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text("\(r.allCards.count) cards")
                 Text("·").foregroundStyle(.secondary)
-                Text(total, format: .currency(code: "USD")).monospacedDigit()
-                    .animatedNumber(total)
+                MoneyText(money: total, noData: nil)
+                    .animatedNumber(total.single?.value ?? 0)
                 if atTarget > 0 {
                     Text("· \(atTarget) at target")
                         .foregroundStyle(Color.statusPositive).font(.caption).bold()
@@ -165,10 +169,10 @@ struct WantedCardsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func rows(_ cards: [CardRecord], rawUsd: [String: Double]) -> some View {
+    @ViewBuilder private func rows(_ cards: [CardRecord], prices: [String: PriceRecord]) -> some View {
         ForEach(cards) { card in
             NavigationLink(value: CardID(raw: card.id)) {
-                WishlistRow(card: card, priceUsd: rawUsd[card.id], entry: wants.entry(card.id),
+                WishlistRow(card: card, price: prices[card.id], entry: wants.entry(card.id),
                             inCollectedSet: goals?.isCollecting(card.setId) ?? false)
             }
             // Pin the separator to the row's leading edge. By default it follows the thumbnail, so
@@ -296,7 +300,8 @@ struct WantedCardsView: View {
     private func exportCSV(_ r: Resolved, priority p: WantPriority?) {
         exportName = p.map { "the-tin-wishlist-\($0.label.lowercased())" } ?? "the-tin-wishlist"
         exportDoc = CSVDocument(data: CollectionCSV.exportWishlist(
-            cards: subset(r, priority: p), sets: r.setsById, prices: r.priceRecords, entries: wants.entries))
+            cards: subset(r, priority: p), sets: r.setsById, prices: r.priceRecords, entries: wants.entries,
+            usdPerEur: Currencies.shared.rate?.usdPerEur))
     }
 
     private func printSheet(_ r: Resolved, priority p: WantPriority?) {
@@ -343,13 +348,13 @@ fileprivate final class WishlistCatalog {
 /// the Movers and tin rows (44 pt art, name over detail, value trailing).
 private struct WishlistRow: View {
     let card: CardRecord
-    let priceUsd: Double?
+    let price: PriceRecord?
     let entry: WantEntry?
     /// This card's set is one you're collecting, so it's already tracked in the gap. It stays on
     /// the wishlist (you chose it, and it may carry a target price) but says why it's in both.
     var inCollectedSet: Bool = false
 
-    private var onSale: Bool { WishlistGrid.isOnSale(card, entry: entry, price: priceUsd) }
+    private var onSale: Bool { WishlistGrid.isOnSale(card, entry: entry, price: price?.rawUsd, eur: price?.rawEur) }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -404,10 +409,10 @@ private struct WishlistRow: View {
     }
 
     @ViewBuilder private var priceLabel: some View {
-        if let usd = priceUsd {
+        if let market = MoneyContext.current.market(price) {
             HStack(spacing: 2) {
                 if onSale { Image(systemName: "target").font(.caption2) }
-                Text(usd, format: .currency(code: "USD"))
+                MoneyText(money: market)
             }
             .font(.subheadline).monospacedDigit()
             .foregroundStyle(onSale ? Color.statusPositive : Color.primary)

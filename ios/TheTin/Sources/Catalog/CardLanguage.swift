@@ -112,13 +112,6 @@ enum CardLanguage: String, Codable, CaseIterable, Identifiable {
     /// card. Said wherever that price is shown, so it can't be read as this copy's own.
     static let euroSource = "Cardmarket, all languages"
 
-    /// The line under a dollar total that leaves non-English copies out.
-    static func leftOutLine(_ cards: Int) -> String? {
-        guard cards > 0 else { return nil }
-        return cards == 1 ? "1 card in another language isn't in this dollar total"
-                          : "\(cards) cards in other languages aren't in this dollar total"
-    }
-
     /// Every word a card can print for HP ("HP", "KP", "PS", "PV").
     static let hpWords: [String] = Array(Set(table.values.map(\.hp))).sorted()
 }

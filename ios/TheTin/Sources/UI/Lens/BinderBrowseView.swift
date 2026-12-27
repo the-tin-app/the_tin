@@ -214,7 +214,7 @@ private struct Pocket: View {
                 if let entry, !entry.isResolved, entry.wishlistCandidate != nil {
                     Text("probably — tap").foregroundStyle(Color.statusWishlist)
                 } else if let price, !hidesPrices {
-                    Text(price, format: .currency(code: "USD")).monospacedDigit().lineLimit(1)
+                    Text(MoneyContext.current.usdText(price)).monospacedDigit().lineLimit(1)
                 } else if entry == nil {
                     Text("empty").foregroundStyle(.secondary)
                 } else if isStillReading {
@@ -258,7 +258,7 @@ private struct Pocket: View {
         }
         var parts = [card?.name ?? entry.cardId ?? "Card"]
         if entry.onWishlist { parts.append("on your wishlist") }
-        if let price, !hidesPrices { parts.append(price.formatted(.currency(code: "USD"))) }
+        if let price, !hidesPrices { parts.append(MoneyContext.current.spoken(MoneyContext.current.usd(price))) }
         return parts.joined(separator: ", ")
     }
 }
@@ -300,7 +300,7 @@ struct BinderSlotSheet: View {
                     }
                     if let price = model.priceCache[cardId], !hidesPrices {
                         LabeledContent("Price") {
-                            Text(price, format: .currency(code: "USD")).monospacedDigit()
+                            Text(MoneyContext.current.usdText(price)).monospacedDigit()
                         }
                     }
                     if entry.onWishlist {
@@ -558,7 +558,7 @@ private struct BinderRowView: View {
             }
             Spacer(minLength: 8)
             if let price = row.priceUsd, !hidesPrices {
-                Text(price, format: .currency(code: "USD")).monospacedDigit()
+                Text(MoneyContext.current.usdText(price)).monospacedDigit()
             }
         }
         .contentShape(Rectangle())

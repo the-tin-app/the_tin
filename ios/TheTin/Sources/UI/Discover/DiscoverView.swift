@@ -205,6 +205,7 @@ private struct StreamPreviewRow: View {
         // Preview price = raw market, falling back to the NM condition price (a separate feed)
         // when raw is absent. Batched once per row rather than one query per tile.
         let prices = cards.isEmpty ? [:] : (try? store.previewPrices(cardIds: cards.map(\.id))) ?? [:]
+        let eurPrices = cards.isEmpty ? [:] : (try? store.previewEur(cardIds: cards.map(\.id))) ?? [:]
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(kind.title).font(.title3.bold())
@@ -224,7 +225,7 @@ private struct StreamPreviewRow: View {
                         ForEach(0..<4, id: \.self) { _ in SkeletonTile() }
                     }
                     ForEach(cards) { card in
-                        DiscoverTile(card: card, value: prices[card.id], wants: wants,
+                        DiscoverTile(card: card, value: prices[card.id], eur: eurPrices[card.id], wants: wants,
                                      collection: collection, store: store)
                     }
                 }
@@ -267,11 +268,12 @@ private struct ConnectionsRow: View {
                     ForEach(connections) { connection in
                         let cards = (try? store.cards(ids: connection.cardIds)) ?? []
                         let prices = (try? store.previewPrices(cardIds: cards.map(\.id))) ?? [:]
+                        let eurPrices = (try? store.previewEur(cardIds: cards.map(\.id))) ?? [:]
                         VStack(alignment: .leading, spacing: 6) {
                             Text(connection.title).font(.caption.bold()).foregroundStyle(.secondary)
                             HStack(spacing: 8) {
                                 ForEach(cards) { card in
-                                    DiscoverTile(card: card, value: prices[card.id], wants: wants,
+                                    DiscoverTile(card: card, value: prices[card.id], eur: eurPrices[card.id], wants: wants,
                                                  collection: collection, store: store)
                                 }
                             }
@@ -286,7 +288,9 @@ private struct ConnectionsRow: View {
 
 struct DiscoverTile: View {
     let card: CardRecord
+    /// The dollar preview price (`previewPrices`) and Cardmarket's euros, shown per the currency.
     let value: Double?
+    var eur: Double? = nil
     var wants: WantsModel?
     var collection: CollectionModel?
     var store: CatalogStore?
@@ -297,7 +301,7 @@ struct DiscoverTile: View {
                 CardImageView(card: card, quality: "low")
                     .frame(width: 110)
                 Text(card.name).font(.caption).lineLimit(1)
-                PriceLabel(value: value)
+                PriceLabel(money: MoneyContext.current.market(usd: value, eur: eur))
             }
             .frame(width: 120)
         }

@@ -345,7 +345,9 @@ private struct StagingTray: View {
                 // the screen, which is always visible — repeating it here was one more line in
                 // the viewfinder saying something already on screen.
                 if !hidesPrices {
-                    Text(staging.totalUsd, format: .currency(code: "USD"))
+                    // The scan-time dollar snapshots (English cards; another language has none
+                    // until review prices it), in the display currency. Review shows the full total.
+                    Text(MoneyContext.current.usdText(staging.totalUsd))
                         .font(.caption).foregroundStyle(.secondary)
                         .monospacedDigit()
                         .animatedNumber(staging.totalUsd)
@@ -373,7 +375,7 @@ private struct StagingTray: View {
 
     private var trayAccessibilityLabel: String {
         let base = "\(staging.drafts.count) \(staging.drafts.count == 1 ? "card" : "cards") staged"
-            + (hidesPrices ? "" : ", \(staging.totalUsd.formatted(.currency(code: "USD")))")
+            + (hidesPrices ? "" : ", \(MoneyContext.current.spoken(MoneyContext.current.usd(staging.totalUsd)))")
         guard let caption = knowledge?.caption else { return base }
         return base + ". Latest: " + caption
     }

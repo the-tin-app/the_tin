@@ -32,8 +32,7 @@ struct TradeListView: View {
                             CollectionEntryRow(card: try? store.card(id: entry.cardId),
                                                entry: entry,
                                                dividerName: dividerName(entry),
-                                               value: model.entryValue(entry),
-                                               euro: model.euroValue(entry))
+                                               value: model.entryMoney(entry))
                         }
                         .swipeActions(edge: .trailing) {
                             // Not a delete: taking a card off the trade list must never look like
@@ -95,9 +94,9 @@ struct TradeListView: View {
     private var header: some View {
         let v = model.tradeValue
         return VStack(alignment: .leading, spacing: 2) {
-            Text(v.total, format: WidgetShared.tinCurrency(v.total))
+            MoneyText(money: v.total, fraction: MoneyFormat.compactFraction(v.total))
                 .font(.system(.title, design: .rounded).weight(.bold))
-                .monospacedDigit()
+            ConversionNote(money: v.total)
             Text("\(v.totalCards) \(v.totalCards == 1 ? "card" : "cards") you'll trade")
                 .font(.footnote).foregroundStyle(.secondary)
             // See WantedCardsView: the share button is an icon, so the truncation notice that was

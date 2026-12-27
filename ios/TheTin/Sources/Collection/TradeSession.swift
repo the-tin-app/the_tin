@@ -26,6 +26,8 @@ struct TradeLine: Identifiable, Equatable {
 /// what makes "add $20 to even it out" mean the obvious thing.
 struct TradeSide: Equatable {
     var lines: [TradeLine] = []
+    /// Cash on this side, typed in the display currency (a trade is never saved, so it has no
+    /// stored currency of its own). The name is from when that was always dollars.
     var cashUsd: Double = 0
 
     var isEmpty: Bool { lines.isEmpty && cashUsd == 0 }
@@ -62,14 +64,42 @@ struct TradePrices {
     var conditionsByCard: [String: [ConditionPrice]] = [:]
     var matrixByCard: [String: [MatrixPrice]] = [:]
     var gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:]
+    /// The currency and rate the balance is worked out in: every figure here is in
+    /// `ctx.display`. A copy that can't be brought into it (a euro price with no rate yet, in
+    /// dollars) counts as unpriced rather than being added as if the currencies were one.
+    var ctx: MoneyContext = .dollars
 
     /// Total, priced-card count and card count for one side — the same tuple the tin header and
     /// the trade list already speak, so "3 of 14 cards priced" reads identically everywhere.
     /// Cash is NOT included: it is never unpriced, and folding it in here would corrupt the count.
     func value(_ side: TradeSide) -> (total: Double, pricedCards: Int, totalCards: Int) {
-        GroupStats.totalValue(entries: side.lines.map(\.valued), prices: prices,
-                              variantsByCard: variantsByCard, conditionsByCard: conditionsByCard,
-                              matrixByCard: matrixByCard, gradedByPrintingByCard: gradedByPrintingByCard)
+        var total = 0.0
+        var priced = 0
+        let entries = side.lines.map(\.valued)
+        for e in entries {
+            let variants = variantsByCard[e.cardId] ?? []
+            let conditions = conditionsByCard[e.cardId] ?? []
+            let matrix = matrixByCard[e.cardId] ?? []
+            let graded = gradedByPrintingByCard[e.cardId] ?? []
+            guard let v = GroupStats.entryMoney(e, price: prices[e.cardId], variants: variants,
+                                                conditions: conditions, matrix: matrix,
+                                                gradedByPrinting: graded, ctx: ctx)?.only(ctx.display)
+            else { continue }
+            total += v
+            if e.languageValue != .en
+                || GroupStats.isPricedExactly(e, price: prices[e.cardId], variants: variants,
+                                              conditions: conditions, matrix: matrix, gradedByPrinting: graded) {
+                priced += e.qty
+            }
+        }
+        return (total, priced, entries.cardCount)
+    }
+
+    /// Whether any figure on the table was converted at the exchange rate — every catalog price
+    /// but Cardmarket's in euros, and a copy in another language in dollars.
+    func isConverted(_ sides: [TradeSide]) -> Bool {
+        guard ctx.rate != nil else { return false }
+        return ctx.display == .eur || sides.contains { $0.lines.contains { $0.entry.languageValue != .en } }
     }
 
     /// What one line is worth, for the row's own caption. nil when the recorded condition has no
@@ -80,11 +110,13 @@ struct TradePrices {
         let conditions = conditionsByCard[e.cardId] ?? []
         let matrix = matrixByCard[e.cardId] ?? []
         let graded = gradedByPrintingByCard[e.cardId] ?? []
-        guard GroupStats.isPricedExactly(e, price: prices[e.cardId], variants: variants,
-                                         conditions: conditions, matrix: matrix,
-                                         gradedByPrinting: graded) else { return nil }
-        return GroupStats.entryValue(e, price: prices[e.cardId], variants: variants,
-                                     conditions: conditions, matrix: matrix, gradedByPrinting: graded)
+        guard e.languageValue != .en
+              || GroupStats.isPricedExactly(e, price: prices[e.cardId], variants: variants,
+                                            conditions: conditions, matrix: matrix,
+                                            gradedByPrinting: graded) else { return nil }
+        return GroupStats.entryMoney(e, price: prices[e.cardId], variants: variants,
+                                     conditions: conditions, matrix: matrix, gradedByPrinting: graded,
+                                     ctx: ctx)?.only(ctx.display)
     }
 
     /// Batch-read every table for both columns at once. Mirrors `CollectionModel.reloadPrices`;
@@ -354,6 +386,7 @@ final class TradeSession {
     func reprice() {
         let ids = (yours.lines + theirs.lines).map(\.entry.cardId)
         pricing = TradePrices.load(cardIds: ids, from: store)
+        pricing.ctx = MoneyContext.current
     }
 
     // MARK: Balance

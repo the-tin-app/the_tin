@@ -7,10 +7,9 @@ struct CollectionEntryRow: View {
     let card: CardRecord?
     let entry: CollectionEntry
     var dividerName: String? = nil
-    let value: Double?
-    /// A non-English copy's Cardmarket euro price (`GroupStats.euroValue`), shown in place of
-    /// `value`, which is always nil for one.
-    var euro: Double? = nil
+    /// In the display currency (`CollectionModel.entryMoney`). For a copy in another language it
+    /// is Cardmarket's all-languages euro price, and the row says so.
+    let value: Money?
     var delta: DeltaRecord? = nil
     /// Sold rows have no current value *by definition*, so they leave the price column empty
     /// rather than claiming the catalog failed them.
@@ -32,11 +31,7 @@ struct CollectionEntryRow: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    if entry.languageValue != .en {
-                        EuroPriceLabel(value: euro, hidesNoData: hidesNoData)
-                    } else {
-                        PriceLabel(value: value, hidesNoData: hidesNoData)
-                    }
+                    CopyPriceLabel(language: entry.languageValue, value: value, hidesNoData: hidesNoData)
                     DeltaBadge(record: delta)
                 }
             } else {
@@ -130,7 +125,8 @@ struct GroupDetailView: View {
                                           variantsByCard: model.variantsByCard,
                                           conditionsByCard: model.conditionsByCard,
                                           matrixByCard: model.matrixByCard,
-                                          gradedByPrintingByCard: model.gradedByPrintingByCard)
+                                          gradedByPrintingByCard: model.gradedByPrintingByCard,
+                                          usdPerEur: model.moneyContext.rate?.usdPerEur)
         }
         .environment(\.editMode, $editMode)
         .toolbar { detailToolbar }
@@ -167,8 +163,8 @@ struct GroupDetailView: View {
         .sheet(item: $sellingEntry) { entry in
             NavigationStack {
                 MarkSoldSheet(card: try? store.card(id: entry.cardId), entry: entry,
-                              marketValue: model.entryValue(entry)) { date, amount in
-                    await model.markSold(entry, on: date, for: amount)
+                              marketValue: model.entryMoney(entry)) { date, amount, currency in
+                    await model.markSold(entry, on: date, for: amount, currency: currency)
                 }
             }
         }
@@ -492,15 +488,12 @@ struct GroupDetailView: View {
                     .monospacedDigit()
                     .animatedNumber(Double(value.totalCards))
             } else {
-                Text(value.total, format: .currency(code: "USD"))
+                MoneyText(money: value.total)
                     .font(.system(.title, design: .rounded).weight(.bold))
-                    .monospacedDigit()
-                    .animatedNumber(value.total)
+                    .animatedNumber(value.total.single?.value ?? 0)
                 Text("Priced \(value.pricedCards) of \(value.totalCards) \(value.totalCards == 1 ? "card" : "cards")")
                     .font(.footnote).foregroundStyle(.secondary)
-                if let line = CardLanguage.leftOutLine(model.otherLanguageCards(inGroup: group?.id)) {
-                    Text(line).font(.footnote).foregroundStyle(.secondary)
-                }
+                ConversionNote(money: value.total)
                 if let asOf = try? store.priceAsOf() { AsOfLabel(date: asOf) }
             }
         }
@@ -639,7 +632,8 @@ struct GroupDetailView: View {
     private func goneCaption(_ entry: CollectionEntry) -> String {
         let when = (entry.soldAt ?? Date()).formatted(.dateTime.day().month(.abbreviated))
         guard let got = entry.soldFor, !hidesPrices else { return entry.soldFor == nil ? "Gone \(when)" : "Sold \(when)" }
-        return "Sold \(when) for \(got.formatted(.currency(code: "USD")))"
+        // What it sold for, in the display currency (converted if typed in the other one).
+        return "Sold \(when) for \(MoneyContext.current.text(MoneyContext.current.money(got, entry.currencyValue)))"
     }
 
     @ViewBuilder
@@ -677,8 +671,7 @@ struct GroupDetailView: View {
             entry: entry,
             dividerName: showDivider
                 ? model.groups.first(where: { $0.id == entry.groupId })?.name : nil,
-            value: model.entryValue(entry),
-            euro: model.euroValue(entry),
+            value: model.entryMoney(entry),
             delta: deltaRecord(entry))
         // A NavigationLink row owns its own tap, so in selection mode it eats the tick instead of
         // toggling — the row has to be a plain, selectable row while selecting. `.tag` pins the
@@ -779,7 +772,7 @@ struct GroupDetailView: View {
 
     @ViewBuilder private func tile(_ entry: CollectionEntry) -> some View {
         let content = EntryTile(card: card(entry.cardId), entry: entry,
-                                value: model.entryValue(entry), delta: deltaRecord(entry))
+                                value: model.entryMoney(entry), delta: deltaRecord(entry))
         Group {
             if rowTap == .edit {
                 Button { editingEntry = entry } label: { content }
@@ -839,7 +832,7 @@ struct GroupDetailView: View {
 private struct EntryTile: View {
     let card: CardRecord?
     let entry: CollectionEntry
-    let value: Double?
+    let value: Money?
     let delta: DeltaRecord?
 
     var body: some View {
@@ -856,7 +849,7 @@ private struct EntryTile: View {
                 }
             Text(card?.name ?? entry.cardId).font(.caption).lineLimit(1)
             HStack(spacing: 4) {
-                PriceLabel(value: value)
+                PriceLabel(money: value)
                 DeltaBadge(record: delta)
             }
         }

@@ -10,15 +10,24 @@ struct OpeningLogView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var boxId: String?
     @State private var logging = false
-    @State private var markets: [String: Double] = [:]
+    @State private var records: [String: PriceRecord] = [:]
 
     private var boxes: [SealedEntry] { collection.sealed }
     private var box: SealedEntry? { boxes.first { $0.id == boxId } }
     private var pulls: Int { staging.drafts.reduce(0) { $0 + $1.qty } }
 
     var body: some View {
-        let cost = box.flatMap(OpeningLog.boxCost)
-        let value = staging.drafts.reduce(0.0) { $0 + (markets[$1.cardId] ?? 0) * Double($1.qty) }
+        // Both sides in the display currency: the box cost as typed (converted if typed in the
+        // other one), the pulls at market — Cardmarket's all-languages price for a non-English
+        // pull. With no rate and two currencies, "ahead/behind" is left out rather than guessed.
+        let ctx = MoneyContext.current
+        let cost = box.flatMap(OpeningLog.boxCost).map { ctx.money($0, box?.currencyValue ?? .usd) }
+        let value = staging.drafts.compactMap { d -> Money? in
+            let p = records[d.cardId]
+            let unit = d.languageValue == .en ? ctx.market(p) : ctx.eur(p?.rawEur)
+            return unit?.scaled(by: Double(d.qty))
+        }.sum()
+        let difference = cost.map { value - $0 }.flatMap { $0.single == nil ? nil : $0 }
         List {
             Section {
                 if boxes.isEmpty {
@@ -34,14 +43,15 @@ struct OpeningLogView: View {
             }
             if box != nil {
                 Section("This opening") {
-                    LabeledContent("Box cost", value: cost.map(usd) ?? "Not recorded")
+                    LabeledContent("Box cost", value: cost.map { ctx.text($0) } ?? "Not recorded")
                     if let cost, pulls > 0 {
-                        LabeledContent("Cost per card", value: usd(cost / Double(pulls)))
+                        LabeledContent("Cost per card", value: ctx.text(cost.scaled(by: 1 / Double(pulls))))
                     }
-                    LabeledContent("Pulled value", value: usd(value))
-                    if let cost {
-                        LabeledContent(value >= cost ? "Ahead by" : "Behind by", value: usd(abs(value - cost)))
-                            .foregroundStyle(value >= cost ? Color.primary : Color.statusNegative)
+                    LabeledContent("Pulled value", value: ctx.text(value.isEmpty ? Money(0, ctx.display) : value))
+                    if let difference, let d = difference.single {
+                        LabeledContent(d.value >= 0 ? "Ahead by" : "Behind by",
+                                       value: ctx.text(difference.scaled(by: d.value < 0 ? -1 : 1)))
+                            .foregroundStyle(d.value >= 0 ? Color.primary : Color.statusNegative)
                     }
                 }
                 Section {
@@ -54,7 +64,7 @@ struct OpeningLogView: View {
         .navigationTitle("Box opening")
         .task(id: staging.drafts.map(\.cardId)) {
             let ids = Array(Set(staging.drafts.map(\.cardId)))
-            markets = ((try? store.prices(cardIds: ids)) ?? [:]).compactMapValues(\.rawUsd)
+            records = (try? store.prices(cardIds: ids)) ?? [:]
         }
     }
 
@@ -63,7 +73,6 @@ struct OpeningLogView: View {
         return s.qty > 1 ? "\(name) (×\(s.qty))" : name
     }
 
-    private func usd(_ v: Double) -> String { v.formatted(.currency(code: "USD")) }
 
     private func log() {
         guard let box else { return }

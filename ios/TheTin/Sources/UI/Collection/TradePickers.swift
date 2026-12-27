@@ -63,8 +63,7 @@ struct TradeOwnedPicker: View {
                     CollectionEntryRow(card: try? store.card(id: entry.cardId),
                                        entry: entry,
                                        dividerName: dividerName(entry),
-                                       value: model.entryValue(entry),
-                                       euro: model.euroValue(entry))
+                                       value: model.entryMoney(entry))
                     OnTableBadge(copies: onTable[entry.id], limit: entry.qty)
                 }
             }
@@ -190,9 +189,10 @@ struct TradeCatalogPicker: View {
                     }
                     Spacer()
                     OnTableBadge(copies: onTable[card.id])
-                    if let usd = model.prices[card.id] {
-                        Text(usd, format: WidgetShared.tinCurrency(usd))
-                            .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                    if let market = MoneyContext.current.market(usd: model.prices[card.id],
+                                                                 eur: model.eurPrices[card.id]) {
+                        MoneyText(money: market, fraction: MoneyFormat.compactFraction(market))
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
             }

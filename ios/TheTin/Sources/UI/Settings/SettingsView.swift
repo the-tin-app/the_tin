@@ -255,6 +255,7 @@ struct SettingsView: View {
             Picker("Appearance", selection: $appearance) {
                 ForEach(Appearance.allCases, id: \.self) { Text($0.label) }
             }
+            CurrencySettingRow(currencies: Currencies.shared)
             // #198. In this section rather than its own: `sections` is already at the
             // type-checker's limit. The subtitle carries what a footer would have.
             Toggle(isOn: $collectingMode) {
@@ -555,6 +556,7 @@ struct SettingsView: View {
         // `allSealed` for the same reason as `allEntries`: an export is the whole file.
         let sealed = collection.allSealed
         let sealedProducts = collection.sealedProducts
+        let usdPerEur = Currencies.shared.rate?.usdPerEur
         return await Task.detached {
             let ids = Array(Set(entries.map(\.cardId)))
             let cards = Dictionary(uniqueKeysWithValues: ((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) })
@@ -565,7 +567,7 @@ struct SettingsView: View {
                 conditionsByCard: conditionsByCard,
                 matrixByCard: matrixByCard,
                 gradedByPrintingByCard: gradedByPrintingByCard,
-                sealed: sealed, sealedProducts: sealedProducts))
+                sealed: sealed, sealedProducts: sealedProducts, usdPerEur: usdPerEur))
         }.value
     }
 
@@ -991,5 +993,34 @@ private struct OptionalCollectionReportFlow: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Settings → App → Currency: US dollars (the default) or euros, and the exchange rate in use.
+/// Its own view so the settings list stays within the type-checker's reach.
+struct CurrencySettingRow: View {
+    @Bindable var currencies: Currencies
+
+    var body: some View {
+        Picker(selection: $currencies.display) {
+            ForEach(Currency.allCases, id: \.self) { Text($0.label).tag($0) }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Currency")
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        // Switching to euros is the moment a rate first matters; fetch one if it's due.
+        .onChange(of: currencies.display) { _, now in
+            if now == .eur { Task { await currencies.fetchIfDue() } }
+        }
+    }
+
+    private var detail: String {
+        if let rate = currencies.rate {
+            let usd = MoneyFormat.plain(rate.usdPerEur, .usd, fraction: 4)
+            return "€1 = \(usd), \(rate.dateText). Converted prices are marked ≈. \(ExchangeRate.source)."
+        }
+        return "No exchange rate yet: amounts that need converting show in their own currency. \(ExchangeRate.source)."
     }
 }

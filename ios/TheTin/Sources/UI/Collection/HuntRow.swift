@@ -17,21 +17,30 @@ struct HuntRow: View {
     let setName: String?
     let printedTotal: Int?
     let marketUsd: Double?
+    /// Cardmarket's price — the market for a euro target, and the one shown in euros.
+    var marketEur: Double? = nil
     /// 7-day change. `nil` on the casual tier, where `price_delta` ships with zero rows.
     var delta7d: Double? = nil
 
     var body: some View {
         let target = entry?.targetUsd
+        let ctx = MoneyContext.current
+        // Shown in the display currency; the green "at your price" test compares the target with
+        // the market in the target's own currency, so a rate move never turns it green.
+        let market: Money? = ctx.display == .eur && marketEur != nil ? Money(marketEur!, .eur) : ctx.usd(marketUsd)
+        let comparable = entry?.marketForTarget(usd: marketUsd, eur: marketEur)
         HStack(alignment: .top, spacing: 12) {
             CardImageView(card: card, quality: "low").frame(width: 52)
             VStack(alignment: .leading, spacing: 4) {
                 Text(card.name).font(.headline).lineLimit(2)
-                if let marketUsd, let target {
+                if let market, let target, let budget = ctx.typed(target, entry?.currencyValue ?? .usd) {
                     HStack(spacing: 4) {
-                        Text(marketUsd, format: .currency(code: "USD"))
-                            .foregroundStyle(marketUsd <= target ? Color.statusPositive : .primary)
-                        Text("· budget \(target, format: .currency(code: "USD"))")
+                        Text(ctx.text(market))
+                            .foregroundStyle((comparable ?? .infinity) <= target ? Color.statusPositive : .primary)
+                            .accessibilityLabel(ctx.spoken(market))
+                        Text("· budget \(ctx.text(budget))")
                             .foregroundStyle(.secondary)
+                            .accessibilityLabel("budget \(ctx.spoken(budget))")
                     }
                     .font(.subheadline)
                 }
@@ -49,7 +58,8 @@ struct HuntRow: View {
                     .font(.caption).foregroundStyle(.secondary)
                 }
                 if let url = Self.huntURL(card: card, entry: entry, setName: setName,
-                                          printedTotal: printedTotal, marketUsd: marketUsd) {
+                                          printedTotal: printedTotal, marketUsd: marketUsd,
+                                          rate: ctx.rate) {
                     Link(destination: url) {
                         Label("Find one on eBay", systemImage: "magnifyingglass")
                             .font(.subheadline)
@@ -87,14 +97,17 @@ struct HuntRow: View {
     /// wiring is testable without a view host. The denominator is the highest-value token in
     /// the query and reached production as `nil` once already; it needs a test that can fail.
     static func huntURL(card: CardRecord, entry: WantEntry?, setName: String?,
-                        printedTotal: Int?, marketUsd: Double? = nil) -> URL? {
+                        printedTotal: Int?, marketUsd: Double? = nil,
+                        rate: ExchangeRate? = nil) -> URL? {
         guard entry?.hunt != nil else { return nil }
+        // eBay.com bands prices in dollars: a euro budget is converted at the saved rate, or
+        // left off (no band) when there is none — never passed through as if it were dollars.
         return MarketplaceLinks.ebayHunt(
             name: card.name,
             setName: setName,
             number: card.number,
             total: MarketplaceLinks.denominator(number: card.number, printedTotal: printedTotal),
-            maxUsd: entry?.targetUsd,
+            maxUsd: entry?.targetInDollars(rate: rate),
             marketUsd: marketUsd)
     }
 }

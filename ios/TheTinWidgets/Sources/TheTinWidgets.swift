@@ -96,7 +96,7 @@ private func captionLine(_ snap: WidgetSnapshot) -> String {
 private func headline(_ snap: WidgetSnapshot) -> Text {
     snap.hidesPrices == true
         ? Text("\(snap.cardCount) cards")
-        : Text(snap.totalValue, format: WidgetShared.tinCurrency(snap.totalValue))
+        : Text(snap.totalText)
 }
 
 /// The 7-day change, unless collecting mode hides it.
@@ -182,7 +182,7 @@ struct InlineView: View {
     var body: some View {
         // Inline is a single text line next to the clock; keep it terse.
         (shownDelta(snap).map { d in
-            Text("Tin \(snap.totalValue, format: WidgetShared.tinCurrency(snap.totalValue)) \(d >= 0 ? "▲" : "▼")\(abs(d), format: .percent.precision(.fractionLength(1)))")
+            Text("Tin \(snap.totalText) \(d >= 0 ? "▲" : "▼")\(abs(d), format: .percent.precision(.fractionLength(1)))")
         } ?? Text("Tin ") + headline(snap))
             .privacySensitive()
     }

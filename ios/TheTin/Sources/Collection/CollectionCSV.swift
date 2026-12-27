@@ -22,7 +22,12 @@ enum CollectionCSV {
                          // English, as a missing field is everywhere else. current_value is blank
                          // for any other language: it is a dollar column, and only an English
                          // copy has a dollar price.
-                         "language"]
+                         "language",
+                         // Appended for the same reason. The price columns stay dollars: an
+                         // amount typed in euros is converted at the saved exchange rate (blank
+                         // with no rate), and these keep it exactly as typed, so our own round
+                         // trip loses nothing. Blank for an amount typed in dollars.
+                         "amounts_currency", "price_paid_typed", "sold_for_typed"]
 
     /// ISO 8601 with time, UTC — every exported date column uses this.
     static let iso: ISO8601DateFormatter = {
@@ -63,6 +68,17 @@ enum CollectionCSV {
     }
 
     private static func money(_ v: Double?) -> String { v.map { String(format: "%.2f", $0) } ?? "" }
+    /// A typed amount for a dollar column: as is when typed in dollars; converted at the rate when
+    /// typed in euros; blank when there is no rate (never the euro number under a dollar heading).
+    private static func dollars(_ v: Double?, _ currency: Currency, _ usdPerEur: Double?) -> String {
+        guard let v else { return "" }
+        guard currency == .eur else { return money(v) }
+        return usdPerEur.map { money(v * $0) } ?? ""
+    }
+    /// The three trailing columns: currency and the amounts as typed, for a euro-typed record only.
+    private static func typed(_ currency: Currency, paid: Double?, sold: Double?) -> [String] {
+        currency == .eur && (paid != nil || sold != nil) ? ["EUR", money(paid), money(sold)] : ["", "", ""]
+    }
     /// "55/45" — the same rounding `Centering.summary` prints, so the file and the screen never
     /// disagree by a point.
     private static func pair(_ share: Double) -> String {
@@ -82,7 +98,8 @@ enum CollectionCSV {
                        matrixByCard: [String: [MatrixPrice]] = [:],
                        gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:],
                        sealed: [SealedEntry] = [],
-                       sealedProducts: [Int: SealedProduct] = [:]) -> Data {
+                       sealedProducts: [Int: SealedProduct] = [:],
+                       usdPerEur: Double? = nil) -> Data {
         let groupName = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0.name) })
         let rows = entries.map { e -> [String] in
             let card = cards[e.cardId]
@@ -96,16 +113,19 @@ enum CollectionCSV {
             return [e.cardId, card?.name ?? "", card?.setId ?? "", set?.name ?? "",
                     card?.number ?? "", card?.rarity ?? "", String(e.qty),
                     e.variant ?? "", e.condition ?? "", e.grade ?? "",
-                    money(e.pricePaid), date(e.acquiredAt), e.acquiredFrom ?? "", date(e.addedAt),
+                    dollars(e.pricePaid, e.currencyValue, usdPerEur), date(e.acquiredAt),
+                    e.acquiredFrom ?? "", date(e.addedAt),
                     groupName[e.groupId] ?? "", money(value),
                     value == nil ? "" : (price?.asOf ?? ""),
                     e.isForTrade ? "true" : "",
-                    date(e.soldAt), money(e.soldFor), e.acquiredVia ?? "", "",
+                    date(e.soldAt), dollars(e.soldFor, e.currencyValue, usdPerEur), e.acquiredVia ?? "", "",
                     e.centering.map { pair($0.horizontal) } ?? "",
                     e.centering.map { pair($0.vertical) } ?? "",
                     e.languageValue.stored ?? ""]
+                + typed(e.currencyValue, paid: e.pricePaid, sold: e.soldFor)
         }
-        return data([header] + rows + sealedRows(sealed, products: sealedProducts, sets: sets))
+        return data([header] + rows + sealedRows(sealed, products: sealedProducts, sets: sets,
+                                                 usdPerEur: usdPerEur))
     }
 
     /// Sealed rows, appended after the cards.
@@ -118,36 +138,44 @@ enum CollectionCSV {
     /// A product the catalog no longer carries still exports: quantity and cost basis are the
     /// user's data, and dropping the row to avoid an empty name column would lose them.
     private static func sealedRows(_ sealed: [SealedEntry], products: [Int: SealedProduct],
-                                   sets: [String: SetRecord]) -> [[String]] {
+                                   sets: [String: SetRecord], usdPerEur: Double?) -> [[String]] {
         sealed.map { s -> [String] in
             let p = products[s.productId]
             let setId = p?.setId ?? ""
             let value = p?.marketUsd.map { $0 * Double(s.qty) }
             return ["", p?.name ?? "", setId, sets[setId]?.name ?? "", "", p?.productType ?? "",
                     String(s.qty), "", "", "",
-                    money(s.pricePaid), date(s.acquiredAt), s.acquiredFrom ?? "", date(s.addedAt),
+                    dollars(s.pricePaid, s.currencyValue, usdPerEur), date(s.acquiredAt),
+                    s.acquiredFrom ?? "", date(s.addedAt),
                     "", money(value), value == nil ? "" : (p?.asOf ?? ""),
-                    "", date(s.soldAt), money(s.soldFor), s.acquiredVia ?? "",
+                    "", date(s.soldAt), dollars(s.soldFor, s.currencyValue, usdPerEur), s.acquiredVia ?? "",
                     String(s.productId),
                     // A sealed box has no borders to centre, nor a language. Blank, but present:
                     // every row has to be the same width as the header or the file is malformed.
                     "", "", ""]
+                + typed(s.currencyValue, paid: s.pricePaid, sold: s.soldFor)
         }
     }
 
     static let wishlistHeader = ["card_id", "name", "set_id", "set_name", "number",
-                                 "market_usd", "as_of", "priority", "target_usd", "notes"]
+                                 "market_usd", "as_of", "priority", "target_usd", "notes",
+                                 // Appended: a target typed in euros, as typed. target_usd holds
+                                 // it converted at the saved rate, or blank with no rate.
+                                 "target_eur"]
 
     /// Wishlist export: one row per wanted card, raw (ungraded) market price + wishlist metadata.
     static func exportWishlist(cards: [CardRecord], sets: [String: SetRecord],
                                prices: [String: PriceRecord],
-                               entries: [String: WantEntry] = [:]) -> Data {
+                               entries: [String: WantEntry] = [:],
+                               usdPerEur: Double? = nil) -> Data {
         let rows = cards.map { c -> [String] in
             let p = prices[c.id]
             let e = entries[c.id]
             return [c.id, c.name, c.setId, sets[c.setId]?.name ?? "", c.number,
                     money(p?.rawUsd), p?.rawUsd == nil ? "" : (p?.asOf ?? ""),
-                    e.map { $0.priority.label } ?? "", money(e?.targetUsd), e?.notes ?? ""]
+                    e.map { $0.priority.label } ?? "",
+                    e.map { dollars($0.targetUsd, $0.currencyValue, usdPerEur) } ?? "", e?.notes ?? "",
+                    e?.currencyValue == .eur ? money(e?.targetUsd) : ""]
         }
         return data([wishlistHeader] + rows)
     }

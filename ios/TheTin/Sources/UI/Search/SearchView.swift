@@ -10,11 +10,14 @@ final class SearchModel {
     /// highest) condition price, as on Discover, Movers and the wishlist (`previewPrices`). Raw only,
     /// cards priced just by condition said "no data" here and a price everywhere else.
     private(set) var prices: [String: Double] = [:]
+    /// Cardmarket's euro prices for the same cards, shown instead in euros.
+    private(set) var eurPrices: [String: Double] = [:]
     /// Cards opened recently, in the order they were viewed, shown when there is no query.
     private(set) var recents: [CardRecord] = []
     /// Prices for `recents`, same rule as `prices`. `prices` only covers the current query, so
     /// without this every recents row said "no data" (TestFlight 57).
     private(set) var recentPrices: [String: Double] = [:]
+    private(set) var recentEurPrices: [String: Double] = [:]
     /// setId → "Set name · 2016". Loaded once (a few hundred rows) so every result row can say
     /// which set it's from — without it a search for "Charizard" is sixty identical-looking rows.
     private var setCaptions: [String: String] = [:]
@@ -45,10 +48,12 @@ final class SearchModel {
         guard !query.isEmpty else {
             results = []
             prices = [:]
+            eurPrices = [:]
             return
         }
         results = (try? store.search(query)) ?? []
         prices = (try? store.previewPrices(cardIds: results.map(\.id))) ?? [:]
+        eurPrices = (try? store.previewEur(cardIds: results.map(\.id))) ?? [:]
     }
 
     /// Resolve recently viewed ids into catalog rows, with their prices. `cards(ids:)` answers a
@@ -60,6 +65,7 @@ final class SearchModel {
                               uniquingKeysWith: { first, _ in first })
         recents = ids.compactMap { byId[$0] }
         recentPrices = (try? store.previewPrices(cardIds: recents.map(\.id))) ?? [:]
+        recentEurPrices = (try? store.previewEur(cardIds: recents.map(\.id))) ?? [:]
     }
 }
 
@@ -81,12 +87,12 @@ struct SearchView: View {
             if showsRecents {
                 Section("Recently viewed") {
                     ForEach(model.recents) { card in
-                        row(card, owned: owned, price: model.recentPrices[card.id])
+                        row(card, owned: owned, price: model.recentPrices[card.id], eur: model.recentEurPrices[card.id])
                     }
                 }
             }
             ForEach(model.results) { card in
-                row(card, owned: owned, price: model.prices[card.id])
+                row(card, owned: owned, price: model.prices[card.id], eur: model.eurPrices[card.id])
             }
         }
         .overlay {
@@ -117,7 +123,7 @@ struct SearchView: View {
     ///
     /// `price` is passed in rather than read from `model.prices`: that dictionary only covers the
     /// current query's results, and a recents row would silently show no price at all.
-    private func row(_ card: CardRecord, owned: Set<String>, price: Double?) -> some View {
+    private func row(_ card: CardRecord, owned: Set<String>, price: Double?, eur: Double?) -> some View {
         NavigationLink(value: CardID(raw: card.id)) {
             HStack(spacing: 12) {
                 CardImageView(card: card, quality: "low").frame(width: 44)
@@ -142,7 +148,7 @@ struct SearchView: View {
                     }
                 }
                 Spacer()
-                PriceLabel(value: price)
+                PriceLabel(money: MoneyContext.current.market(usd: price, eur: eur))
             }
         }
     }

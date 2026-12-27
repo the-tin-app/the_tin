@@ -214,9 +214,17 @@ final class CardLanguageTests: XCTestCase {
                                           prices: ["swsh7-215": price])
         XCTAssertEqual(total.total, 92.5)
         XCTAssertEqual([entry(nil), entry("fr", qty: 3)].otherLanguageCardCount, 3)
-        XCTAssertEqual(CardLanguage.leftOutLine(3), "3 cards in other languages aren't in this dollar total")
-        XCTAssertEqual(CardLanguage.leftOutLine(1), "1 card in another language isn't in this dollar total")
-        XCTAssertNil(CardLanguage.leftOutLine(0))
+        // The display total counts them: converted with a rate, kept apart without one.
+        let rate = ExchangeRate(usdPerEur: 1.1, date: "2026-12-24", fetchedAt: Date())
+        let withRate = GroupStats.totalMoney(entries: [entry(nil), entry("fr", qty: 3)],
+                                             prices: ["swsh7-215": price],
+                                             ctx: MoneyContext(display: .usd, rate: rate))
+        XCTAssertEqual(withRate.total.only(.usd) ?? -1, 92.5 + 255 * 1.1, accuracy: 0.001)
+        XCTAssertTrue(withRate.total.converted)
+        let noRate = GroupStats.totalMoney(entries: [entry(nil), entry("fr", qty: 3)],
+                                           prices: ["swsh7-215": price], ctx: .dollars)
+        XCTAssertEqual(noRate.total.amount(in: .usd), 92.5)
+        XCTAssertEqual(noRate.total.amount(in: .eur), 255)
     }
 
     func testPortfolioLeavesOtherLanguagesOutOfPaidToo() {
@@ -235,10 +243,10 @@ final class CardLanguageTests: XCTestCase {
                                         prices: ["swsh7-215": price])
         let text = String(decoding: data.dropFirst(3), as: UTF8.self)
         let rows = text.components(separatedBy: "\r\n").filter { !$0.isEmpty }
-        XCTAssertEqual(rows[0].components(separatedBy: ",").last, "language")
-        XCTAssertTrue(rows[1].hasSuffix(",pt"))
+        XCTAssertEqual(rows[0].components(separatedBy: ",").suffix(4), ["language", "amounts_currency", "price_paid_typed", "sold_for_typed"])
+        XCTAssertTrue(rows[1].hasSuffix(",pt,,,"))
         XCTAssertTrue(rows[1].contains(",,,"))        // no dollar current_value for the Portuguese copy
-        XCTAssertTrue(rows[2].hasSuffix(","))          // English: blank
+        XCTAssertTrue(rows[2].hasSuffix(",,,,"))       // English, dollars: blank
         let back = try CollectionCSVImport.importCSV(text, matcher: CardMatcher(store: store))
         XCTAssertEqual(back.entries.map(\.language), ["pt", nil])
     }
@@ -291,7 +299,7 @@ final class CardLanguageTests: XCTestCase {
                                         prices: ["swsh7-215": price], variantsByCard: [:], conditionsByCard: [:])
         XCTAssertNil(rows[0].currentValue)
         XCTAssertEqual(rows[0].euroValue, 85)
-        XCTAssertTrue(rows[0].valueText.hasSuffix("†"))
+        XCTAssertTrue(rows[0].valueText(.usd).hasSuffix("†"))
         XCTAssertTrue(rows[0].detail.hasPrefix("Spanish"))
         let totals = InsuranceReport.totals(entries: [entry("es"), entry(nil)], prices: ["swsh7-215": price],
                                             variantsByCard: [:], conditionsByCard: [:])
