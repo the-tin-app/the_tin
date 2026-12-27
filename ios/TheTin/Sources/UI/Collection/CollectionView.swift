@@ -1552,6 +1552,7 @@ struct CollectionView: View {
                                   variants: model.variantsByCard[entry.cardId] ?? [],
                                   conditions: model.conditionsByCard[entry.cardId] ?? [],
                                   matrix: model.matrixByCard[entry.cardId] ?? [],
+                                  price: model.prices[entry.cardId],
                                   onDelete: { await model.deleteEntry(id: $0.id) }) { updated in
                         await model.saveEntry(updated)
                     }

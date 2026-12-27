@@ -9,6 +9,8 @@ struct EntryFormView: View {
     var variants: [VariantPrice] = []   // per-printing prices, for the inline picker labels
     var conditions: [ConditionPrice] = []   // per-condition prices, for the inline picker labels
     var matrix: [MatrixPrice] = []      // printing×condition cells, for printing-aware labels
+    /// The card's prices, so the slab footer can say which price values it (`slabPriceNote`).
+    var price: PriceRecord? = nil
     var onCreateGroup: ((String) async -> String)? = nil
     /// Remove this card from the tin. Optional: the add sheet passes nothing, because a card that
     /// isn't saved yet has nothing to remove. Callers route this to `CollectionModel.deleteEntry`,
@@ -180,8 +182,8 @@ struct EntryFormView: View {
                 } header: {
                     Text("Slab")
                 } footer: {
-                    if grader != .psa {
-                        Text("Valued at the raw Near Mint price until the catalog has \(grader.label) prices, so this can undervalue the slab.")
+                    if !hidesPrices, let note = slabNote {
+                        Text(note)
                     }
                 }
             }
@@ -312,6 +314,19 @@ struct EntryFormView: View {
             PhotoDiag.record("onAppear", populated ? "already populated — skipped" : "populating")
             if !populated { populated = true; populate() }
         }
+    }
+
+    /// Which price values the slab as the form now stands: its grader's own, PSA's, or raw Near
+    /// Mint when there is none (COPIES.md §3).
+    private var slabNote: String? {
+        guard let grade else { return nil }
+        var probe = CollectionEntry(id: "", cardId: card.id, groupId: "", qty: 1, condition: nil,
+                                    grade: grade.rawValue, pricePaid: nil, acquiredAt: nil,
+                                    acquiredFrom: nil, addedAt: Date(), variant: variant.rawValue)
+        probe.grader = grader == .psa ? nil : grader.rawValue
+        probe.gradeLabel = gradeLabel.isEmpty ? nil : gradeLabel
+        probe.language = language.stored
+        return probe.slabPriceNote(price, psaWhole: true)
     }
 
     /// The finishes the catalog's `price_by_variant` actually names for this card — a card never

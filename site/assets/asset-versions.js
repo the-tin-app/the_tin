@@ -2,5 +2,5 @@
 export const ASSET_VERSIONS = {
   "list-render.js": "70000bec44db",
   "live-list.js": "feb31489375d",
-  "copy-record.js": "b68cc85e0137"
+  "copy-record.js": "6a74bb5869ad"
 };

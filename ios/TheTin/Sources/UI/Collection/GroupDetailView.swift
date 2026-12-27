@@ -154,6 +154,7 @@ struct GroupDetailView: View {
                                   variants: model.variantsByCard[entry.cardId] ?? [],
                                   conditions: model.conditionsByCard[entry.cardId] ?? [],
                                   matrix: model.matrixByCard[entry.cardId] ?? [],
+                                  price: model.prices[entry.cardId],
                                   onDelete: { await model.deleteEntry(id: $0.id) }) { updated in
                         await model.saveEntry(updated)
                     }
@@ -788,7 +789,8 @@ struct GroupDetailView: View {
     /// The delta matching what this entry actually is — resolved by the same ladder as its value
     /// (`GroupStats.unitPrice`) so the change tracks the price the row shows, not the raw market.
     private func deltaRecord(_ entry: CollectionEntry) -> DeltaRecord? {
-        GroupStats.unitDelta(entry, records: model.deltasByCard[entry.cardId] ?? [])
+        GroupStats.unitDelta(entry, records: model.deltasByCard[entry.cardId] ?? [],
+                             price: model.prices[entry.cardId])
     }
 
     private func sortedAll(_ entries: [CollectionEntry]) -> [CollectionEntry] {

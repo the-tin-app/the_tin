@@ -62,6 +62,8 @@ enum GroupStats {
         guard entry.languageValue == .en else {
             return euroValue(entry, price: price).map { ctx.money($0, .eur) }
         }
+        // Slab prices are dollars: converted and marked in euro mode.
+        if let slab = entry.slabPrice(in: price) { return ctx.usd(slab.price.usd * Double(entry.qty)) }
         let e = entry.pricedAs
         if ctx.display == .eur, let eur = price?.rawEur,
            usesRawRung(grade: e.gradeValue, condition: e.conditionValue, variant: e.variantValue,
@@ -107,9 +109,17 @@ enum GroupStats {
     /// tracks the SAME price the value uses: graded → PSA grade; else printing×condition matrix →
     /// card-level condition → printing → raw. (Bug 2026-07-21: this ladder had silently dropped the
     /// matrix + condition rungs, so every played/ungraded copy showed the raw market change.)
-    static func unitDelta(_ entry: CollectionEntry, records: [DeltaRecord]) -> DeltaRecord? {
+    ///
+    /// A slab follows the price it is valued at (COPIES.md §3). Priced at its own grader's grade
+    /// (`graded_price`), it has no change: `price_delta` carries PSA grades only. Valued as a raw
+    /// Near Mint copy, it shows that raw copy's change — never PSA's, which once put a PSA 9's move
+    /// beside a TAG 9 valued at the raw price. Pass `price` so the slab's own price is seen.
+    static func unitDelta(_ entry: CollectionEntry, records: [DeltaRecord],
+                          price: PriceRecord? = nil) -> DeltaRecord? {
         // Every delta is a dollar price's change; a non-English copy has no dollar price.
         guard entry.languageValue == .en else { return nil }
+        if entry.slabPrice(in: price) != nil { return nil }
+        let entry = entry.pricedAs
         if let grade = entry.gradeValue {
             return records.first { $0.kind == .psa && $0.key == String(grade.numeric) }
         }
@@ -154,6 +164,8 @@ enum GroupStats {
                            matrix: [MatrixPrice] = [],
                            gradedByPrinting: [GradedPrintingPrice] = []) -> Double? {
         guard entry.languageValue == .en else { return nil }
+        // A slab priced at its own grader's grade, before anything else (COPIES.md §3).
+        if let slab = entry.slabPrice(in: price) { return slab.price.usd * Double(entry.qty) }
         let entry = entry.pricedAs
         guard let unit = unitPrice(grade: entry.gradeValue, condition: entry.conditionValue,
                                    variant: entry.variantValue, price: price,
@@ -180,6 +192,8 @@ enum GroupStats {
                                 variants: [VariantPrice] = [], conditions: [ConditionPrice] = [],
                                 matrix: [MatrixPrice] = [],
                                 gradedByPrinting: [GradedPrintingPrice] = []) -> Bool {
+        // Its own grader's price is a real sale price for exactly what it is.
+        if entry.languageValue == .en, entry.slabPrice(in: price) != nil { return true }
         let entry = entry.pricedAs
         guard entryValue(entry, price: price, variants: variants, conditions: conditions,
                          matrix: matrix, gradedByPrinting: gradedByPrinting) != nil else { return false }

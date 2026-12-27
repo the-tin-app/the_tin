@@ -50,7 +50,7 @@ export async function openCopyRecord(blob, key, id) {
 
 // Wording mirrors ios/.../CopyRecordText.swift; tests/copy-record.test.mjs checks the shared
 // fixture (tests/fixtures/copy-record-story.json) that the Swift tests check too.
-const GRADERS = { psa: "PSA", bgs: "BGS", cgc: "CGC", sgc: "SGC", tag: "TAG", other: "Other grader" };
+const GRADERS = { psa: "PSA", bgs: "BGS", cgc: "CGC", sgc: "SGC", tag: "TAG", ace: "ACE", other: "Other grader" };
 const CONDITIONS = { NM: "Near Mint", LP: "Lightly Played", MP: "Moderately Played", HP: "Heavily Played", DMG: "Damaged" };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 

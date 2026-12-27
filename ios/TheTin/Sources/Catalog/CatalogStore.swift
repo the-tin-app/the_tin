@@ -107,10 +107,33 @@ final class CatalogStore {
     }
 
     func price(cardId: String) throws -> PriceRecord? {
-        try dbQueue.read { db in
+        guard var record = try dbQueue.read({ db in
             try Row.fetchOne(db, sql: "SELECT * FROM price_latest WHERE card_id = ?", arguments: [cardId])
                 .map(Self.priceRecord)
+        }) else { return nil }
+        record.slabs = slabPrices(cardIds: [cardId])[cardId] ?? []
+        return record
+    }
+
+    /// `graded_price` rows by card id. A catalog without the table (every artifact before
+    /// 2026-12-26) has no slab prices: empty, and those slabs keep the raw Near Mint rule.
+    func slabPrices(cardIds: [String]) -> [String: [SlabPrice]] {
+        guard !cardIds.isEmpty else { return [:] }
+        var out: [String: [SlabPrice]] = [:]
+        // Chunked under SQLite's bound-parameter limit; a whole tin can be thousands of cards.
+        for chunk in stride(from: 0, to: cardIds.count, by: 900).map({ Array(cardIds[$0..<min($0 + 900, cardIds.count)]) }) {
+            let marks = databaseQuestionMarks(count: chunk.count)
+            guard let rows = try? dbQueue.read({ db in
+                try Row.fetchAll(db, sql: "SELECT card_id, grade, label, usd, sales_count, last_sale FROM graded_price WHERE card_id IN (\(marks))",
+                                 arguments: StatementArguments(chunk))
+            }) else { return [:] }
+            for r in rows {
+                out[r["card_id"], default: []].append(
+                    SlabPrice(key: r["grade"], label: r["label"] ?? "", usd: r["usd"],
+                              salesCount: r["sales_count"] ?? 0, lastSale: r["last_sale"]))
+            }
         }
+        return out
     }
 
     /// Sealed products for a set, alphabetical. Throws (→ `[]` via `try?` at call sites) on a
@@ -314,7 +337,12 @@ final class CatalogStore {
             try Row.fetchAll(db, sql: "SELECT * FROM price_latest WHERE card_id IN (\(marks))",
                              arguments: StatementArguments(cardIds)).map(Self.priceRecord)
         }
-        return Dictionary(uniqueKeysWithValues: rows.map { ($0.cardId, $0) })
+        let slabs = slabPrices(cardIds: rows.map(\.cardId))
+        return Dictionary(uniqueKeysWithValues: rows.map { r in
+            var r = r
+            r.slabs = slabs[r.cardId] ?? []
+            return (r.cardId, r)
+        })
     }
 
     /// Best *ungraded* market price to preview for each card: `raw_usd` when present, else the

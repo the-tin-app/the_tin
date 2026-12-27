@@ -208,6 +208,8 @@ struct CardDetailView: View {
     @State private var marketplaceURL: MarketplaceURL?
     /// Selected grading company in the population section; nil resolves to the first group (PSA).
     @State private var selectedGrader: String?
+    /// The company the Graded prices show; nil = PSA when it has prices, else the first with any.
+    @State private var gradedCompany: GradingCompany?
 
     /// Identifiable wrapper so `.sheet(item:)` can present a plain URL.
     private struct MarketplaceURL: Identifiable {
@@ -373,18 +375,42 @@ struct CardDetailView: View {
                         // graded_by_printing row from the same ebay sale, so a grade with a
                         // per-printing row always also has a card-level column set.
                         let graded = Grade.allCases.filter { price.gradedOnly($0) != nil }
-                        if !graded.isEmpty {
-                            Text("Graded").font(.subheadline.bold())
-                            LazyVGrid(columns: Self.priceColumns, spacing: 8) {
-                                ForEach(graded) { grade in
-                                    let perPrinting = printingGraded.first { $0.grade == grade.rawValue }?.usd
-                                    PriceTile(label: grade.label, value: perPrinting ?? price.gradedOnly(grade),
-                                              delta: model.delta(.psa, String(grade.numeric)),
-                                              footnote: model.salesCount(grade).map { "\($0) sale\($0 == 1 ? "" : "s")" })
+                        let companies = Self.gradedCompanies(price)
+                        if !companies.isEmpty {
+                            let company = gradedCompany.flatMap { companies.contains($0) ? $0 : nil } ?? companies[0]
+                            HStack {
+                                Text("Graded").font(.subheadline.bold())
+                                Spacer()
+                                if companies.count > 1 {
+                                    Picker("Grading company", selection: Binding(get: { company },
+                                                                                 set: { gradedCompany = $0 })) {
+                                        ForEach(companies) { Text($0.label).tag($0) }
+                                    }
+                                    .pickerStyle(.menu)
                                 }
                             }
-                            if let p = currentPrinting, printingGraded.isEmpty {
+                            LazyVGrid(columns: Self.priceColumns, spacing: 8) {
+                                if company == .psa {
+                                    ForEach(graded) { grade in
+                                        let perPrinting = printingGraded.first { $0.grade == grade.rawValue }?.usd
+                                        PriceTile(label: grade.label, value: perPrinting ?? price.gradedOnly(grade),
+                                                  delta: model.delta(.psa, String(grade.numeric)),
+                                                  footnote: model.salesCount(grade).map { "\($0) sale\($0 == 1 ? "" : "s")" })
+                                    }
+                                }
+                                // graded_price: every other grader, and PSA's half grades. Main
+                                // printing only, no change arrows (price_delta is PSA-only).
+                                ForEach(Self.slabTiles(price, company), id: \.key) { tile in
+                                    PriceTile(label: tile.label, value: tile.price.usd,
+                                              footnote: Self.slabFootnote(tile.price))
+                                }
+                            }
+                            if company == .psa, let p = currentPrinting, printingGraded.isEmpty, !graded.isEmpty {
                                 Text("Shown for the card overall — no \(p.printing)-specific graded sales.")
+                                    .font(.caption2).foregroundStyle(.tertiary)
+                            }
+                            if company != .psa || !Self.slabTiles(price, company).isEmpty {
+                                Text("\(company.label) prices are for the card's main printing\(price.rawPrinting.map { " (\($0))" } ?? "").")
                                     .font(.caption2).foregroundStyle(.tertiary)
                             }
                         }
@@ -508,6 +534,7 @@ struct CardDetailView: View {
                     EntryFormView(card: model.card, groups: collection.groups, existing: nil,
                                   variants: model.variants, conditions: model.conditions,
                                   matrix: collection.matrixByCard[model.card.id] ?? [],
+                                  price: model.price,
                                   onCreateGroup: { await collection.createGroup(name: $0) }) { entry in
                         await collection.saveEntry(entry)
                     }
@@ -610,7 +637,7 @@ struct CardDetailView: View {
                                         // a scanned copy is priced on printing × condition, a
                                         // different series, so without this the % you tapped on
                                         // appeared nowhere on the screen it opened.
-                                        DeltaBadge(record: GroupStats.unitDelta(entry, records: model.deltas))
+                                        DeltaBadge(record: GroupStats.unitDelta(entry, records: model.deltas, price: model.price))
                                         Image(systemName: "pencil").font(.caption2).foregroundStyle(.tertiary)
                                     }
                                     paidLine(entry)
@@ -656,6 +683,7 @@ struct CardDetailView: View {
                         EntryFormView(card: model.card, groups: collection.groups, existing: entry,
                                       variants: model.variants, conditions: model.conditions,
                                       matrix: model.matrix,
+                                      price: model.price,
                                       onDelete: { await collection.deleteEntry(id: $0.id) }) { updated in
                             await collection.saveEntry(updated)
                         }
@@ -1196,6 +1224,36 @@ private struct PopulationBar: View {
 
 /// A compact price cell: label above the value, laid out in a grid so grade/condition prices
 /// read as a scannable set of tiles rather than a long vertical list.
+extension CardDetailView {
+    /// Companies with graded prices for this card, PSA first.
+    static func gradedCompanies(_ price: PriceRecord) -> [GradingCompany] {
+        let withSlabs = Set(price.slabs.compactMap(\.company))
+        let psa = Grade.allCases.contains { price.gradedOnly($0) != nil } || withSlabs.contains(.psa)
+        return GradingCompany.allCases.filter { $0 == .psa ? psa : withSlabs.contains($0) }
+    }
+
+    struct SlabTile { let key: String; let label: String; let price: SlabPrice }
+
+    /// One tile per `graded_price` row for `company`, lowest grade first, a 10's tiers after it.
+    static func slabTiles(_ price: PriceRecord, _ company: GradingCompany) -> [SlabTile] {
+        price.slabs.filter { $0.company == company && $0.grade != nil }
+            .sorted { ($0.grade!, $0.tier.map { SlabTier.allCases.firstIndex(of: $0)! + 1 } ?? 0)
+                    < ($1.grade!, $1.tier.map { SlabTier.allCases.firstIndex(of: $0)! + 1 } ?? 0) }
+            .map { p in
+                let grade = "Grade \(SlabValuation.gradeText(p.grade!))"
+                return SlabTile(key: p.key + "|" + p.label,
+                                label: p.tier.map { "\(grade) \($0.label)" } ?? grade, price: p)
+            }
+    }
+
+    /// "12 sales", plus "last sale Mar 2025" when that is over 90 days ago.
+    static func slabFootnote(_ p: SlabPrice, now: Date = Date()) -> String {
+        let sales = "\(p.salesCount) sale\(p.salesCount == 1 ? "" : "s")"
+        guard p.lastSaleIsOld(now: now), let last = p.lastSaleText else { return sales }
+        return "\(sales) · \(last)"
+    }
+}
+
 private struct PriceTile: View {
     let label: String
     let value: Double?

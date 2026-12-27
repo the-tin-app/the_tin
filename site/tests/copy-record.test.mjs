@@ -53,6 +53,9 @@ const withHistory = renderCopyRecord({ ...record, d0: "NM", d: "LP", h: [
   { k: "sent", at: "not-a-date" },
 ] });
 assert.ok(withHistory.includes("Sent to TAG for grading") && withHistory.includes("Pristine 10 &lt;b&gt; by TAG"));
+// ACE (added 2026-12-26) is named, not shown as "Other grader".
+const ace = renderCopyRecord({ ...record, gr: "ace", h: [{ k: "sent", at: "2024-01-02", gr: "ace" }] });
+assert.ok(ace.includes("Sent to ACE for grading"), "ACE is a named grader");
 assert.ok(withHistory.includes("When acquired") && withHistory.includes("Lightly Played"));
 assert.equal((withHistory.match(/<li>/g) || []).length, 2, "unknown kinds and bad dates are dropped");
 
