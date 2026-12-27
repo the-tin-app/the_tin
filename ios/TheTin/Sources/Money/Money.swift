@@ -245,7 +245,8 @@ extension MoneyContext {
 ///
 /// The rate is fetched only when something on screen needs converting (`noteRateNeeded`, called
 /// from `MoneyContext.money` whenever an amount isn't already in the display currency), at most
-/// once a day, from the backup Worker's `/rates` behind App Check. It is saved with its date; an
+/// once a day after a success, from the backup Worker's `/rates` behind App Check. After a
+/// failure it tries again after `retryInterval`, or as soon as a different currency is picked. It is saved with its date; an
 /// offline phone keeps using the saved one, and a phone that has never had one shows each amount
 /// in its own currency instead of adding the two.
 @MainActor @Observable
@@ -256,15 +257,25 @@ final class Currencies {
 
     static let displayKey = "displayCurrency"
     static let rateKey = "exchangeRate"
-    static let attemptKey = "exchangeRateLastAttempt"
+    static let failureKey = "exchangeRateLastFailure"
+    /// Builds 63 and 64 saved every attempt here, before the fetch, so one failure blocked the
+    /// next for a day. Read by nothing now; removed at launch so it can't block anything.
+    static let legacyAttemptKey = "exchangeRateLastAttempt"
+    /// After a success.
     static let minimumInterval: TimeInterval = 24 * 60 * 60
+    /// After a failure: soon, but not on every screen while the server is down.
+    static let retryInterval: TimeInterval = 15 * 60
 
     private let defaults: UserDefaults
     private let fetcher: (@Sendable () async throws -> ExchangeRate)?
     private let now: () -> Date
 
     var display: Currency {
-        didSet { defaults.set(display.rawValue, forKey: Self.displayKey) }
+        didSet {
+            defaults.set(display.rawValue, forKey: Self.displayKey)
+            // A different currency picked in Settings: the next need tries again at once.
+            if display != oldValue { defaults.removeObject(forKey: Self.failureKey) }
+        }
     }
     private(set) var rate: ExchangeRate?
 
@@ -278,6 +289,7 @@ final class Currencies {
         self.now = now
         display = Currency(rawValue: defaults.string(forKey: Self.displayKey) ?? "") ?? .usd
         rate = defaults.data(forKey: Self.rateKey).flatMap { try? JSONDecoder().decode(ExchangeRate.self, from: $0) }
+        defaults.removeObject(forKey: Self.legacyAttemptKey)
     }
 
     /// Something needs converting. Cheap and callable from anywhere, any number of times a frame:
@@ -292,19 +304,23 @@ final class Currencies {
 
     private var inFlight = false
 
-    /// Fetches the rate unless one was fetched or tried within the last day. Returns whether a new
-    /// rate was saved. A failure keeps whatever rate is saved.
+    /// Fetches the rate unless one was fetched within the last day, or a try failed within the
+    /// last `retryInterval`. Returns whether a new rate was saved. A failure keeps whatever rate
+    /// is saved and is remembered only after it happened, so it holds off the next try briefly.
     @discardableResult
     func fetchIfDue() async -> Bool {
         guard let fetcher, !inFlight else { return false }
         let t = now()
         if let rate, t.timeIntervalSince(rate.fetchedAt) < Self.minimumInterval { return false }
-        if let last = defaults.object(forKey: Self.attemptKey) as? Date,
-           t.timeIntervalSince(last) < Self.minimumInterval { return false }
-        defaults.set(t, forKey: Self.attemptKey)
+        if let failed = defaults.object(forKey: Self.failureKey) as? Date,
+           t.timeIntervalSince(failed) >= 0, t.timeIntervalSince(failed) < Self.retryInterval { return false }
         inFlight = true
         defer { inFlight = false }
-        guard let fresh = try? await fetcher() else { return false }
+        guard let fresh = try? await fetcher() else {
+            defaults.set(now(), forKey: Self.failureKey)
+            return false
+        }
+        defaults.removeObject(forKey: Self.failureKey)
         save(fresh)
         return true
     }
