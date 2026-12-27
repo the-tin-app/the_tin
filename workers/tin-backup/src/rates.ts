@@ -67,10 +67,13 @@ async function fromBank(deps: RatesDeps): Promise<Rate | null> {
   try {
     // A fresh Request with nothing but the URL: no client headers, no cookies, no body.
     const res = await deps.fetchFn(ECB_URL, { method: "GET", headers: { accept: "application/xml" } });
-    if (!res.ok) return null;
+    if (!res.ok) { console.error(`rates: the ECB answered ${res.status}`); return null; }
     const parsed = parseEcb(await res.text(), deps.now());
+    if (!parsed) console.error("rates: the ECB file had no sane USD rate");
     return parsed ? { ...parsed, source: SOURCE, fetchedAt: deps.now() } : null;
-  } catch {
+  } catch (err) {
+    // Only the error itself: nothing from the phone's request reaches this function.
+    console.error("rates: fetching the ECB file failed:", err instanceof Error ? `${err.name}: ${err.message}` : String(err));
     return null;
   }
 }
