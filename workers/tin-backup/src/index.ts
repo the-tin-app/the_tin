@@ -33,7 +33,9 @@ export async function handle(
   req: Request,
   env: Env,
   verify: (token: string, env: Env) => Promise<boolean> = verifyAppCheckToken,
-  ratesDeps: () => RatesDeps = () => ({ fetchFn: fetch, cache: caches.default, now: Date.now }),
+  // fetch is wrapped, not passed bare: called as deps.fetchFn(...) its `this` is the deps object,
+  // and the Workers runtime throws "Illegal invocation" (every /rates was a 503 until 1.0.8's fix).
+  ratesDeps: () => RatesDeps = () => ({ fetchFn: (input, init) => fetch(input, init), cache: caches.default, now: Date.now }),
 ): Promise<Response> {
   // The euro reference rate (rates.ts). Same App Check as the catalog; the request it makes to
   // the ECB carries nothing from this one.

@@ -125,3 +125,22 @@ describe("GET /rates", () => {
     expect(res.status).toBe(503);
   });
 });
+
+describe("fromBank logging", () => {
+  it("logs why the bank failed, with nothing from the phone's request", async () => {
+    const logged: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")); };
+    try {
+      for (const bad of [async () => { throw new TypeError("Illegal invocation"); },
+                         async () => new Response("", { status: 502 })]) {
+        resetRatesMemo();
+        const { d } = deps(bad);
+        expect((await handle(get(), env, yes, () => d)).status).toBe(503);
+      }
+    } finally { console.error = orig; }
+    expect(logged.some((l) => l.includes("TypeError: Illegal invocation"))).toBe(true);
+    expect(logged.some((l) => l.includes("502"))).toBe(true);
+    for (const l of logged) expect(l).not.toMatch(/203\.0\.113\.9|a=b|forward=me|"ok"/);
+  });
+});
