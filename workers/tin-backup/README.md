@@ -37,3 +37,20 @@ life so a label on a slab keeps working; the app refreshes them well before it r
 
 Keep `--expire-days` equal to `SHARE_TTL_DAYS` (and `COPY_TTL_DAYS` for `copy/`). R2 can take up to a day to delete an
 expired object, so the Worker also hides anything older than the TTL on read.
+
+## Exchange rate (`GET /rates`)
+
+The euro/dollar switch in the app converts prices with the European Central Bank's daily
+reference rate. `src/rates.ts` fetches `eurofxref-daily.xml` at most once every four hours per
+location, checks the USD rate is plausible (0.5–2.5 USD per EUR, a real date, not in the future),
+and keeps the last good answer for 30 days in the Cache API so it can still answer, marked
+`"stale": true`, while the bank is unreachable. With no answer at all it returns 503.
+
+Same App Check as the catalog. The request to the bank is a fixed GET with one `accept` header:
+nothing from the phone's request (headers, query, address) is passed on.
+
+```json
+{ "usdPerEur": 1.0412, "date": "2026-12-24", "source": "Source: ECB statistics", "stale": false }
+```
+
+The app shows the date and "Source: ECB statistics" wherever it uses the rate.
