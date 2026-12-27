@@ -247,6 +247,91 @@ final class MoneyTests: XCTestCase {
     }
 
     @MainActor
+    func testAFailedTryIsRetriedAfterAQuarterHourNotADay() async {
+        let d = defaults()
+        let calls = Counter()
+        let down = Flag(true)
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let c = Currencies(defaults: d, fetcher: { [rate] in
+            calls.bump(); if down.value { throw URLError(.badServerResponse) }; return rate
+        }, now: { clock })
+        let first = await c.fetchIfDue(); XCTAssertFalse(first)
+        XCTAssertEqual(calls.value, 1)
+        // A down server isn't asked again on every screen…
+        clock += 60
+        let soon = await c.fetchIfDue(); XCTAssertFalse(soon)
+        clock += 10 * 60
+        let stillSoon = await c.fetchIfDue(); XCTAssertFalse(stillSoon)
+        XCTAssertEqual(calls.value, 1)
+        // …but is asked again after about 15 minutes, not 24 hours.
+        clock += 5 * 60
+        let again = await c.fetchIfDue(); XCTAssertFalse(again)
+        XCTAssertEqual(calls.value, 2)
+        down.value = false
+        clock += Currencies.retryInterval
+        let ok = await c.fetchIfDue(); XCTAssertTrue(ok)
+        XCTAssertEqual(calls.value, 3)
+        XCTAssertEqual(c.rate?.usdPerEur, 1.25)
+        XCTAssertNil(d.object(forKey: Currencies.failureKey))
+    }
+
+    @MainActor
+    func testTheDailyLimitStillHoldsAfterASuccess() async {
+        let d = defaults()
+        let calls = Counter()
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let c = Currencies(defaults: d, fetcher: { [rate] in calls.bump(); return rate }, now: { clock })
+        let ok = await c.fetchIfDue(); XCTAssertTrue(ok)
+        let steps: [TimeInterval] = [Currencies.retryInterval + 1, 6 * 3600, 23 * 3600]
+        for step in steps {
+            clock = Date(timeIntervalSince1970: 1_800_000_000 + step)
+            let again = await c.fetchIfDue(); XCTAssertFalse(again)
+        }
+        // Picking a currency doesn't skip the daily limit either.
+        c.display = .eur
+        let afterPick = await c.fetchIfDue(); XCTAssertFalse(afterPick)
+        XCTAssertEqual(calls.value, 1)
+        clock = Date(timeIntervalSince1970: 1_800_000_000 + 24 * 3600)
+        let nextDay = await c.fetchIfDue(); XCTAssertTrue(nextDay)
+        XCTAssertEqual(calls.value, 2)
+    }
+
+    @MainActor
+    func testPickingADifferentCurrencyRetriesAtOnceAfterAFailure() async {
+        let d = defaults()
+        let calls = Counter()
+        let down = Flag(true)
+        let clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let c = Currencies(defaults: d, fetcher: { [rate] in
+            calls.bump(); if down.value { throw URLError(.timedOut) }; return rate
+        }, now: { clock })
+        let first = await c.fetchIfDue(); XCTAssertFalse(first)
+        // Picking the currency it already shows changes nothing.
+        c.display = .usd
+        let same = await c.fetchIfDue(); XCTAssertFalse(same)
+        XCTAssertEqual(calls.value, 1)
+        down.value = false
+        c.display = .eur
+        let picked = await c.fetchIfDue(); XCTAssertTrue(picked)
+        XCTAssertEqual(calls.value, 2)
+        XCTAssertEqual(c.rate?.usdPerEur, 1.25)
+    }
+
+    @MainActor
+    func testAnAttemptSavedByBuild63Or64DoesNotBlock() async {
+        let d = defaults()
+        let clock = Date(timeIntervalSince1970: 1_800_000_000)
+        // What 63 and 64 left behind: an attempt saved a minute ago, before a fetch that failed.
+        d.set(clock.addingTimeInterval(-60), forKey: Currencies.legacyAttemptKey)
+        let calls = Counter()
+        let c = Currencies(defaults: d, fetcher: { [rate] in calls.bump(); return rate }, now: { clock })
+        XCTAssertNil(d.object(forKey: Currencies.legacyAttemptKey))
+        let fetched = await c.fetchIfDue(); XCTAssertTrue(fetched)
+        XCTAssertEqual(calls.value, 1)
+        XCTAssertEqual(c.rate?.usdPerEur, 1.25)
+    }
+
+    @MainActor
     func testOfflineKeepsTheOldRate() async {
         let d = defaults()
         let seed = Currencies(defaults: d, fetcher: nil)
@@ -288,6 +373,16 @@ final class MoneyTests: XCTestCase {
         euros.currency = "EUR"; euros.converted = true
         XCTAssertTrue(euros.totalText.hasPrefix("≈ "))
         XCTAssertTrue(euros.totalText.contains("€"))
+    }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var v: Bool
+    init(_ v: Bool) { self.v = v }
+    var value: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return v }
+        set { lock.lock(); v = newValue; lock.unlock() }
     }
 }
 
