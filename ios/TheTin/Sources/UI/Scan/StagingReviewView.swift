@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import TipKit
 
@@ -25,6 +26,12 @@ struct StagingReviewView: View {
     @State private var failedToFile = 0
     /// True once something in this tray was actually filed — the moment a tip note may appear.
     @State private var filedSomething = false
+    /// Cards filed from this review, and whether any failed to file: what makes a good scan
+    /// session for the App Store rating pop-up (`RatingPromptModel`).
+    @State private var filedThisReview = 0
+    @State private var hadFilingError = false
+    @Environment(RatingPromptModel.self) private var rating: RatingPromptModel?
+    @Environment(\.requestReview) private var requestReview
     // Batch-fetched once on open (same tables the collection UI uses); drive draft repricing.
     @State private var prices: [String: PriceRecord] = [:]
     @State private var variantsByCard: [String: [VariantPrice]] = [:]
@@ -224,9 +231,12 @@ struct StagingReviewView: View {
         if await collection.commitScan(draft, to: destination) {
             staging.remove(id: draft.id)   // only leave staging on a confirmed write
             filedSomething = true
+            filedThisReview += 1
         } else {
             failedToFile = 1               // keep the draft; let the user retry
+            hadFilingError = true
         }
+        considerRating()
     }
 
     /// Same rule as `commit`, for the whole tray: only drafts with a confirmed write leave it.
@@ -236,6 +246,23 @@ struct StagingReviewView: View {
         for id in filed { staging.remove(id: id) }
         if !filed.isEmpty { filedSomething = true }
         failedToFile = drafts.count - filed.count
+        filedThisReview += filed.count
+        if failedToFile > 0 { hadFilingError = true }
+        considerRating()
+    }
+
+    /// The tray just emptied by filing: maybe ask iOS for the rating pop-up. Decided here, in the
+    /// same main-actor turn as the filing, so the visit is spent before the tip note's moment
+    /// (`supportMoment(.scanFiled…)`) gets to ask. Asked a moment later, once the tray's own
+    /// change has landed on screen.
+    private func considerRating() {
+        guard staging.drafts.isEmpty, filedThisReview > 0, let rating,
+              rating.scanSessionFinished(filed: filedThisReview, failed: hadFilingError ? 1 : 0)
+        else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            requestReview()
+        }
     }
 
     /// Batch-fetch the price tables for every staged card, then reprice all drafts with the

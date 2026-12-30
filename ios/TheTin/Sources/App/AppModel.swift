@@ -574,7 +574,14 @@ final class AppModel {
     /// Schedules the occasional tip note (`SupportNote`). Lazy because it wraps `tipJar`.
     @ObservationIgnored lazy var supportPrompt = SupportPromptModel(
         tipJar: tipJar,
-        cardCount: { [weak self] in self?.collection?.entries.reduce(0) { $0 + $1.qty } ?? 0 })
+        cardCount: { [weak self] in self?.collection?.entries.reduce(0) { $0 + $1.qty } ?? 0 },
+        visit: askVisit)
+    /// One ask per visit, shared by the tip note and the rating pop-up. Reset on background.
+    let askVisit = AskVisit()
+    /// When to ask iOS for the App Store rating pop-up: the end of a good scan session.
+    @ObservationIgnored lazy var ratingPrompt = RatingPromptModel(
+        cardCount: { [weak self] in self?.collection?.entries.reduce(0) { $0 + $1.qty } ?? 0 },
+        visit: askVisit)
 
     /// Sponsors who asked to be listed, from the same cached state (so the screen still renders
     /// offline). Empty until the served manifest carries names — which is the honest day-one state.

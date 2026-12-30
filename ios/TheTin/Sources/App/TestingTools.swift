@@ -63,6 +63,12 @@ enum TestingTools {
         defaults.set(true, forKey: SupportAsk.forcedKey)
     }
 
+    /// Let the next scan filed ask for the App Store rating pop-up, skipping every rule once. iOS
+    /// shows the pop-up in Xcode builds only; TestFlight builds never show it.
+    static func showRatingRequest(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: RatingPromptModel.forcedKey)
+    }
+
     // MARK: First-launch reset
 
     /// Every UserDefaults key that records "the user has already seen / dismissed / been asked".
@@ -74,6 +80,9 @@ enum TestingTools {
         SupportAsk.activeDaysKey,              // tip note: days-of-use count back to zero
         SupportAsk.lastActiveDayKey,
         SupportAsk.forcedKey,                  // tip note: undo "Show support ask"
+        RatingPromptModel.lastRequestKey,      // rating pop-up: cooldown cleared
+        RatingPromptModel.lastVersionKey,      // rating pop-up: may ask again in this version
+        RatingPromptModel.forcedKey,           // rating pop-up: undo "Show rating request"
         AppConfig.scannerPromptDismissedKey,   // Discover's "Add cards with your camera" banner
         "watchingLastSeenAsOf",                // Watching row's "new prices" dot
     ]

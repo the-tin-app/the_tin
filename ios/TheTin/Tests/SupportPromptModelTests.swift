@@ -64,10 +64,10 @@ final class SupportPromptModelTests: XCTestCase {
         await p.offer(.wishlistDrop)
         p.leave(.wishlistDrop)                       // walked away without touching it
         XCTAssertNil(p.current)
-        clock += 13 * 86_400
+        clock += 13 * 86_400; p.visit.newVisit()   // weeks later: a new visit
         await p.offer(.myMovers)
         XCTAssertNil(p.current, "still inside the two weeks")
-        clock += 2 * 86_400
+        clock += 2 * 86_400; p.visit.newVisit()   // weeks later: a new visit
         await p.offer(.myMovers)
         XCTAssertEqual(p.current, .myMovers, "two weeks have passed")
     }
@@ -85,10 +85,10 @@ final class SupportPromptModelTests: XCTestCase {
         await p.offer(.scanFiled)
         p.dismiss()
         XCTAssertNil(p.current)
-        clock += 15 * 86_400
+        clock += 15 * 86_400; p.visit.newVisit()   // weeks later: a new visit
         await p.offer(.scanFiled)
         XCTAssertNil(p.current, "an explicit no outlasts the regular cooldown")
-        clock += 46 * 86_400
+        clock += 46 * 86_400; p.visit.newVisit()   // weeks later: a new visit
         await p.offer(.scanFiled)
         XCTAssertEqual(p.current, .scanFiled)
     }
@@ -99,10 +99,10 @@ final class SupportPromptModelTests: XCTestCase {
         await p.tipJar.load()
         await p.tipJar.tip(TipOption(id: "a", title: "A", price: "$2.99", isRecurring: false, sortValue: 2.99))
         XCTAssertNil(p.current)
-        clock += 60 * 86_400
+        clock += 60 * 86_400; p.visit.newVisit()   // weeks later: a new visit
         await p.offer(.scanFiled)
         XCTAssertNil(p.current)
-        clock += 121 * 86_400
+        clock += 121 * 86_400; p.visit.newVisit()   // weeks later: a new visit
         await p.offer(.scanFiled)
         XCTAssertEqual(p.current, .scanFiled)
     }
@@ -128,5 +128,24 @@ final class SupportPromptModelTests: XCTestCase {
         p.leave(.portfolioValue)
         await p.offer(.portfolioValue)
         XCTAssertNil(p.current)
+    }
+}
+
+@MainActor
+final class SupportPromptVisitTests: XCTestCase {
+    func testOneNotePerVisitEvenAfterTheCooldown() async {
+        let defaults = UserDefaults(suiteName: "SupportPromptVisitTests-\(UUID().uuidString)")!
+        defaults.set(SupportAsk.minActiveDays, forKey: SupportAsk.activeDaysKey)
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let p = SupportPromptModel(tipJar: TipJarModel(store: StubStore()), defaults: defaults,
+                                   now: { clock }, cardCount: { 25 })
+        await p.offer(.scanFiled)
+        p.leave(.scanFiled)
+        clock += 15 * 86_400            // past the cooldown, but the app never left the foreground
+        await p.offer(.myMovers)
+        XCTAssertNil(p.current)
+        p.visit.newVisit()
+        await p.offer(.myMovers)
+        XCTAssertEqual(p.current, .myMovers)
     }
 }
