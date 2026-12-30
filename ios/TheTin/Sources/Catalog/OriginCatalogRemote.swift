@@ -15,7 +15,21 @@ struct OriginCatalogRemote: CatalogRemote {
     /// `refresh-funding.ts` merges in after publish. Both are optional: they're absent on a
     /// manifest written before the nightly's step 7, and absent until the funding platform is live.
     private struct NasManifest: Decodable {
-        struct Tier: Decodable { let path: String; let sha256: String; let sizeBytes: Int }
+        struct Tier: Decodable {
+            let path: String; let sha256: String; let sizeBytes: Int
+            let deltas: [CatalogDelta]?
+
+            private enum CodingKeys: String, CodingKey { case path, sha256, sizeBytes, deltas }
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                path = try c.decode(String.self, forKey: .path)
+                sha256 = try c.decode(String.self, forKey: .sha256)
+                sizeBytes = try c.decode(Int.self, forKey: .sizeBytes)
+                // Deltas only ever save a download. A list this build can't read must cost that
+                // saving, never the update itself.
+                deltas = try? c.decode([CatalogDelta].self, forKey: .deltas)
+            }
+        }
         let version: Int
         let generatedAt: String
         let tiers: [String: Tier]
@@ -30,7 +44,8 @@ struct OriginCatalogRemote: CatalogRemote {
         // did until 2026-07-25) left the nightly feed with no reader at all on the primary path.
         return CatalogManifest(version: m.version, path: t.path, sha256: t.sha256,
                                sizeBytes: t.sizeBytes, generatedAt: m.generatedAt,
-                               funding: m.funding, supporters: m.supporters, tier: tier)
+                               funding: m.funding, supporters: m.supporters, tier: tier,
+                               deltas: t.deltas)
     }
 
     /// Authed manifest fetch that surfaces the version + every tier's download size — powers the
