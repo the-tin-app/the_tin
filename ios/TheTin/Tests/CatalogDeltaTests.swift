@@ -169,7 +169,7 @@ final class CatalogDeltaTests: XCTestCase {
     func testACatalogFromBeforeVersionStampsTakesTheFullFileOnce() async throws {
         _ = try await CatalogUpdater(remote: try server(at: 1), paths: paths).ensureLatest(desiredTier: "average")
         let q = try DatabaseQueue(path: paths.databaseURL.path)
-        try q.writeWithoutTransaction { try $0.execute(sql: "PRAGMA user_version = 0") }
+        try await q.writeWithoutTransaction { try $0.execute(sql: "PRAGMA user_version = 0") }
         try q.close()
         let r = try server(at: 3)
         _ = try await CatalogUpdater(remote: r, paths: paths).ensureLatest(desiredTier: "average")
