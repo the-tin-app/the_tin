@@ -60,17 +60,16 @@ collector-grade tracker where everything works, free, forever:
 - **Private and offline-first.** Your collection lives on your device, backed up
   to your own iCloud so a new phone can restore it — never to a server of ours.
   Card recognition runs entirely on-device; camera frames never leave the phone.
-- **Community funded, in the open.** Running costs are covered by
-  [GitHub Sponsors](https://github.com/sponsors/treyes133); what they pay for is
-  itemized in [SPONSORS.md](SPONSORS.md). Money and code are both welcome;
-  neither buys influence.
+- **Community funded, in the open.** What it costs to run is itemized in
+  [SPONSORS.md](SPONSORS.md). Money and code are both welcome; neither buys
+  influence.
 - **Open source.** The app and its backend are AGPL-3.0 — inspect it, fork it,
   self-host it.
 
 ## Status & roadmap
 
 **The Tin is live on the App Store** — iPhone and iPad, iOS 17+. v1.0 shipped
-2026-07-31; 1.0.3 is the current public release.
+2026-07-31; 1.0.7 is the current public release.
 [Download it here](https://apps.apple.com/app/id6788516920).
 
 Next up: multi-device sync, trading tools, and an Android translation of the app
@@ -197,7 +196,7 @@ feat|fix|chore|perf|docs/* ──PR──▶ staging ──promote/X.Y.Z-to-main
 
 - **`main` — App Store releases.** Only ever updated by a promotion PR, never
   pushed to directly. Each release is tagged on the exact commit Apple approved
-  (`v1.0.3`).
+  (`v1.0.7`).
 - **`staging` — the open TestFlight train.** The long-lived integration branch
   internal testers run. Every TestFlight upload is archived from `staging` and
   tagged with its version and build number (`vX.Y.Z-buildN`), so any commit can
