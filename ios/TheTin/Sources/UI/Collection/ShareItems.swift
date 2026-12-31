@@ -83,6 +83,21 @@ enum ShareItems {
             }
     }
 
+    /// A binder's list: the cards and their pockets, never which of them you own.
+    static func binder(_ binder: Place, model: CollectionModel, store: CatalogStore) -> ShareList.Payload {
+        let list = BinderList(binder: binder, entries: model.entries)
+        let (cards, setNames) = catalogNames(for: list.plan, store: store)
+        return list.payload(cards: cards, setNames: setNames, art: tcgdexArtPath)
+    }
+
+    static func catalogNames(for plan: PocketPlan, store: CatalogStore)
+        -> (cards: [String: CardRecord], setNames: [String: String]) {
+        let ids = Array(Set(plan.slots.compactMap { $0?.cardId }))
+        let cards = Dictionary(((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let sets = Dictionary(((try? store.sets()) ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        return (cards, sets)
+    }
+
     /// The grade as the slab says it: the grader and the grader's own words when there are any
     /// ("TAG Pristine 10", "BGS 9.5"), else the grader and the number ("PSA 10"). A graded row with
     /// no grader saved is PSA, as everywhere else in the app. "Other" names no grader, so it reads

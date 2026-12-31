@@ -35,10 +35,10 @@ struct DividerSettingsSheet: View {
                         Text("Any").tag(String?.none)
                         ForEach(GradingCompany.allCases) { Text($0.label).tag(String?.some($0.rawValue)) }
                     }
-                    if !model.places.isEmpty {
+                    if !model.places.physical.isEmpty {
                         Picker("Kept in", selection: $rule.placeId) {
                             Text("Anywhere").tag(String?.none)
-                            ForEach(model.places) { Text($0.name).tag(String?.some($0.id)) }
+                            ForEach(model.places.physical) { Text($0.name).tag(String?.some($0.id)) }
                         }
                     }
                     Toggle("For trade only", isOn: flag(\.forTradeOnly))
@@ -46,11 +46,11 @@ struct DividerSettingsSheet: View {
                 } header: { Text("Shows every card that matches") } footer: {
                     Text("A smart divider fills itself and never moves a card — a card can be in it and behind an ordinary divider at once.")
                 }
-            } else if !model.places.isEmpty {
+            } else if !model.places.physical.isEmpty {
                 Section {
                     Picker("New cards go in", selection: $defaultPlaceId) {
                         Text("Nowhere in particular").tag("")
-                        ForEach(model.places) { Text($0.name).tag($0.id) }
+                        ForEach(model.places.physical) { Text($0.name).tag($0.id) }
                     }
                 } footer: {
                     Text("Cards you add behind this divider are recorded as kept there. Cards already here don't change.")

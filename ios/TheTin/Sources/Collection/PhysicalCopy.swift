@@ -17,6 +17,15 @@ struct Place: Identifiable, Equatable, Codable {
     var shape: BinderShape? = nil
     var sortOrder: Int
     var createdAt: Date
+    // Digital binders (BinderPlanning.swift, 1.0.9). Binders only. Top-level and optional on
+    // purpose: 1.0.8 reads a place without them and sync carries them through it unchanged.
+    /// Which card belongs in each pocket. nil = nothing planned.
+    var plan: PocketPlan? = nil
+    var cover: BinderCover? = nil
+    /// Pages the owner asked for beyond the last used one.
+    var pages: Int? = nil
+    /// true = only in the app; nil = a binder you can hold, as every one before 1.0.9 was.
+    var digital: Bool? = nil
 }
 
 enum PlaceKind: String, Codable, CaseIterable, Identifiable {

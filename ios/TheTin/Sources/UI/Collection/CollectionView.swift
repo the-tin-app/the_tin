@@ -561,7 +561,7 @@ final class CollectionModel {
         // A new card filed behind a divider that names a place goes there (opt-in per divider).
         if previous == nil, entry.place == nil,
            let placeId = groups.first(where: { $0.id == entry.groupId })?.defaultPlaceId,
-           places.contains(where: { $0.id == placeId }) {
+           places.physical.contains(where: { $0.id == placeId }) {
             entry.place = PlaceRef(placeId: placeId)
         }
         // `allEntries`: a sold row edited from the Gone section is not in `entries`, and looking
@@ -1342,6 +1342,8 @@ struct CollectionView: View {
                     // which is what this branch is about — but it isn't empty, and hiding what
                     // you do own behind a "your tin is empty" screen would read as data loss.
                     sealedSection
+                    // A binder can be planned before the first card is in the tin.
+                    if !model.places.binders.isEmpty { bindersLink.tinRow() }
                     if let wants, !wants.wanted.isEmpty {
                         wishlistLink(wants).tinRow()
                         if !hidesPrices {
@@ -1362,6 +1364,7 @@ struct CollectionView: View {
                     }
                     newDividerRow.tinRow()
                     sealedSection
+                    bindersLink.tinRow()
                     if let wants { wishlistLink(wants).tinRow() }
                     // Gated on having something hearted, unlike the always-shown Wishlist row
                     // above: with nothing hearted the screen has nothing to say, and a row that
@@ -1562,7 +1565,14 @@ struct CollectionView: View {
                              onExecuted: onExecutedTrade)
                 .keepsPrices()
         }
-        .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store) }
+        .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store, wants: wants) }
+        .navigationDestination(for: BindersRoute.self) { _ in BindersView(model: model, store: store) }
+        .navigationDestination(for: BinderRoute.self) { route in
+            BinderPagesView(model: model, store: store, wants: wants, binderId: route.id)
+        }
+        .navigationDestination(for: SharedBinderRoute.self) { route in
+            SharedBinderView(list: route.list, model: model, store: store)
+        }
         .navigationDestination(isPresented: $showingStories) { YearRecapView(model: model, store: store) }
         .sheet(item: $binderFill) { req in
             BinderFillSheet(model: model, store: store, group: req.group)
@@ -1968,6 +1978,11 @@ struct CollectionView: View {
 
     private func cardName(_ entry: CollectionEntry) -> String {
         searchIndex.name(for: entry, store: store)
+    }
+
+    private var bindersLink: some View {
+        pinnedLink(title: "Binders", systemImage: "book.closed", tint: .indigo,
+                   count: model.places.binders.count, route: BindersRoute())
     }
 
     private func wishlistLink(_ wants: WantsModel) -> some View {

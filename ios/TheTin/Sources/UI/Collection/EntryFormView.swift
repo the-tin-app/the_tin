@@ -81,7 +81,7 @@ struct EntryFormView: View {
     @State private var tags: [String] = []
 
     private var collection: CollectionModel? { app?.collection }
-    private var places: [Place] { collection?.places ?? [] }
+    private var places: [Place] { (collection?.places ?? []).physical }
     private var selectedPlace: Place? { places.first { $0.id == placeId } }
     /// The copy as stored right now (publishing writes straight to the model, not through Save).
     private var stored: CollectionEntry? { collection?.allEntries.first { $0.id == entryId } }

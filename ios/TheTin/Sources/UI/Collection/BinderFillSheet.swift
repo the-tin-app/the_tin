@@ -28,7 +28,7 @@ struct BinderFillSheet: View {
 
     static let orders: [TinSort] = [.setOldest, .setNewest, .dex, .name, .newest, .value]
 
-    private var binders: [Place] { model.places.filter { $0.kind == .binder } }
+    private var binders: [Place] { model.places.physical.binders }
 
     private var target: Place {
         if let p = binders.first(where: { $0.id == binderId }) { return p }

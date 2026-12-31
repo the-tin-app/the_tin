@@ -65,6 +65,22 @@ Rate limits, read limits and expiry land from the abuse-limits work (`shareLimit
 - **Revoke:** DELETE, then forget locally. If the DELETE fails the link stays listed and the user
   is told it's still shared.
 
+## Binders (1.0.9)
+
+A digital binder (COPIES.md) shares the same way: same blob, same `/share/<id>`, same expiry. What
+differs:
+
+- **One link per binder,** kept by `BinderShareModel` (Keychain, `links.binder`). Deleting a shared
+  binder takes its link down first, and nothing is deleted if that fails.
+- **Payload:** `k: "binder"`, `b: {n: name, r: rows, c: columns, h: cover color}`, and per card `o`
+  (the pocket, counted from the first) and `f` (the printing as the app stores it). No quantity,
+  condition or grade, and nothing that says which cards the sender owns.
+- **Living links only.** A set doesn't fit in a URL.
+- **Opening one:** the app shows it against your own tin with "Add to my binders". An app before 1.0.9
+  doesn't know the kind and opens the web page, which draws the pages (`renderBinder`).
+- **Deploy the site before the app that makes these links.** The older page calls a binder "N cards
+  wanted".
+
 ## Opening a link in the app
 
 The association file claims `/l?d=…` and `/l/*`. `AppModel.handleDeepLink` routes both through

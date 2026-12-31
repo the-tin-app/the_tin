@@ -246,6 +246,8 @@ fix that stops the fifth: **one concept, one word, everywhere it appears.**
 |---|---|---|
 | **Tin** | collection, library | Everything you own. The Tin tab, and the total on it. |
 | **Divider** | group, folder, binder, tab | A named tray inside the tin. `CardGroup` is the type; nobody sees that word. |
+| **Binder** | album, layout | Pages of pockets, real or only in the app. A card can be in many; a divider is not one. |
+| **Pocket** | slot, sleeve | One card's spot on a binder page. |
 | **Sealed** | box, product | Unopened product you own. Its own section, never a divider. |
 | **Wishlist** | Wanted, Want List, wants | The door: cards and sets you're after. One screen, three segments. |
 | **Sets** | set goals, collecting | Wishlist segment: sets you're completing, tracked as a gap. |

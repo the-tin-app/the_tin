@@ -80,6 +80,7 @@ private struct MainTabView: View {
     @State private var consumedCardToken = 0
     @State private var consumedTradeToken = 0
     @State private var consumedWantListToken = 0
+    @State private var consumedBinderToken = 0
     @State private var consumedIntentToken = 0
     @State private var consumedImportToken = 0
     @State private var consumedPinnedToken = 0
@@ -204,13 +205,14 @@ private struct MainTabView: View {
             consumeCardRoute()
             consumeTradeRoute()      // a shared list opened the app from cold
             consumeWantListRoute()
+            consumeBinderRoute()
             consumeIntentRoute()   // …same for a cold launch from Siri or the Action button
             await pack.refresh()   // learn the pack's state once, for Settings and the prompt
         }
         // Living share links: see `LiveShareSync` (split out — one more modifier on this chain
         // and the type checker gives up on the whole body).
         .modifier(LiveShareSync(model: model, wants: wants, collection: collection, store: store,
-                                onWantListRoute: consumeWantListRoute))
+                                onWantListRoute: consumeWantListRoute, onBinderRoute: consumeBinderRoute))
         .onChange(of: model.importRouteToken) { consumeImportRoute() }
         .onChange(of: model.cardRouteToken) { consumeCardRoute() }
         .onChange(of: model.tradeRouteToken) { consumeTradeRoute() }
@@ -309,6 +311,14 @@ private struct MainTabView: View {
         consumedWantListToken = model.wantListRouteToken
         selection = .tin
         tinPath.append(SharedWantListRoute(payload: list))
+    }
+
+    private func consumeBinderRoute() {
+        guard model.binderRouteToken > consumedBinderToken,
+              let list = model.pendingSharedBinder else { return }
+        consumedBinderToken = model.binderRouteToken
+        selection = .tin
+        tinPath.append(SharedBinderRoute(list: list))
     }
 
     /// The confirmation toast's "View": land on the pinned row the card just moved to.
@@ -799,6 +809,7 @@ private struct LiveShareSync: ViewModifier {
     let collection: CollectionModel
     let store: CatalogStore
     let onWantListRoute: () -> Void
+    let onBinderRoute: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -821,5 +832,31 @@ private struct LiveShareSync: ViewModifier {
                 model.liveShares.listChanged(.collection) { ShareItems.collection(collection, store: store) }
             }
             .onChange(of: model.wantListRouteToken) { onWantListRoute() }
+            .modifier(BinderShareSync(model: model, collection: collection, store: store, onRoute: onBinderRoute))
+    }
+}
+
+/// The same for shared binders, each with its own link. Its own modifier for the type checker's sake.
+/// `hasLoadedEntries` for the reason above: a binder with no plan is shared as the cards filed in it,
+/// and those load after launch.
+private struct BinderShareSync: ViewModifier {
+    let model: AppModel
+    let collection: CollectionModel
+    let store: CatalogStore
+    let onRoute: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: collection.places) { listsChanged() }
+            .onChange(of: collection.entries) { listsChanged() }
+            .onChange(of: model.binderRouteToken) { onRoute() }
+    }
+
+    private func listsChanged() {
+        guard collection.hasLoadedEntries else { return }
+        model.binderShares.bindersChanged { (id: String) -> ShareList.Payload? in
+            guard let binder = collection.place(id) else { return nil }
+            return ShareItems.binder(binder, model: collection, store: store)
+        }
     }
 }

@@ -11,7 +11,7 @@
 //
 // No library: WebCrypto and DecompressionStream are in every browser we care about, and in Node.
 
-import { renderItem, renderCollection, renderCardDetail, listTitle } from "./list-render.js?v=70000bec44db";
+import { renderItem, renderCollection, renderBinder, renderCardDetail, listTitle } from "./list-render.js?v=a282a8ef7083";
 
 const FORMAT_V1 = 0x01;
 const ID = /^[A-Za-z0-9_-]{22}$/;
@@ -56,6 +56,7 @@ export async function openShare(blob, key, id) {
 /** The list's inner HTML. Every value goes through `esc` inside renderItem. */
 export function renderLiveList(payload) {
   if (payload.k === "collection") return { title: listTitle(payload), items: renderCollection(payload) };
+  if (payload.k === "binder") return { title: listTitle(payload), items: renderBinder(payload) };
   const kind = payload.k === "trade" ? "trade" : "want";
   return {
     title: listTitle(payload),
@@ -143,13 +144,15 @@ async function boot() {
       const { title, items } = renderLiveList(payload);
       document.getElementById("title").textContent = title;
       document.title = `${title} — The Tin`;
-      document.body.dataset.kind = payload.k === "collection" ? "collection" : "list";
+      document.body.dataset.kind = ["collection", "binder"].includes(payload.k) ? "collection" : "list";
       current = payload;
       list.innerHTML = items;
       etag = res.headers.get("etag");
       shown = true;
       show("ok", payload.k === "collection"
         ? "Live and view-only: this page updates when their tin changes."
+        : payload.k === "binder"
+        ? "Open this link on an iPhone with The Tin to add the binder to your own. This page updates when theirs changes."
         : "Live: this page updates when the list changes.");
     } catch {
       show("error", "This link's key doesn't open this list. It may have been cut short when it was pasted.");
