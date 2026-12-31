@@ -856,6 +856,11 @@ struct SettingsView: View {
                     TestingTools.showSupportAsk()
                     dismiss()
                 }
+                LabeledContent("Rating pop-up", value: ratingLastAskedText)
+                Button("Show rating request") {
+                    TestingTools.showRatingRequest()
+                    dismiss()
+                }
                 Button("Reset to first launch", role: .destructive) { confirmingFirstRunReset = true }
                     .confirmationDialog("Reset prompts and tips to first launch?",
                                         isPresented: $confirmingFirstRunReset, titleVisibility: .visible) {
@@ -873,9 +878,17 @@ struct SettingsView: View {
             } header: {
                 Text("Testing")
             } footer: {
-                Text("A tip note first appears after \(SupportAsk.minCards) cards and \(SupportAsk.minActiveDays) days of use, then at most every \(Int(SupportPromptModel.cooldown / 86_400)) days (\(Int(SupportPromptModel.dismissedCooldown / 86_400)) after ✕, \(Int(SupportPromptModel.tippedCooldown / 86_400)) after a tip). \"Show support ask\" lets the next one appear now: file a scan, or open Portfolio, Watching or My Cards movers. \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
+                Text("A tip note first appears after \(SupportAsk.minCards) cards and \(SupportAsk.minActiveDays) days of use, then at most every \(Int(SupportPromptModel.cooldown / 86_400)) days (\(Int(SupportPromptModel.dismissedCooldown / 86_400)) after ✕, \(Int(SupportPromptModel.tippedCooldown / 86_400)) after a tip). \"Show support ask\" lets the next one appear now: file a scan, or open Portfolio, Watching or My Cards movers. The App Store rating pop-up is asked for after a scan session of \(RatingPromptModel.minFiled)+ cards filed with no errors, after the same wait, once per version and at most every \(Int(RatingPromptModel.cooldown / 86_400)) days, never in the same visit as a tip note. \"Show rating request\" asks on the next scan filed; iOS shows the pop-up only in Xcode builds, never in TestFlight. \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
             }
         }
+    }
+
+    /// When the rating pop-up was last asked for, for the Testing section.
+    private var ratingLastAskedText: String {
+        let t = UserDefaults.standard.double(forKey: RatingPromptModel.lastRequestKey)
+        guard t > 0 else { return "Never asked" }
+        let version = UserDefaults.standard.string(forKey: RatingPromptModel.lastVersionKey) ?? ""
+        return "\(Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .omitted)) · \(version)"
     }
 
     /// When the cooldown lets the next tip note appear, for the Testing section.
