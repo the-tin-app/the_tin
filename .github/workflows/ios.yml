@@ -125,6 +125,19 @@ jobs:
             2>&1 | tee build/xcodebuild.log \
             | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
 
+      # Temporary, while the four objects are being drawn: what they look like on a simulator.
+      - name: Pictures
+        if: always()
+        run: xcrun xcresulttool export attachments --path "$RESULT" --output-path build/pictures || true
+      - name: Upload pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: ios/build/pictures
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Upload result bundle
         if: failure()
         uses: actions/upload-artifact@v4
