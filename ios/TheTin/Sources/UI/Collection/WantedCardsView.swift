@@ -19,8 +19,8 @@ struct WantedCardsView: View {
     @State private var sort: WishlistSort = .priority
     @State private var search = ""
     @State private var groupBySet = false
-    /// Off unless the user turns it on: see `WishlistAutoRemove`.
-    @AppStorage(WishlistAutoRemove.key) private var removeWhenAdded = false
+    /// Asks unless the user picks otherwise: see `WishlistAutoRemove`.
+    @State private var whenAdded = WishlistAutoRemove.choice
     @State private var priorityFilter: WantPriority? = nil   // nil = All priorities
     @State private var editing: CardRecord?
     @State private var printRequest: PrintSheetRequest?
@@ -267,13 +267,17 @@ struct WantedCardsView: View {
                 Section {
                     // "When", not "if": it acts as a card goes in, and never sweeps the cards
                     // already on both lists.
-                    Toggle("Remove cards when I add them to my tin", isOn: $removeWhenAdded)
+                    Picker("When I add a card to my tin", selection: Binding(
+                        get: { whenAdded }, set: { whenAdded = $0; WishlistAutoRemove.choice = $0 })) {
+                        ForEach(WishlistAutoRemove.Choice.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.menu)
                 }
             } label: {
                 Label("Sort", systemImage: "arrow.up.arrow.down")
             }
-            // Never disabled: the switch above can empty the wishlist, and has to stay reachable
-            // to be turned off again.
+            // Never disabled: "Remove it" above can empty the wishlist, and has to stay reachable
+            // to be changed back.
         }
     }
 

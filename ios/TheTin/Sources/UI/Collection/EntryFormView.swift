@@ -195,17 +195,25 @@ struct EntryFormView: View {
                         Text("Not recorded").tag("")
                         ForEach(places) { Text($0.name).tag($0.id) }
                     }
-                    if let place = selectedPlace, place.kind == .binder, qty == 1 {
-                        Toggle("In a specific pocket", isOn: $inPocket)
-                        if inPocket {
+                    // Moved to a place with fewer spots: start from its first one.
+                    .onChange(of: placeId) { old, _ in
+                        if !old.isEmpty, let place = selectedPlace, place.kind.hasPockets, pocket > place.perPage { pocket = 1 }
+                    }
+                    if let place = selectedPlace, place.kind.hasPockets, qty == 1 {
+                        Toggle("In a specific \(place.spotWord)", isOn: $inPocket)
+                        if inPocket, place.isCase {
+                            let shape = place.shape ?? .default
+                            Stepper("Column \((pocket - 1) % shape.cols + 1)", value: spotSide(shape, isRow: false), in: 1...shape.cols)
+                            Stepper("Row \((pocket - 1) / shape.cols + 1)", value: spotSide(shape, isRow: true), in: 1...shape.rows)
+                        } else if inPocket {
                             Stepper("Page \(page)", value: $page, in: 1...500)
                             Stepper("Pocket \(pocket) \(pocketPosition(place))", value: $pocket,
                                     in: 1...max(1, (place.shape ?? .default).rows * (place.shape ?? .default).cols))
                         }
                     }
                 } footer: {
-                    if selectedPlace?.kind == .binder, qty > 1 {
-                        Text("A pocket holds one card. Split this stack to file each copy in its own pocket.")
+                    if let place = selectedPlace, place.kind.hasPockets, qty > 1 {
+                        Text("A \(place.spotWord) holds one card. Split this stack to file each copy in its own \(place.spotWord).")
                     }
                 }
             }
@@ -434,6 +442,17 @@ struct EntryFormView: View {
         return "· row \((pocket - 1) / cols + 1), col \((pocket - 1) % cols + 1)"
     }
 
+    /// A display case is one page, so its spot is set by column and row rather than counted.
+    private func spotSide(_ shape: BinderShape, isRow: Bool) -> Binding<Int> {
+        Binding(
+            get: { isRow ? (pocket - 1) / shape.cols + 1 : (pocket - 1) % shape.cols + 1 },
+            set: { new in
+                let row = isRow ? new - 1 : (pocket - 1) / shape.cols
+                let col = isRow ? (pocket - 1) % shape.cols : new - 1
+                pocket = row * shape.cols + col + 1
+            })
+    }
+
     private func populate() {
         entryId = existing?.id ?? UUID().uuidString
         photos = existing?.photos ?? EntryPhotos()
@@ -538,10 +557,10 @@ struct EntryFormView: View {
                 entry.events = base.events
                 entry.openedFrom = base.openedFrom
             }
-            entry.place = placeId.isEmpty ? nil
-                : PlaceRef(placeId: placeId,
-                           page: inPocket && selectedPlace?.kind == .binder && qty == 1 ? page - 1 : nil,
-                           pocket: inPocket && selectedPlace?.kind == .binder && qty == 1 ? pocket - 1 : nil)
+            if placeId.isEmpty { entry.place = nil }
+            else if inPocket, qty == 1, let place = selectedPlace, place.kind.hasPockets {
+                entry.place = PlaceRef(placeId: placeId, page: place.isCase ? 0 : page - 1, pocket: pocket - 1)
+            } else { entry.place = PlaceRef(placeId: placeId) }
             if grade != nil {
                 // nil for PSA, so a row that was never given a grader stays byte-identical.
                 entry.grader = grader == .psa ? nil : grader.rawValue

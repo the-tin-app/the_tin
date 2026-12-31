@@ -1,14 +1,34 @@
 import Foundation
 import Observation
 
-/// The wishlist's "Remove cards when I add them to my tin" switch.
+/// What happens to a wishlist card when a copy of it goes in the tin.
 ///
-/// Off by default: a wishlist entry holds a target price, notes and a hunt, and plenty of people
-/// keep a card on the list to find a better copy. Per device, like the sort it sits beside, and it
-/// acts only as a card is added (`CollectionModel.onAcquired`).
+/// Asks by default (`AddedCardPrompt`): a wishlist entry holds a target price, notes and a hunt, and
+/// plenty of people keep a card on the list to find a better copy. Per device, like the sort it sits
+/// beside, and it acts only as a card is added (`CollectionModel.onAcquired`).
+///
+/// Two stored switches rather than one stored choice: `key` was the first 1.0.9 test build's on/off,
+/// so whoever turned it on keeps it on.
 enum WishlistAutoRemove {
+    enum Choice: String, CaseIterable, Identifiable {
+        case ask = "Ask me", remove = "Remove it", keep = "Keep it"
+        var id: String { rawValue }
+    }
+
     static let key = "wishlistRemoveWhenAdded"
+    static let keepKey = "wishlistKeepWhenAdded"
     static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
+
+    static var choice: Choice {
+        get {
+            if isOn { return .remove }
+            return UserDefaults.standard.bool(forKey: keepKey) ? .keep : .ask
+        }
+        set {
+            UserDefaults.standard.set(newValue == .remove, forKey: key)
+            UserDefaults.standard.set(newValue == .keep, forKey: keepKey)
+        }
+    }
 }
 
 @MainActor @Observable
@@ -138,8 +158,8 @@ final class WantsModel {
         offer(UndoableRemoval(message: "Removed \(name) from your wishlist", entries: [cardId: entry]))
     }
 
-    /// Take a card off the wishlist because it has just gone in the tin (`WishlistAutoRemove`), and
-    /// offer it back. Does nothing for a card that isn't on the list.
+    /// Take a card off the wishlist because it has just gone in the tin (`WishlistAutoRemove`, or a
+    /// yes to `AddedCardPrompt`), and offer it back. Does nothing for a card that isn't on the list.
     ///
     /// Filing a tray calls this once per card, so an offer still standing from the same run grows
     /// instead of being replaced: one Undo brings back every card it took. No haptic, like the

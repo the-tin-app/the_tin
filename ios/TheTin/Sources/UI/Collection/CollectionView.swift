@@ -588,36 +588,42 @@ final class CollectionModel {
             // becomes a dated event in the copy's history (COPIES.md, Tomas 2026-12-23).
             let entry = CopyHistory.recordingChanges(from: old, to: entry)
             let ok = await write("save the card") { try await repository.updateEntry(entry) }
-            if ok, !entry.isSold, entry.qty > old.qty { onAcquired?(entry.cardId) }
+            if ok, !entry.isSold, entry.qty > old.qty {
+                onAcquired?(AcquiredCopy(entryId: entry.id, cardId: entry.cardId, count: entry.qty - old.qty))
+            }
             return ok
         } else {
-            let ok = await write("save the card") { try await addOrIncrement(entry) }
-            if ok, !entry.isSold { onAcquired?(entry.cardId) }
+            var rowId = entry.id
+            let ok = await write("save the card") { rowId = try await addOrIncrement(entry) }
+            if ok, !entry.isSold { onAcquired?(AcquiredCopy(entryId: rowId, cardId: entry.cardId, count: entry.qty)) }
             return ok
         }
     }
 
     /// Fires once a write has put another copy of a card in the tin: the form, "Add another copy",
     /// the binder check, and everything that files a scan (the tray, a box opening, Show mode, the
-    /// cards you took in a trade). Set by AppModel, which owns what follows for the wishlist.
+    /// cards you took in a trade). Set by AppModel, which owns what follows: the wishlist's switch,
+    /// and the questions about the wishlist and a planned pocket (`AddedCards`).
     ///
     /// Deliberately NOT fired by the paths that rewrite records rather than add a card you just
     /// got: CSV import (`addEntries`), restoring a backup, sync, undo, bringing a sold card back,
     /// or filing copies you already own into pockets. Importing an old export must not empty a
     /// wishlist.
-    var onAcquired: ((_ cardId: String) -> Void)?
+    var onAcquired: ((AcquiredCopy) -> Void)?
 
     /// The one place a *new* entry lands, so every add path behaves the same: an identical plain
     /// copy already in the tin gets its quantity bumped instead of gaining a second ×1 row it
     /// can't be told apart from (see `CollectionEntry.isSameCopy`). CSV import is deliberately
     /// not routed here — it's append-only into its own divider by design.
-    private func addOrIncrement(_ entry: CollectionEntry) async throws {
+    /// Returns the row the copy ended up on.
+    private func addOrIncrement(_ entry: CollectionEntry) async throws -> String {
         if var twin = entries.first(where: { $0.isSameCopy(as: entry) }) {
             twin.qty += entry.qty
             try await repository.updateEntry(twin)
-        } else {
-            try await repository.addEntry(entry)
+            return twin.id
         }
+        try await repository.addEntry(entry)
+        return entry.id
     }
 
     /// Batch add (CSV import) — one repository write + one stream notification for the whole
@@ -768,6 +774,12 @@ final class CollectionModel {
         return true
     }
 
+    /// New spot numbers for copies that haven't moved: a display case whose grid changed.
+    func updateSpots(_ rows: [CollectionEntry]) async -> Bool {
+        guard !rows.isEmpty else { return true }
+        return await write("save the display case") { try await repository.applyEntryEdits(updated: rows, deletedIds: []) }
+    }
+
     /// The plan for "Put these cards in a binder…": the divider's cards in `options.order`.
     func binderFillPlan(divider groupId: String, binder: Place, options: BinderFill.Options) -> BinderFill.Plan {
         let cards = entries(in: groupId)
@@ -818,7 +830,7 @@ final class CollectionModel {
     }
 
     func createPlace(name: String, kind: PlaceKind, shape: BinderShape?) async -> Place? {
-        let p = Place(id: UUID().uuidString, name: name, kind: kind, shape: kind == .binder ? (shape ?? .default) : nil,
+        let p = Place(id: UUID().uuidString, name: name, kind: kind, shape: kind.hasPockets ? (shape ?? .default) : nil,
                       sortOrder: (places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date())
         return await savePlace(p) ? p : nil
     }
@@ -1092,8 +1104,10 @@ final class CollectionModel {
         // Same merge rule as every other add path, but this one keeps its own error handling:
         // the review screen re-presents the failure and keeps the draft, so `write`'s global
         // alert would double up on it.
-        do { try await addOrIncrement(entry) } catch { return false }
-        onAcquired?(entry.cardId)
+        do {
+            let rowId = try await addOrIncrement(entry)
+            onAcquired?(AcquiredCopy(entryId: rowId, cardId: entry.cardId, count: entry.qty))
+        } catch { return false }
         return true
     }
 

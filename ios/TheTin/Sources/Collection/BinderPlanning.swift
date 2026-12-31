@@ -128,12 +128,32 @@ extension Place {
     /// A binder that exists only in the app. Nothing is ever recorded as kept in it, so it isn't
     /// offered where a card's real place is chosen.
     var isDigitalOnly: Bool { digital == true }
+
+    /// A display case: one page, the shape of the case (DisplayCase.swift).
+    var isCase: Bool { kind == .display }
+    /// What one card's place in it is called. A case has no pockets.
+    var spotWord: String { isCase ? "spot" : "pocket" }
+
+    /// A pocket's title: "Page 3, pocket 4", or in a case "Column 1, row 2".
+    func title(ofPocket index: Int) -> String {
+        guard isCase else { return BinderPages.position(index, perPage: perPage) }
+        let words = spot(index)
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// Where a pocket is, said the way you'd look for it: "page 3, column 1, row 2".
+    func spot(_ index: Int) -> String {
+        let cols = (shape ?? .default).cols, onPage = index % perPage
+        let cell = "column \(onPage % cols + 1), row \(onPage / cols + 1)"
+        return isCase ? cell : "page \(index / perPage + 1), \(cell)"
+    }
 }
 
 extension Sequence where Element == Place {
     /// Places a card can physically be: everything but the binders that are only in the app.
     var physical: [Place] { filter { !$0.isDigitalOnly } }
     var binders: [Place] { filter { $0.kind == .binder } }
+    var displayCases: [Place] { filter(\.isCase) }
 }
 
 /// One pocket as a page shows it.
@@ -174,6 +194,7 @@ enum BinderPages {
     }
 
     static func pageCount(_ binder: Place, entries: [CollectionEntry]) -> Int {
+        if binder.isCase { return 1 }
         let per = binder.perPage
         let planned = ((binder.plan?.slots.count ?? 0) + per - 1) / per
         let filed = entries.filter { !$0.isSold && $0.place?.placeId == binder.id && $0.place?.pocket != nil }
@@ -227,12 +248,13 @@ enum BinderPages {
     }
 
     /// Cards kept in this binder with no pocket the current page size has: never recorded, or
-    /// recorded before the pages were made smaller.
+    /// recorded before the pages were made smaller. In a display case, every card put there before
+    /// 1.0.9 gave cases a grid.
     static func loose(_ binder: Place, entries: [CollectionEntry]) -> [CollectionEntry] {
         entries.filter { e in
             guard !e.isSold, e.place?.placeId == binder.id else { return false }
-            guard let pocket = e.place?.pocket, e.place?.page != nil else { return true }
-            return pocket >= binder.perPage
+            guard let pocket = e.place?.pocket, let page = e.place?.page else { return true }
+            return pocket >= binder.perPage || (binder.isCase && page > 0)
         }
     }
 

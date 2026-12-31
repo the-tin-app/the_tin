@@ -57,12 +57,15 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(try model.store?.cardCount(), 7)
     }
 
-    /// "Remove cards when I add them to my tin", wired end to end: off leaves the wishlist alone,
-    /// on takes the card off and offers it back with everything that was on it.
+    /// "When I add a card to my tin", wired end to end: asking (the default) leaves the wishlist alone
+    /// and queues the question; "Remove it" takes the card off and offers it back with everything
+    /// that was on it.
     func testAddingAWishedCardLeavesTheWishlistOnlyWhenAsked() async throws {
         UserDefaults.standard.removeObject(forKey: WishlistAutoRemove.key)
+        UserDefaults.standard.removeObject(forKey: WishlistAutoRemove.keepKey)
         defer {
             UserDefaults.standard.removeObject(forKey: WishlistAutoRemove.key)
+            UserDefaults.standard.removeObject(forKey: WishlistAutoRemove.keepKey)
             UserDefaults.standard.removeObject(forKey: "hasCards")
         }
         let model = AppModel(remote: try stubRemoteWithFixture(), primarySource: .selfHosted, paths: tempPaths(),
@@ -81,9 +84,18 @@ final class AppModelTests: XCTestCase {
         }
 
         await add("swsh7-215")
-        XCTAssertEqual(wants.entries, before, "off is the default: owning a card changes nothing")
+        XCTAssertEqual(wants.entries, before, "asking is the default: owning a card changes nothing by itself")
+        XCTAssertEqual(WishlistAutoRemove.choice, .ask)
+        let waiting = model.addedCards.take()
+        XCTAssertEqual(waiting.map(\.cardId), ["swsh7-215"])
+        XCTAssertEqual(AddedCardQuestions.make(waiting, wanted: wants.wanted, places: [], entries: collection.entries)
+            .wishlist, ["swsh7-215"])
+        XCTAssertTrue(model.addedCards.take().isEmpty, "asked once")
 
-        UserDefaults.standard.set(true, forKey: WishlistAutoRemove.key)
+        WishlistAutoRemove.choice = .keep
+        XCTAssertFalse(WishlistAutoRemove.isOn)
+        WishlistAutoRemove.choice = .remove
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "wishlistRemoveWhenAdded"), "the switch build 66 stored still counts")
         await add("swsh7-215")
         XCTAssertEqual(wants.wanted, ["sv1-25"])
         XCTAssertNotNil(wants.undoable)

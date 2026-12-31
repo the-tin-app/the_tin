@@ -2,6 +2,8 @@ import SwiftUI
 
 /// A binder, open: pages of pockets you flip through. A pocket shows the card that's in it, a card
 /// you own that belongs there, or a faded one you still need, with its number and name.
+///
+/// A display case opens here too: one page, the shape of the case, with nothing to turn or share.
 struct BinderPagesView: View {
     let model: CollectionModel
     let store: CatalogStore
@@ -36,7 +38,7 @@ struct BinderPagesView: View {
     var body: some View {
         Group {
             if let binder { pages(binder) } else {
-                ContentUnavailableView("Binder deleted", systemImage: "book.closed")
+                ContentUnavailableView("This was deleted", systemImage: "book.closed")
             }
         }
         .navigationTitle(binder?.name ?? "")
@@ -78,14 +80,18 @@ struct BinderPagesView: View {
                 .padding(.horizontal).padding(.top, 8)
                 .frame(maxWidth: 700)
             }
-            BinderPager(pockets: pockets, shape: binder.shape ?? .default, store: store, page: $page) {
-                sheet = .pocket($0.index)
+            if binder.isCase {
+                DisplayCaseGrid(place: binder, pockets: pockets, store: store) { sheet = .pocket($0.index) }
+            } else {
+                BinderPager(pockets: pockets, shape: binder.shape ?? .default, store: store, page: $page) {
+                    sheet = .pocket($0.index)
+                }
             }
             if !loose.isEmpty {
                 NavigationLink {
-                    BinderLooseCards(cards: loose, store: store)
+                    BinderLooseCards(model: model, store: store, placeId: binder.id)
                 } label: {
-                    Label("\(loose.count) here without a pocket", systemImage: "tray")
+                    Label("\(loose.cardCount) here without a \(binder.spotWord)", systemImage: "tray")
                         .font(.footnote)
                 }
                 .padding(.bottom, 10)
@@ -96,7 +102,8 @@ struct BinderPagesView: View {
     @ViewBuilder private func sheetContent(_ sheet: Sheet) -> some View {
         switch sheet {
         case .edit:
-            BinderEditSheet(model: model, store: store, binder: binder)
+            if let binder, binder.isCase { NavigationStack { PlaceEditor(model: model, place: binder) } }
+            else { BinderEditSheet(model: model, store: store, binder: binder) }
         case .addCards:
             BinderAddCardsSheet(model: model, store: store, binderId: binderId)
         case .pocket(let index):
@@ -111,7 +118,18 @@ struct BinderPagesView: View {
 
     // MARK: Menu
 
-    private func menu(_ binder: Place) -> some View {
+    @ViewBuilder private func menu(_ place: Place) -> some View {
+        if place.isCase {
+            Menu {
+                Button { sheet = .edit } label: { Label("Edit display case", systemImage: "pencil") }
+                Button(role: .destructive) { deleting = place } label: { Label("Delete display case", systemImage: "trash") }
+            } label: { Label("Display case actions", systemImage: "ellipsis.circle") }
+        } else {
+            binderMenu(place)
+        }
+    }
+
+    private func binderMenu(_ binder: Place) -> some View {
         let link = app?.binderShares.link(binder.id)
         return Menu {
             Button { sheet = .edit } label: { Label("Edit binder", systemImage: "pencil") }
@@ -191,25 +209,81 @@ struct BinderPagesView: View {
     }
 }
 
-/// Cards kept in a binder that aren't in one of its pockets.
+/// Cards kept in a binder or display case that aren't in one of its pockets.
 private struct BinderLooseCards: View {
-    let cards: [CollectionEntry]
+    let model: CollectionModel
     let store: CatalogStore
+    let placeId: String
 
     var body: some View {
-        List(cards) { e in
-            let card = try? store.card(id: e.cardId)
-            NavigationLink(value: CardID(raw: e.cardId, highlight: CardHighlight(entry: e))) {
-                HStack {
-                    CardImageView(card: card, quality: "low").frame(width: 36)
-                    Text(card?.name ?? e.cardId)
-                    Spacer()
-                    if e.qty > 1 { Text("×\(e.qty)").foregroundStyle(.secondary) }
+        if let place = model.place(placeId) {
+            let cards = BinderPages.loose(place, entries: model.entries)
+            List {
+                // A case from before 1.0.9 has all its cards here. One tap lays them out; moving one
+                // afterwards is quicker than placing twenty.
+                if place.isCase, !cards.isEmpty, DisplayCase.nextFree(after: 0, in: place, entries: model.entries) != nil {
+                    Section {
+                        Button { Task { await model.placeLooseCards(inCase: placeId) } } label: {
+                            Label("Put them in the empty spots", systemImage: "square.grid.3x3.fill")
+                        }
+                    } footer: {
+                        Text("They go in row by row, one card to a spot. You can undo it. Cards that don't fit stay here.")
+                    }
                 }
+                ForEach(cards) { row($0) }
+            }
+            .navigationTitle("Without a \(place.spotWord)")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func row(_ e: CollectionEntry) -> some View {
+        let card = try? store.card(id: e.cardId)
+        return NavigationLink(value: CardID(raw: e.cardId, highlight: CardHighlight(entry: e))) {
+            HStack {
+                CardImageView(card: card, quality: "low").frame(width: 36)
+                Text(card?.name ?? e.cardId)
+                Spacer()
+                if e.qty > 1 { Text("×\(e.qty)").foregroundStyle(.secondary) }
             }
         }
-        .navigationTitle("Without a pocket")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A display case seen from the front: every spot at once, in its rows and columns.
+private struct DisplayCaseGrid: View {
+    let place: Place
+    let pockets: [BinderPocket]
+    let store: CatalogStore
+    let onTap: (BinderPocket) -> Void
+    /// Catalog records for every spot, read once and off the main actor.
+    @State private var cards: [String: CardRecord] = [:]
+
+    var body: some View {
+        let cols = (place.shape ?? .default).cols
+        // Past seven columns a phone's width leaves less than a fingertip each, so the case keeps
+        // its size and scrolls sideways instead.
+        let wide = cols > 7
+        ScrollView(wide ? [.horizontal, .vertical] : .vertical) {
+            LazyVGrid(columns: Array(repeating: GridItem(wide ? .fixed(56) : .flexible(), spacing: 6, alignment: .top), count: cols),
+                      spacing: 8) {
+                ForEach(pockets) { pocket in
+                    Button { onTap(pocket) } label: {
+                        // A name under a card this small would be three letters and a dot.
+                        BinderPocketCell(pocket: pocket, card: pocket.cardId.flatMap { cards[$0] },
+                                         showsText: cols <= 5, spot: place.spot(pocket.index))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding()
+            .frame(maxWidth: wide ? nil : 700)
+            .frame(maxWidth: wide ? nil : CGFloat.infinity)
+        }
+        .task(id: Set(pockets.compactMap(\.cardId))) {
+            let found = await BinderPager.records(pockets, store)
+            if !Task.isCancelled { cards = found }
+        }
     }
 }
 
@@ -294,18 +368,24 @@ struct BinderPager: View {
     }
 
     private func load() async {
+        let found = await Self.records(pockets, store)
+        if !Task.isCancelled { cards = found }
+    }
+
+    static func records(_ pockets: [BinderPocket], _ store: CatalogStore) async -> [String: CardRecord] {
         let ids = Array(Set(pockets.compactMap(\.cardId)))
-        guard !ids.isEmpty else { cards = [:]; return }
-        let store = self.store
+        guard !ids.isEmpty else { return [:] }
         let found = await Task.detached(priority: .userInitiated) { (try? store.cards(ids: ids)) ?? [] }.value
-        guard !Task.isCancelled else { return }
-        cards = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 }
 
 private struct BinderPocketCell: View {
     let pocket: BinderPocket
     let card: CardRecord?
+    var showsText = true
+    /// In a display case: which spot this is, for VoiceOver.
+    var spot: String? = nil
 
     private var printing: String? {
         (pocket.isFiled ? pocket.copy?.variant : pocket.planned?.variant)
@@ -335,9 +415,11 @@ private struct BinderPocketCell: View {
                                 .background(.ultraThinMaterial, in: Circle()).padding(3)
                         }
                     }
-                Text(line).font(.caption2).foregroundStyle(pocket.isMissing ? .primary : .secondary).lineLimit(1)
+                if showsText {
+                    Text(line).font(.caption2).foregroundStyle(pocket.isMissing ? .primary : .secondary).lineLimit(1)
+                }
                 // Two pockets for one card differ only by printing, so the printing is written out.
-                if let printing {
+                if showsText, let printing {
                     Text(printing).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -354,12 +436,13 @@ private struct BinderPocketCell: View {
     }
 
     private var spoken: String {
-        guard !pocket.isEmpty else { return "Empty pocket" }
+        guard !pocket.isEmpty else { return spot.map { "Empty spot, \($0)" } ?? "Empty pocket" }
+        let word = spot == nil ? "pocket" : "spot"
         let name = card.map { "\($0.name), number \($0.number)" } ?? (pocket.cardId ?? "Card")
         let state = pocket.isMissing ? "you don't have it yet"
-            : pocket.holdsAnotherCard ? "in this pocket, but another card is planned here"
-            : pocket.isFiled ? "in this pocket" : "in your tin"
-        return [name, printing, state].compactMap { $0 }.joined(separator: ", ")
+            : pocket.holdsAnotherCard ? "in this \(word), but another card is planned here"
+            : pocket.isFiled ? "in this \(word)" : "in your tin"
+        return [name, printing, state, spot].compactMap { $0 }.joined(separator: ", ")
     }
 }
 

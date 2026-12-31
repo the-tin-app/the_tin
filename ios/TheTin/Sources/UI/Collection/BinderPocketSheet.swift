@@ -32,7 +32,7 @@ struct BinderPocketSheet: View {
 
     @ViewBuilder private func details(_ binder: Place, _ pocket: BinderPocket) -> some View {
         List {
-            Section { summary(pocket) }
+            Section { summary(binder, pocket) }
             if !binder.isDigitalOnly { filing(binder, pocket) }
             if let planned = pocket.planned {
                 Section {
@@ -41,29 +41,29 @@ struct BinderPocketSheet: View {
                         ForEach(options(planned)) { Text($0.label).tag(CardVariant?.some($0)) }
                     }
                 } footer: {
-                    Text("Choose one and only that printing fills this pocket.")
+                    Text("Choose one and only that printing fills this \(binder.spotWord).")
                 }
             }
             Section {
-                NavigationLink(pocket.planned == nil ? "Choose the card for this pocket" : "Choose another card") {
+                NavigationLink(pocket.planned == nil ? "Choose the card for this \(binder.spotWord)" : "Choose another card") {
                     BinderCardPicker(model: model, store: store, binderId: binderId, start: index)
                 }
                 if pocket.planned != nil {
-                    Button("Empty this pocket", role: .destructive) { edit { $0.place(nil, at: index) } }
+                    Button("Empty this \(binder.spotWord)", role: .destructive) { edit { $0.place(nil, at: index) } }
                     if model.canPushCards(in: binder, at: index) {
                         Button("Take it out and close the gap", role: .destructive) { edit { $0.closeGap(at: index) } }
                     }
                 }
             } footer: {
-                if pocket.planned != nil { Text("This changes the binder's plan. Cards in your tin aren't touched.") }
+                if pocket.planned != nil { Text("This changes the plan. Cards in your tin aren't touched.") }
             }
         }
-        .navigationTitle(BinderPages.position(index, perPage: binder.perPage))
+        .navigationTitle(binder.title(ofPocket: index))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: pocket.planned?.cardId) { await loadPrintings(pocket.planned?.cardId) }
     }
 
-    @ViewBuilder private func summary(_ pocket: BinderPocket) -> some View {
+    @ViewBuilder private func summary(_ binder: Place, _ pocket: BinderPocket) -> some View {
         let card = pocket.cardId.flatMap { try? store.card(id: $0) }
         let setName = card.flatMap { try? store.set(id: $0.setId) }?.name
         HStack(alignment: .top, spacing: 14) {
@@ -72,9 +72,9 @@ struct BinderPocketSheet: View {
                 Text(card?.name ?? pocket.cardId ?? "Card").font(.headline)
                 Text([setName, card.map { "#\($0.number)" }].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(.secondary)
-                Text(status(pocket)).font(.subheadline)
+                Text(status(binder, pocket)).font(.subheadline)
                 if pocket.holdsAnotherCard, let planned = pocket.planned {
-                    Text("Planned for this pocket: \(name(planned.cardId))").font(.footnote).foregroundStyle(.secondary)
+                    Text("Planned for this \(binder.spotWord): \(name(planned.cardId))").font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
@@ -90,16 +90,16 @@ struct BinderPocketSheet: View {
         }
     }
 
-    private func status(_ pocket: BinderPocket) -> String {
-        if pocket.isFiled { return "Your copy is in this pocket" }
+    private func status(_ binder: Place, _ pocket: BinderPocket) -> String {
+        if pocket.isFiled { return "Your copy is in this \(binder.spotWord)" }
         return pocket.isMissing ? "You don't have this one yet" : "In your tin"
     }
 
-    /// A real binder's pocket: put a copy you own in it, or take one out.
+    /// A real binder's pocket, or a spot in a display case: put a copy you own in it, or take one out.
     @ViewBuilder private func filing(_ binder: Place, _ pocket: BinderPocket) -> some View {
         if pocket.isFiled, let copy = pocket.copy {
             Section {
-                Button("Take it out of this pocket") {
+                Button("Take it out of this \(binder.spotWord)") {
                     dismiss()
                     Task { await model.file(copy, at: PlaceRef(placeId: binder.id)) }
                 }
@@ -117,7 +117,7 @@ struct BinderPocketSheet: View {
                         }
                     }
                 } header: {
-                    if !BinderCheck.interchangeable(copies) { Text("Which copy goes in this pocket?") }
+                    if !BinderCheck.interchangeable(copies) { Text("Which copy goes in this \(binder.spotWord)?") }
                 }
             }
         }
@@ -176,6 +176,8 @@ struct BinderCardPicker: View {
     let binderId: String
     let start: Int
     @State private var next: Int?
+    /// A display case has no next page: every spot has a card now.
+    @State private var isFull = false
 
     private var index: Int { next ?? start }
 
@@ -184,12 +186,22 @@ struct BinderCardPicker: View {
             let plan = binder.plan ?? PocketPlan()
             let push = model.canPushCards(in: binder, at: index)
                 ? BinderPages.moveSummary(plan, at: index, perPage: binder.perPage) : nil
+            // Cards already kept in the case can go straight in a spot nothing else is planned for.
+            let loose = binder.isCase && plan[index] == nil ? BinderPages.loose(binder, entries: model.entries) : []
             CatalogCardSearch(store: store) {
-                if let push {
+                if !loose.isEmpty {
+                    Section("Already in \(binder.name)") {
+                        ForEach(loose) { copy in looseRow(copy, in: binder) }
+                    }
+                }
+                if isFull {
+                    Label("Placed. Every spot has a card now.", systemImage: "checkmark.circle")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if let push {
                     Text("Put here replaces the card planned for this pocket. Push along makes room instead: \(push).")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if next != nil {
-                    Label("Placed. This is the next empty pocket.", systemImage: "checkmark.circle")
+                    Label("Placed. This is the next empty \(binder.spotWord).", systemImage: "checkmark.circle")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             } actions: { card in
@@ -199,7 +211,7 @@ struct BinderCardPicker: View {
                 }
                 .controlSize(.small)
             }
-            .navigationTitle(BinderPages.position(index, perPage: binder.perPage))
+            .navigationTitle(binder.title(ofPocket: index))
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -211,10 +223,36 @@ struct BinderCardPicker: View {
             guard await model.editPlan(of: binderId, {
                 if pushing { $0.insert(planned, at: at) } else { $0.place(planned, at: at) }
             }) else { return }
+            if let place = model.place(binderId), place.isCase { return advance(in: place, from: at) }
             let plan = model.place(binderId)?.plan ?? PocketPlan()
             var free = at + 1
             while plan[free] != nil { free += 1 }
             next = free
+        }
+    }
+
+    private func advance(in place: Place, from at: Int) {
+        if let free = DisplayCase.nextFree(after: at, in: place, entries: model.entries) { next = free } else { isFull = true }
+    }
+
+    private func looseRow(_ copy: CollectionEntry, in place: Place) -> some View {
+        let card = try? store.card(id: copy.cardId)
+        return HStack(spacing: 12) {
+            CardImageView(card: card, quality: "low").frame(width: 44)
+            Text(card?.name ?? copy.cardId).lineLimit(1)
+            if copy.qty > 1 { Text("×\(copy.qty)").foregroundStyle(.secondary) }
+            Spacer()
+            Button("Put here") {
+                let at = index
+                var result = FilingResult()
+                BinderCheck.file(copy, at: PlaceRef(placeId: place.id, page: 0, pocket: at), into: &result)
+                Task {
+                    guard await model.applyFiling(result, message: "Placed \(card?.name ?? "the card") in \(place.name)")
+                    else { return }
+                    advance(in: place, from: at)
+                }
+            }
+            .buttonStyle(.borderedProminent).controlSize(.small)
         }
     }
 }
