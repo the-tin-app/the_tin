@@ -125,24 +125,6 @@ jobs:
             2>&1 | tee build/xcodebuild.log \
             | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
 
-      # Temporary, while the four objects are being drawn: what they look like on a simulator.
-      - name: Pictures
-        if: always()
-        run: |
-          xcrun xcresulttool export attachments --path "$RESULT" --output-path build/pictures || exit 0
-          python3 - <<'PY'
-          import base64, json, subprocess
-          for test in json.load(open("build/pictures/manifest.json")):
-              for a in test["attachments"]:
-                  name, src = a["suggestedHumanReadableName"], "build/pictures/" + a["exportedFileName"]
-                  if not src.endswith((".png", ".jpg", ".jpeg", ".heic")): continue
-                  size = [] if name.startswith("film") else ["-Z", "1000"]
-                  subprocess.run(["sips", *size, "-s", "format", "jpeg", "-s", "formatOptions", "50", src, "--out", "build/p.jpg"],
-                                 check=True, capture_output=True)
-                  data = base64.b64encode(open("build/p.jpg", "rb").read()).decode()
-                  for i in range(0, len(data), 8000): print("PIC", name.replace(" ", "_"), data[i:i + 8000])
-          PY
-
       - name: Upload result bundle
         if: failure()
         uses: actions/upload-artifact@v4
