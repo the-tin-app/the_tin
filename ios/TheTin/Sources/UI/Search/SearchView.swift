@@ -5,7 +5,11 @@ import Observation
 @MainActor @Observable
 final class SearchModel {
     private let store: CatalogStore
+    private let names: () -> TranslatedNameIndex
     private(set) var results: [CardRecord] = []
+    /// card id → "Glurak (German)", for results found by a translated name: the row's title is the
+    /// catalog's English name, which on its own doesn't say why the card is there.
+    private(set) var translatedNames: [String: String] = [:]
     /// Price to show for each result: the plain market price, else the Near-Mint (failing that,
     /// highest) condition price, as on Discover, Movers and the wishlist (`previewPrices`). Raw only,
     /// cards priced just by condition said "no data" here and a price everywhere else.
@@ -26,8 +30,11 @@ final class SearchModel {
         didSet { run() }
     }
 
-    init(store: CatalogStore) {
+    init(store: CatalogStore, names: @escaping @Sendable () -> TranslatedNameIndex = { .bundled }) {
         self.store = store
+        self.names = names
+        // Read the names file now and off the main thread, so the first keystroke doesn't wait.
+        Task.detached(priority: .utility) { _ = names() }
         let sets: [SetRecord] = (try? store.sets()) ?? []
         for set in sets {
             let date: String = set.releaseDate ?? ""
@@ -47,11 +54,14 @@ final class SearchModel {
         let query = SearchQuery.parse(text)
         guard !query.isEmpty else {
             results = []
+            translatedNames = [:]
             prices = [:]
             eurPrices = [:]
             return
         }
-        results = (try? store.search(query)) ?? []
+        let found = try? store.search(query, names: names())
+        results = found?.cards ?? []
+        translatedNames = found?.translated ?? [:]
         prices = (try? store.previewPrices(cardIds: results.map(\.id))) ?? [:]
         eurPrices = (try? store.previewEur(cardIds: results.map(\.id))) ?? [:]
     }
@@ -92,7 +102,8 @@ struct SearchView: View {
                 }
             }
             ForEach(model.results) { card in
-                row(card, owned: owned, price: model.prices[card.id], eur: model.eurPrices[card.id])
+                row(card, owned: owned, price: model.prices[card.id], eur: model.eurPrices[card.id],
+                    translated: model.translatedNames[card.id])
             }
         }
         .overlay {
@@ -102,7 +113,7 @@ struct SearchView: View {
                 ContentUnavailableView(
                     model.text.isEmpty ? "Search the catalog" : "No matches",
                     systemImage: "magnifyingglass",
-                    description: Text(#"Try a name, a move like slash, hp:120, 58/112, or a "quoted card text" phrase — works fully offline."#))
+                    description: Text(#"Try a name, a move like slash, hp:120, 58/112, or a "quoted card text" phrase — works fully offline. German, Italian, French, Spanish and Portuguese card names work too."#))
             }
         }
         .searchable(text: $model.text, prompt: "Name, move, hp:…, 58/112")
@@ -123,7 +134,8 @@ struct SearchView: View {
     ///
     /// `price` is passed in rather than read from `model.prices`: that dictionary only covers the
     /// current query's results, and a recents row would silently show no price at all.
-    private func row(_ card: CardRecord, owned: Set<String>, price: Double?, eur: Double?) -> some View {
+    private func row(_ card: CardRecord, owned: Set<String>, price: Double?, eur: Double?,
+                     translated: String? = nil) -> some View {
         NavigationLink(value: CardID(raw: card.id)) {
             HStack(spacing: 12) {
                 CardImageView(card: card, quality: "low").frame(width: 44)
@@ -141,6 +153,9 @@ struct SearchView: View {
                     }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(card.name).lineLimit(1)
+                    if let translated {
+                        Text(translated).font(.caption).lineLimit(1)
+                    }
                     Text(model.caption(for: card))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if let hp = card.hp {

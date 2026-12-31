@@ -46,7 +46,8 @@ struct TradeOwnedPicker: View {
         guard !search.isEmpty else { return model.entries }
         let needle = search.lowercased()
         return model.entries.filter {
-            (try? store.card(id: $0.cardId))?.name.lowercased().contains(needle) ?? false
+            ((try? store.card(id: $0.cardId))?.name.lowercased().contains(needle) ?? false)
+                || TranslatedNameIndex.bundled.card($0.cardId, has: search)
         }
     }
 
@@ -183,6 +184,9 @@ struct TradeCatalogPicker: View {
                                     .font(.caption2).foregroundStyle(.pink) // contrast-ok: glyph, not text
                                     .accessibilityLabel("On your wishlist")
                             }
+                        }
+                        if let translated = model.translatedNames[card.id] {
+                            Text(translated).font(.caption).lineLimit(1)
                         }
                         Text(model.caption(for: card))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
