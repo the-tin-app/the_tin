@@ -5,17 +5,25 @@ import SwiftUI
 struct PlacesView: View {
     let model: CollectionModel
     let store: CatalogStore
+    var wants: WantsModel? = nil
     @State private var adding = false
+    @State private var deleting: Place?
 
     var body: some View {
+        // Binders that are only in the app are on the Binders shelf: nothing is kept in them.
+        let places = model.places.physical
         List {
-            if model.places.isEmpty {
+            if places.isEmpty {
                 Text("Add your binders, display case and storage boxes, then set where each card is from its edit screen.")
                     .foregroundStyle(.secondary)
             }
-            ForEach(model.places) { place in
+            ForEach(places) { place in
                 NavigationLink {
-                    PlaceDetailView(model: model, store: store, placeId: place.id)
+                    if place.kind == .binder {
+                        BinderPagesView(model: model, store: store, wants: wants, binderId: place.id)
+                    } else {
+                        PlaceDetailView(model: model, store: store, placeId: place.id)
+                    }
                 } label: {
                     LabeledContent {
                         Text("\(model.entries(atPlace: place.id).reduce(0) { $0 + $1.qty })")
@@ -25,8 +33,10 @@ struct PlacesView: View {
                 }
             }
             .onDelete { idx in
-                let ids = idx.map { model.places[$0].id }
-                Task { for id in ids { await model.deletePlace(id: id) } }
+                // A binder asks first: its plan, cover and shared link go with it.
+                let gone = idx.map { places[$0] }
+                if let binder = gone.first(where: { $0.kind == .binder }) { deleting = binder }
+                Task { for place in gone where place.kind != .binder { await model.deletePlace(id: place.id) } }
             }
             let away = model.entries.filter(\.isAwayForGrading)
             if !away.isEmpty {
@@ -44,6 +54,7 @@ struct PlacesView: View {
             Button { adding = true } label: { Label("Add place", systemImage: "plus") }
         }
         .sheet(isPresented: $adding) { NavigationStack { PlaceEditor(model: model, place: nil) } }
+        .binderDeleteAlert($deleting, model: model)
     }
 }
 
@@ -111,14 +122,12 @@ struct PlaceEditor: View {
     }
 }
 
-/// A binder renders as pages of pockets; anything else as a list.
+/// What's kept in a place, as a list. A binder opens as pages instead (`BinderPagesView`).
 struct PlaceDetailView: View {
     let model: CollectionModel
     let store: CatalogStore
     let placeId: String
     @State private var editing = false
-    @State private var checking: BinderScan?
-    @State private var noScan = false
 
     private var place: Place? { model.place(placeId) }
 
@@ -126,12 +135,8 @@ struct PlaceDetailView: View {
         Group {
             if let place {
                 let here = model.entries(atPlace: place.id)
-                if place.kind == .binder {
-                    binder(place, here)
-                } else {
-                    List(here) { e in cardRow(e) }
-                        .overlay { if here.isEmpty { ContentUnavailableView("Nothing here yet", systemImage: icon(place.kind)) } }
-                }
+                List(here) { e in cardRow(e) }
+                    .overlay { if here.isEmpty { ContentUnavailableView("Nothing here yet", systemImage: icon(place.kind)) } }
             } else {
                 ContentUnavailableView("Place deleted", systemImage: "mappin.slash")
             }
@@ -140,66 +145,9 @@ struct PlaceDetailView: View {
         .toolbar {
             Menu {
                 Button("Edit place") { editing = true }
-                if place?.kind == .binder {
-                    Button("Check against my latest binder scan") { runCheck() }
-                }
             } label: { Image(systemName: "ellipsis.circle") }
         }
         .sheet(isPresented: $editing) { NavigationStack { PlaceEditor(model: model, place: place) } }
-        .sheet(isPresented: Binding(get: { checking != nil }, set: { if !$0 { checking = nil } })) {
-            if let scan = checking, let place {
-                NavigationStack { BinderCheckView(model: model, store: store, place: place, scan: scan) }
-            }
-        }
-        .alert("No recent binder scan", isPresented: $noScan) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Photograph the binder's pages with the binder lens first (Scan → Binder), then check it here. Scans are kept for a day.")
-        }
-    }
-
-    private func runCheck() {
-        guard place != nil, let scan = BinderCache.shared.load() else { noScan = true; return }
-        checking = scan
-    }
-
-    @ViewBuilder private func binder(_ place: Place, _ here: [CollectionEntry]) -> some View {
-        let shape = place.shape ?? .default
-        let pocketed = here.filter { $0.place?.pocket != nil }
-        let loose = here.filter { $0.place?.pocket == nil }
-        let pages = max(1, (pocketed.compactMap { $0.place?.page }.max() ?? 0) + 1)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                ForEach(0..<pages, id: \.self) { page in
-                    Text("Page \(page + 1)").font(.headline)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: shape.cols), spacing: 6) {
-                        ForEach(0..<(shape.rows * shape.cols), id: \.self) { pocket in
-                            let e = pocketed.first { $0.place?.page == page && $0.place?.pocket == pocket }
-                            pocketCell(e)
-                        }
-                    }
-                }
-                if !loose.isEmpty {
-                    Text("In this binder, pocket not recorded").font(.headline)
-                    ForEach(loose) { e in cardRow(e) }
-                }
-            }
-            .padding()
-        }
-    }
-
-    @ViewBuilder private func pocketCell(_ e: CollectionEntry?) -> some View {
-        if let e, let card = try? store.card(id: e.cardId) {
-            CardImageView(card: card, quality: "low")
-                .aspectRatio(0.716, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .accessibilityLabel(card.name)
-        } else {
-            RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4]))
-                .aspectRatio(0.716, contentMode: .fit)
-                .accessibilityLabel("Empty pocket")
-        }
     }
 
     private func cardRow(_ e: CollectionEntry) -> some View {
@@ -288,7 +236,7 @@ struct BinderCheckView: View {
                         } else {
                             Text("You have \(copies.reduce(0) { $0 + $1.qty }) copies of \(name(row.seen)) not in a pocket. Which one is this?")
                             ForEach(copies) { c in
-                                Button(describe(c)) { fileCopy(c, row) }
+                                Button(Self.describe(c, model: model)) { fileCopy(c, row) }
                             }
                             Button("None of these — add it") { addSeen(row) }.font(.footnote)
                         }
@@ -324,7 +272,7 @@ struct BinderCheckView: View {
     }
 
     /// "Holo · NM · PSA 10 · ×2 · in Storage box" — enough to tell copies apart.
-    private func describe(_ e: CollectionEntry) -> String {
+    static func describe(_ e: CollectionEntry, model: CollectionModel) -> String {
         let grade = e.gradeValue.map { "\(e.graderValue?.label ?? "PSA") \($0.rawValue.dropFirst(3))" }
         let whereKept = e.place.flatMap { model.place($0.placeId)?.name }.map { "in \($0)" } ?? "no place recorded"
         return [e.variantValue?.label, e.condition, grade, e.qty > 1 ? "×\(e.qty)" : nil, whereKept]

@@ -194,6 +194,8 @@ final class CardMatcher {
         return .unmatched("no match in \(setId) for \(row.cardName ?? "?") #\(row.number ?? "?")")
     }
 
+    func knowsSet(named name: String) -> Bool { setIdByName[Self.norm(name)] != nil }
+
     private func resolveSet(_ row: ImportedRow) -> String? {
         if let name = row.setName, let id = setIdByName[Self.norm(name)] { return id }
         if let code = row.setCode?.lowercased(), setIds.contains(code) { return code }
@@ -382,6 +384,7 @@ enum CollectionCSVImport {
         case emptyFile
         case unrecognizedFormat
         case tooManyRows
+        case binderList
 
         var errorDescription: String? {
             switch self {
@@ -389,6 +392,8 @@ enum CollectionCSVImport {
                 return "The file is empty."
             case .unrecognizedFormat:
                 return "Unrecognized CSV format. Supported: The Tin, Collectr, TCGplayer Card List, TCG Collector."
+            case .binderList:
+                return "This is a binder list, not a list of cards you own. Add it from The Tin tab: Binders, then +, then Import a list."
             case .tooManyRows:
                 return "Too many rows — imports are capped at \(rowCap). Split the file and retry."
             }
@@ -439,6 +444,7 @@ enum CollectionCSVImport {
         guard let headerFields = records.next() else { throw ImportError.emptyFile }
         let header = HeaderIndex(headerFields)
         guard let format = formats.first(where: { $0.detect(header) }) else {
+            if header.has("card_id"), header.has("pocket") { throw ImportError.binderList }
             throw ImportError.unrecognizedFormat
         }
         var result = Result(formatName: format.name, experimental: format.experimental,

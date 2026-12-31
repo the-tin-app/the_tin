@@ -322,6 +322,38 @@ Answer to "how do I turn an existing divider into a binder that I can organize a
   price paid and grading fee so totals don't move; one write, one **Undo** (removes split-off
   copies, restores every card and the divider's home). The check sheet carries its own Undo.
 
+## Digital binders (2026-12-31, 1.0.9, issue #196)
+
+A binder can say which card belongs in every pocket, so a page shows what you have and what is
+still missing. It replaces the unmerged August build (PR #194), which laid out one divider as one
+binder and kept its own file.
+
+- **One kind of binder.** A digital binder is a `Place` of kind `binder` with four more optional
+  fields: `plan` (`PocketPlan`: one `PlannedCard` or nothing per pocket, front to back), `cover`
+  (`BinderCover`), `pages` (pages asked for beyond the last used one) and `digital`. So a binder
+  from 1.0.8 opens in the same screen and can be given a plan, and there is one idea of a pocket.
+- **`digital: true` = only in the app.** Nothing is ever recorded as kept there, so it isn't offered
+  where a card's real place is chosen (`[Place].physical`) and isn't under Places. "I keep cards in
+  this binder" turns it into a real one, where copies can be filed.
+- **Owned is worked out, never stored** (`BinderPages.pockets`). A copy recorded in the pocket wins;
+  else any copy you own that fits, each copy once per binder. Every binder asks separately, so one
+  card can be in as many as you like. A pocket naming a printing takes only that printing.
+- **The plan is one flat list,** so changing the page size re-flows cards and never drops one.
+  "Push along" moves cards up to the next empty pocket. It is not offered once copies are filed in
+  the pockets it would move.
+- **Covers:** one of the divider colors, any card's art, or the owner's photo (`PhotoStore`, under the
+  binder's id: on the device and in their iCloud, never in sync or a link).
+- **Filled from** whole sets (several at once, reverse holos optional), every card of a Pokémon, a
+  divider, or by hand.
+- **Lists** (`BinderList`): name, page size, cover color, cards and pockets. Never which cards the
+  owner has. Shared as a living link (SHARING.md, one per binder) or a CSV; added from a link, a
+  file, or pasted lines. A binder with no plan is shared as the cards filed in it.
+- **Backup and sync:** no new version or record kind. The fields ride inside `places` (backup v5) and
+  the `place` record. 1.0.8 ignores them and hands them back through sync; a backup written by
+  1.0.8 doesn't have them.
+- **Decoding is lenient** in every new type: places load with the whole tin, so a bad value costs a
+  pocket, never the file.
+
 ## Card languages (2026-12-26, 1.0.8)
 
 A copy can be printed in German, Italian, French, Spanish or Portuguese. The catalog stays English

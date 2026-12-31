@@ -32,6 +32,9 @@ enum ShareList {
         /// wouldn't fit in a URL. An app that predates this kind fails to decode it and hands the
         /// link to the browser, which is exactly where it should open.
         case collection
+        /// A digital binder: which card goes in which pocket (`BinderList`). Living links only, for
+        /// the same two reasons. Says nothing about which of the cards the sender owns.
+        case binder
     }
 
     /// Field names are single letters because they're repeated per card. Gzip would squeeze long
@@ -68,6 +71,18 @@ enum ShareList {
         var a: String? = nil
         /// Collection: TCGplayer product id, for art when TCGdex has none (same CDN the app uses).
         var x: Int? = nil
+        /// Binder: the pocket, counted from the binder's first one. Otherwise unused.
+        var o: Int? = nil
+        /// Binder: the printing planned for the pocket, as the app stores it (`v` is its label).
+        var f: String? = nil
+    }
+
+    /// Binder links only: the name on the cover, the page size, and the cover color.
+    struct Binder: Codable, Equatable, Hashable {
+        var n: String
+        var r: Int
+        var c: Int
+        var h: Int? = nil
     }
 
     struct Payload: Codable, Equatable, Hashable {
@@ -75,6 +90,7 @@ enum ShareList {
         var v: Int = 1
         var k: Kind
         var i: [Item]
+        var b: Binder? = nil
     }
 
     /// Practical ceiling for a link that must survive Discord, iMessage and a Facebook post.
