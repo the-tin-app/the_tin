@@ -4,7 +4,7 @@
  * Inputs (produced/fetched separately, all cached under functions/.cache/):
  *   - catalog-metadata.json   ← `bun scripts/flatten-cards-db.ts` (metadata + join keys)
  *   - feeds/datas.json        ← assets.tcgdex.net image manifest (1 req)
- *   - feeds/cardmarket-price_guide_6.json ← Cardmarket EUR bulk guide (1 req, version-guarded)
+ *   - feeds/cardmarket-price_guide_6.json ← Cardmarket EUR bulk guide (1 req a night, version-guarded)
  *   - feeds/tcgcsv/{groupId}.json ← tcgcsv USD prices per group (~217 req, polite)
  *
  * Joins raw_usd (TCGplayer productId) + raw_eur (Cardmarket idProduct) onto every card,
@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { buildCatalog } from "../src/pipeline/catalog";
 import { publishCatalog, StoragePort } from "../src/pipeline/publish";
 import { loadScenes } from "../src/pipeline/connectedArt";
+import { CARDMARKET_GUIDE_URL, loadEurPrices } from "../src/pipeline/cardmarket";
 import type { TcgdexCard, TcgdexSet } from "../src/upstream/tcgdex";
 import { PptClient, CreditBudget, parseCreditBudget } from "../src/upstream/ppt";
 import type { PptPrice } from "../src/upstream/ppt";
@@ -156,23 +157,14 @@ async function loadUsdMap(): Promise<Map<number, number>> {
   return usd;
 }
 
-// ---- EUR (Cardmarket bulk price guide): 1 request, version-guarded ----
+// ---- EUR (Cardmarket bulk price guide): 1 request a night, saved copy as the fallback ----
 async function loadEurMap(): Promise<Map<number, number>> {
-  const file = join(feedsDir, "cardmarket-price_guide_6.json");
-  let data: any;
-  if (existsSync(file)) {
-    data = JSON.parse(readFileSync(file, "utf8"));
-  } else {
-    mkdirSync(feedsDir, { recursive: true });
-    data = await fetchJson("https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_6.json");
-    writeFileSync(file, JSON.stringify(data));
-  }
-  if (data.version !== 1) throw new Error(`Cardmarket price guide version ${data.version} !== 1 — refusing (shape unverified)`);
-  const eur = new Map<number, number>();
-  for (const pg of data.priceGuides ?? []) {
-    if (typeof pg.idProduct === "number" && typeof pg.trend === "number" && pg.trend > 0) eur.set(pg.idProduct, pg.trend);
-  }
-  console.log(`  cardmarket: version=${data.version} createdAt=${data.createdAt} · ${eur.size.toLocaleString()} priced products`);
+  const { eur, createdAt, fresh } = await loadEurPrices(join(feedsDir, "cardmarket-price_guide_6.json"), async () => {
+    const res = await fetch(CARDMARKET_GUIDE_URL, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(120_000) });
+    if (!res.ok) throw new Error(`${res.status} for ${CARDMARKET_GUIDE_URL}`);
+    return res.json();
+  });
+  console.log(`  cardmarket: createdAt=${createdAt} (${fresh ? "downloaded now" : "saved copy"}) · ${eur.size.toLocaleString()} priced products`);
   return eur;
 }
 
