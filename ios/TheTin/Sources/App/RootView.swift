@@ -808,17 +808,31 @@ private struct LiveShareSync: ViewModifier {
                 model.liveShares.listChanged(.collection) { ShareItems.collection(collection, store: store) }
             }
             .onChange(of: model.wantListRouteToken) { onWantListRoute() }
-            // A shared binder's link follows its list. `hasLoadedEntries` for the reason above: a
-            // binder with no plan is shared as the cards filed in it, and those load after launch.
-            .onChange(of: collection.places) { binderListsChanged() }
-            .onChange(of: collection.entries) { binderListsChanged() }
-            .onChange(of: model.binderRouteToken) { onBinderRoute() }
+            .modifier(BinderShareSync(model: model, collection: collection, store: store, onRoute: onBinderRoute))
+    }
+}
+
+/// The same for shared binders, each with its own link. Its own modifier for the type checker's sake.
+/// `hasLoadedEntries` for the reason above: a binder with no plan is shared as the cards filed in it,
+/// and those load after launch.
+private struct BinderShareSync: ViewModifier {
+    let model: AppModel
+    let collection: CollectionModel
+    let store: CatalogStore
+    let onRoute: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: collection.places) { listsChanged() }
+            .onChange(of: collection.entries) { listsChanged() }
+            .onChange(of: model.binderRouteToken) { onRoute() }
     }
 
-    private func binderListsChanged() {
+    private func listsChanged() {
         guard collection.hasLoadedEntries else { return }
-        model.binderShares.bindersChanged { id in
-            collection.place(id).map { ShareItems.binder($0, model: collection, store: store) }
+        model.binderShares.bindersChanged { (id: String) -> ShareList.Payload? in
+            guard let binder = collection.place(id) else { return nil }
+            return ShareItems.binder(binder, model: collection, store: store)
         }
     }
 }
