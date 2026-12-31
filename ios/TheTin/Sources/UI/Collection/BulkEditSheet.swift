@@ -9,6 +9,8 @@ import SwiftUI
 /// see the one row you're emptying.
 struct BulkEditSheet: View {
     let entries: [CollectionEntry]
+    /// Every tag in the tin, so an existing one is picked rather than typed again.
+    var knownTags: [String] = []
     let onApply: (BulkEdit) async -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -21,6 +23,8 @@ struct BulkEditSheet: View {
     @State private var condition: CardCondition?
     @State private var variant: CardVariant?
     @State private var forTrade: Bool?
+    @State private var addTags: [String] = []
+    @State private var removeTags: [String] = []
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
@@ -89,6 +93,7 @@ struct BulkEditSheet: View {
                     Text("A graded card's condition is its grade, so \(gradedCount == 1 ? "1 slab" : "\(gradedCount) slabs") in this selection keep theirs.")
                 }
             }
+            tagsSection
             Section {
                 Text(summary).font(.footnote).foregroundStyle(.secondary)
             }
@@ -116,6 +121,23 @@ struct BulkEditSheet: View {
         }
     }
 
+    /// Tags the selected cards already carry: the only ones there are to take off.
+    private var carriedTags: [String] { CardTags.used(in: entries) }
+
+    private var tagsSection: some View {
+        Section {
+            TagPickerRow(label: "Add tags", known: knownTags, selected: $addTags)
+            if !carriedTags.isEmpty {
+                TagPickerRow(label: "Remove tags", known: carriedTags, selected: $removeTags,
+                             allowsNew: false)
+            }
+        } header: {
+            Text("Tags")
+        } footer: {
+            Text("Cards keep the tags they already have.")
+        }
+    }
+
     private var edit: BulkEdit {
         let amount = EntryFormView.parseAmount(priceText)
         return BulkEdit(
@@ -126,7 +148,9 @@ struct BulkEditSheet: View {
             price: amount.map { priceIsLot ? .lot($0) : .each($0) },
             condition: condition,
             variant: variant,
-            forTrade: forTrade)
+            forTrade: forTrade,
+            addTags: addTags,
+            removeTags: removeTags)
     }
 
     /// What Apply is about to do, in cards. The overwrite count is the point of this line: your
@@ -135,8 +159,14 @@ struct BulkEditSheet: View {
     private var summary: String {
         guard !edit.isEmpty else { return "Nothing selected to change yet." }
         let replaced = edit.overwrites(in: entries)
-        guard replaced > 0 else { return "Applies to \(cardCount). Nothing will be overwritten." }
-        return "Applies to \(cardCount). \(replaced) already \(replaced == 1 ? "has a value" : "have values") that will be replaced."
+        let untagged = edit.untags(in: entries)
+        var parts = ["Applies to \(cardCount)."]
+        if replaced > 0 {
+            parts.append("\(replaced) already \(replaced == 1 ? "has a value" : "have values") that will be replaced.")
+        }
+        if untagged > 0 { parts.append("\(untagged) \(untagged == 1 ? "loses" : "lose") a tag.") }
+        if parts.count == 1 { parts.append("Nothing will be overwritten.") }
+        return parts.joined(separator: " ")
     }
 
     private var cardCount: String { "\(entries.count) \(entries.count == 1 ? "card" : "cards")" }

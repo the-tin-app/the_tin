@@ -16,6 +16,7 @@ struct DividerSettingsSheet: View {
     @State private var rule = DividerRule()
     @State private var minValueText = ""
     @State private var defaultPlaceId = ""
+    @State private var tag: String?
     @State private var populated = false
 
     private var isSmart: Bool { group?.isSmart ?? true }
@@ -28,6 +29,7 @@ struct DividerSettingsSheet: View {
                     TextField("Worth at least (USD)", text: $minValueText).keyboardType(.decimalPad)
                     optionalPicker("Rarity", values: rarities, selection: $rule.rarity)
                     optionalPicker("Type", values: types, selection: $rule.type)
+                    if !tags.isEmpty { optionalPicker("Tag", values: tags, selection: $tag) }
                     Toggle("Graded only", isOn: flag(\.gradedOnly))
                     Picker("Grader", selection: $rule.grader) {
                         Text("Any").tag(String?.none)
@@ -60,7 +62,7 @@ struct DividerSettingsSheet: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { save() }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (isSmart && built.isEmpty))
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (isSmart && built.isEmpty && tag == nil))
             }
         }
         .onAppear {
@@ -70,6 +72,10 @@ struct DividerSettingsSheet: View {
             rule = group?.rule ?? DividerRule()
             minValueText = rule.minValueUsd.map { String($0) } ?? ""
             defaultPlaceId = group?.defaultPlaceId ?? ""
+            // As the tin spells it now, so the picker shows it ticked.
+            tag = group?.ruleTag.map { saved in
+                model.usedTags.first { CardTags.key($0) == CardTags.key(saved) } ?? saved
+            }
         }
     }
 
@@ -94,15 +100,21 @@ struct DividerSettingsSheet: View {
     private var rarities: [String] { Array(Set(tinCards.compactMap(\.rarity))).sorted() }
     private var types: [String] { Array(Set(tinCards.flatMap(\.types))).sorted() }
 
+    /// The rule's own tag stays offered after the last card carrying it has gone, so opening the
+    /// sheet can't silently drop the condition.
+    private var tags: [String] {
+        CardTags.make(model.usedTags + [tag, group?.ruleTag].compactMap { $0 }, known: model.usedTags)?.names ?? []
+    }
+
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         Task {
             if var g = group {
                 g.name = trimmed
-                if g.isSmart { g.rule = built } else { g.defaultPlaceId = defaultPlaceId.isEmpty ? nil : defaultPlaceId }
+                if g.isSmart { g.rule = built; g.ruleTag = tag } else { g.defaultPlaceId = defaultPlaceId.isEmpty ? nil : defaultPlaceId }
                 await model.saveGroup(g)
             } else {
-                _ = await model.createSmartGroup(name: trimmed, rule: built)
+                _ = await model.createSmartGroup(name: trimmed, rule: built, tag: tag)
             }
             dismiss()
         }

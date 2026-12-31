@@ -149,6 +149,7 @@ struct PlaceDetailView: View {
         .sheet(isPresented: Binding(get: { checking != nil }, set: { if !$0 { checking = nil } })) {
             if let scan = checking, let place {
                 NavigationStack { BinderCheckView(model: model, store: store, place: place, scan: scan) }
+                    .wishlistUndoToast()
             }
         }
         .alert("No recent binder scan", isPresented: $noScan) {

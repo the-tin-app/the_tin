@@ -22,15 +22,25 @@ struct TinFilter: Equatable {
     var stage: String?
     var weakness: String?
     var rarity: String?
+    /// One of the owner's own tags. A fact about the copy, not the card: see `admits`.
+    var tag: String?
 
-    var isActive: Bool { type != nil || stage != nil || weakness != nil || rarity != nil }
+    private var narrowsCards: Bool { type != nil || stage != nil || weakness != nil || rarity != nil }
+    var isActive: Bool { narrowsCards || tag != nil }
     /// "Psychic · Stage 1" — what the summary line under the plaque says is narrowing the list.
     var summary: String {
-        [type, stage, weakness.map { "Weak to \($0)" }, rarity].compactMap { $0 }.joined(separator: " · ")
+        [type, stage, weakness.map { "Weak to \($0)" }, rarity, tag.map { "Tagged \($0)" }].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// Whether one copy gets through: its own tags, then what is printed on its card.
+    func admits(_ entry: CollectionEntry, card: CardRecord?) -> Bool {
+        if let tag, !entry.hasTag(tag) { return false }
+        return matches(card)
+    }
+
+    /// The printed facets only.
     func matches(_ card: CardRecord?) -> Bool {
-        guard isActive else { return true }
+        guard narrowsCards else { return true }
         guard let card else { return false }
         if let type, !card.types.contains(type) { return false }
         if let stage, Self.stage(of: card) != stage { return false }
@@ -56,9 +66,10 @@ struct TinFilter: Equatable {
         var stages: [String] = []
         var weaknesses: [String] = []
         var rarities: [String] = []
+        var tags: [String] = []
     }
 
-    static func options(for cards: [CardRecord]) -> Options {
+    static func options(for cards: [CardRecord], entries: [CollectionEntry] = []) -> Options {
         var types = Set<String>(), stages = Set<String>(), weaknesses = Set<String>(), rarities = Set<String>()
         for card in cards {
             types.formUnion(card.types)
@@ -69,7 +80,8 @@ struct TinFilter: Equatable {
         return Options(types: types.sorted(),
                        stages: stages.sorted { stageOrder($0) < stageOrder($1) },
                        weaknesses: weaknesses.sorted(),
-                       rarities: rarities.sorted { (TinSorting.rarityRank($0), $0) < (TinSorting.rarityRank($1), $1) })
+                       rarities: rarities.sorted { (TinSorting.rarityRank($0), $0) < (TinSorting.rarityRank($1), $1) },
+                       tags: CardTags.used(in: entries))
     }
 
     /// Evolution order, then the mechanics, then the non-Pokémon — not alphabetical, which would

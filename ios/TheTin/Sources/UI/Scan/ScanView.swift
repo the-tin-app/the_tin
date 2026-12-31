@@ -134,6 +134,7 @@ struct ScanView: View {
             NavigationStack {
                 StagingReviewView(staging: staging, collection: collection, store: store, wants: wants)
             }
+            .wishlistUndoToast()
         }
         // A borrowed viewfinder hands the card to its caller and immediately re-arms, because the
         // caller is working through a pile. Clearing is what unfreezes `handle(_:)` — without it

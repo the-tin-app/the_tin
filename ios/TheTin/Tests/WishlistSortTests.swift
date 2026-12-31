@@ -32,6 +32,17 @@ final class WishlistSortTests: XCTestCase {
         XCTAssertTrue(WishlistGrid.isOnSale(cards[0], entry: entries["a"], price: 8.0))
         XCTAssertFalse(WishlistGrid.isOnSale(cards[2], entry: entries["c"], price: 20.0))
     }
+
+    /// Cards already in the tin lead; inside each half the usual priority-then-price order holds.
+    func testOwnedFirstThenPriorityThenPrice() {
+        let four = cards + [Self.card("d", "Ditto")]
+        let entries: [String: WantEntry] = [
+            "a": WantEntry(priority: .high), "b": WantEntry(priority: .low),
+            "c": WantEntry(priority: .normal), "d": WantEntry(priority: .normal)]
+        let out = WishlistGrid.sorted(cards: four, entries: entries, prices: ["c": 5, "d": 50],
+                                      setDates: [:], owned: ["b", "c"], by: .owned)
+        XCTAssertEqual(out.map(\.id), ["c", "b", "a", "d"])
+    }
 }
 
 extension WishlistSortTests {

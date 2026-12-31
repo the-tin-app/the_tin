@@ -1,6 +1,16 @@
 import Foundation
 import Observation
 
+/// The wishlist's "Remove cards when I add them to my tin" switch.
+///
+/// Off by default: a wishlist entry holds a target price, notes and a hunt, and plenty of people
+/// keep a card on the list to find a better copy. Per device, like the sort it sits beside, and it
+/// acts only as a card is added (`CollectionModel.onAcquired`).
+enum WishlistAutoRemove {
+    static let key = "wishlistRemoveWhenAdded"
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
+}
+
 @MainActor @Observable
 final class WantsModel {
     private(set) var entries: [String: WantEntry] = [:]
@@ -28,7 +38,10 @@ final class WantsModel {
     init(repo: WantsRepository, uid: String, undoWindow: Duration = CollectionModel.undoWindow) {
         self.repo = repo; self.uid = uid
         self.undoWindow = undoWindow
-        Task { for await e in repo.stream(uid: uid) { self.entries = e } }
+        // While a write is queued, what the stream says is the past: the echo of an earlier save,
+        // landing on top of an edit that hasn't been saved yet. Taking it brought a removed card
+        // back for the next edit to save again. The last write's echo arrives with nothing queued.
+        Task { for await e in repo.stream(uid: uid) where self.queuedWrites == 0 { self.entries = e } }
     }
 
     func isWanted(_ cardId: String) -> Bool { entries.keys.contains(cardId) }
@@ -92,9 +105,11 @@ final class WantsModel {
         let id = UUID()
         /// "Removed Charizard V from your wishlist" — what the toast says happened.
         let message: String
-        let cardId: String
-        /// The whole entry as it was, so a restore is exact rather than a fresh heart.
-        let entry: WantEntry
+        /// The whole entries as they were, by card id, so a restore is exact rather than a fresh
+        /// heart. One for a removal by hand; several after filing a tray (`removeAcquired`).
+        let entries: [String: WantEntry]
+        /// Raised by `removeAcquired`, not by a tap on the wishlist.
+        var automatic = false
         /// When this offer lapses — carried on the offer so the toast's countdown bar reads the
         /// truth even if SwiftUI rebuilds the toast mid-window (see `CollectionModel.UndoableDelete`).
         var expiresAt: Date = .distantFuture
@@ -120,10 +135,32 @@ final class WantsModel {
     func removeOfferingUndo(_ cardId: String, named name: String) {
         guard let entry = entries[cardId] else { return }
         toggle(cardId)
+        offer(UndoableRemoval(message: "Removed \(name) from your wishlist", entries: [cardId: entry]))
+    }
+
+    /// Take a card off the wishlist because it has just gone in the tin (`WishlistAutoRemove`), and
+    /// offer it back. Does nothing for a card that isn't on the list.
+    ///
+    /// Filing a tray calls this once per card, so an offer still standing from the same run grows
+    /// instead of being replaced: one Undo brings back every card it took. No haptic, like the
+    /// other bulk paths; the add that caused it already had one.
+    func removeAcquired(_ cardId: String, named name: String) {
+        guard let entry = entries[cardId] else { return }
+        let previous = entries
+        entries[cardId] = nil
+        var gone = undoable.map { $0.automatic ? $0.entries : [:] } ?? [:]
+        gone[cardId] = entry
+        offer(UndoableRemoval(message: gone.count == 1 ? "Removed \(name) from your wishlist"
+                                                       : "Removed \(gone.count) cards from your wishlist",
+                              entries: gone, automatic: true))
+        persist(rollbackTo: previous)
+    }
+
+    private func offer(_ removal: UndoableRemoval) {
         undoExpiry?.cancel()
-        undoable = UndoableRemoval(message: "Removed \(name) from your wishlist",
-                                   cardId: cardId, entry: entry,
-                                   expiresAt: Date().addingTimeInterval(undoWindow.seconds))
+        var removal = removal
+        removal.expiresAt = Date().addingTimeInterval(undoWindow.seconds)
+        undoable = removal
         undoExpiry = Task { [weak self, undoWindow] in
             try? await Task.sleep(for: undoWindow)
             // A cancelled sleep means a newer offer superseded this one (or it was taken).
@@ -136,14 +173,15 @@ final class WantsModel {
     /// Put the card back with exactly the entry it had. Not `toggle`: that would mint a default
     /// entry and raise the "On your wishlist" toast for something you are only taking back.
     ///
-    /// If the card was hearted again in the meantime that newer entry stands — overwriting it
+    /// If a card was hearted again in the meantime that newer entry stands — overwriting it
     /// could discard an edit made since.
     func undoRemoval() {
         guard let undone = undoable else { return }
         clearUndo()
-        guard entries[undone.cardId] == nil else { return }
+        let returning = undone.entries.filter { entries[$0.key] == nil }
+        guard !returning.isEmpty else { return }
         let previous = entries
-        entries[undone.cardId] = undone.entry
+        entries.merge(returning) { current, _ in current }
         onToggled?(true)
         persist(rollbackTo: previous)
     }
@@ -153,15 +191,19 @@ final class WantsModel {
     /// older snapshot can land last and silently discard the newer edit. Hearting a card and
     /// immediately setting its target could lose the target.
     private var writeChain: Task<Void, Never>?
+    /// Saves handed to `writeChain` and not finished — see the stream in `init`.
+    private var queuedWrites = 0
 
     /// Optimistic save of the whole map; snap back to the last-saved state on write failure so
     /// the UI never shows a change that wasn't persisted.
     private func persist(rollbackTo previous: [String: WantEntry]) {
         let snapshot = entries
         let prior = writeChain
+        queuedWrites += 1
         writeChain = Task { [weak self] in
             await prior?.value            // FIFO — never let an older snapshot overwrite a newer one
             guard let self else { return }
+            defer { self.queuedWrites -= 1 }
             do { try await self.repo.save(uid: self.uid, entries: snapshot) }
             catch {
                 self.entries = previous

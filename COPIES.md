@@ -345,6 +345,25 @@ language is a fact about the COPY, like its condition.
   labels print it and carry it as QR parameter `l`; printed reports and trade sheets show it with
   the euro price; eBay searches from a non-English copy name the language.
 
+## Tags (1.0.9)
+
+From an App Store review: "I'd love to be able to mark which cards were a part of my OG collection
+without having to stick them in their own separate tin."
+
+- **Stored:** optional top-level `tags` on `CollectionEntry`, a plain JSON array (`CardTags`). Missing
+  means none, and none is never written. There is no list of tags anywhere: a tag exists because a
+  copy carries it, so backup, sync and CSV need nothing of their own. Tags that differ only in case
+  are the same tag. Anything unreadable there reads as no tags and never costs the card.
+- **Stacks:** `isSameCopy` compares tags, so an old copy and one pulled last week stay two rows. Tags
+  are not acquisition detail: copies with the same tags still stack.
+- **Older builds:** 1.0.8 can't show a tag but sends it back untouched through sync
+  (`SyncCodec.carryingUnknownFields`), which works only for top-level fields. That is why a smart
+  divider's tag is `CardGroup.ruleTag` and not part of `DividerRule`. Installing 1.0.8 over a newer
+  build still drops tags at its first save, like every field added since.
+- **Where:** edit screen; Select → Edit details (add or remove on many); View options → Filter → Tag;
+  a smart divider's rule; the tin's search; the last CSV column (`tags`, separated by "; ").
+- **Private:** never on a published record, a shared list or tin, or a printed label.
+
 ## Decisions
 
 1. A divider can name a default place, opt-in per divider — **built**.

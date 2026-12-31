@@ -32,10 +32,16 @@ struct BulkEdit: Equatable {
     /// it — the sheet's picker is limited to `CardVariant.allCases` for that reason.
     var variant: CardVariant?
     var forTrade: Bool?
+    /// Tags to put on every card, beside the ones it already has.
+    var addTags: [String] = []
+    /// Tags to take off. The one thing here that removes something, which is safe because it names
+    /// what goes: the sheet offers only tags the selection carries, and none starts ticked.
+    var removeTags: [String] = []
 
     var isEmpty: Bool {
         acquiredAt == nil && acquiredFrom == nil && acquiredVia == nil && price == nil
             && condition == nil && variant == nil && forTrade == nil
+            && addTags.isEmpty && removeTags.isEmpty
     }
 
     /// The rows to write and the rows to delete, ready for `repository.applyEntryEdits`.
@@ -61,6 +67,10 @@ struct BulkEdit: Equatable {
             // nil rather than false when off, matching `EntryFormView`: an entry that was never
             // marked stays byte-identical to what it was before the field existed.
             if let forTrade { out[i].forTrade = forTrade ? true : nil }
+            if !addTags.isEmpty || !removeTags.isEmpty {
+                let going = Set(removeTags.map(CardTags.key))
+                out[i].tags = CardTags.make(out[i].tagNames.filter { !going.contains(CardTags.key($0)) } + addTags)
+            }
             if let share = shares?[i] { out[i].pricePaid = share }
         }
         return fold(out)
@@ -73,6 +83,14 @@ struct BulkEdit: Equatable {
     /// data changed, which is the thing you'd want to stop and think about.
     func overwrites(in entries: [CollectionEntry]) -> Int {
         entries.filter { !$0.isSold && replacesSomething(in: $0) }.count
+    }
+
+    /// How many of these cards lose a tag. Kept apart from `overwrites`: nothing is replaced.
+    /// Adding a tag never counts as either.
+    func untags(in entries: [CollectionEntry]) -> Int {
+        let staying = Set(addTags.map(CardTags.key))
+        let going = removeTags.filter { !staying.contains(CardTags.key($0)) }
+        return entries.filter { e in !e.isSold && going.contains(where: e.hasTag) }.count
     }
 
     private func replacesSomething(in e: CollectionEntry) -> Bool {
