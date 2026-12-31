@@ -91,7 +91,7 @@ private struct CardFlipPage: View {
                     if let wants {
                         Button { wants.toggle(card.id) } label: {
                             Image(systemName: wants.isWanted(card.id) ? "heart.fill" : "heart")
-                                .font(.title3).foregroundStyle(.pink)
+                                .font(.title3).foregroundStyle(.pink) // contrast-ok: glyph, not text
                                 .wishlistHeartFeel(isWanted: wants.isWanted(card.id))
                                 .frame(minWidth: 44, minHeight: 44)
                                 .contentShape(Rectangle())
