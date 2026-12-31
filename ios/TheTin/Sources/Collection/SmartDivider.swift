@@ -50,13 +50,16 @@ extension CardGroup {
 
 enum SmartDividers {
     /// Members of every smart divider, by divider id. A rule with no conditions matches nothing,
-    /// rather than the whole tin.
+    /// rather than the whole tin. `CardGroup.ruleTag` is a condition too.
     static func members(groups: [CardGroup], entries: [CollectionEntry], cards: [String: CardRecord],
                         value: (CollectionEntry) -> Double?) -> [String: [CollectionEntry]] {
         var out: [String: [CollectionEntry]] = [:]
         for g in groups {
-            guard let rule = g.rule, !rule.isEmpty else { continue }
-            out[g.id] = entries.filter { rule.matches($0, card: cards[$0.cardId], value: value($0)) }
+            guard let rule = g.rule, !rule.isEmpty || g.ruleTag != nil else { continue }
+            out[g.id] = entries.filter { e in
+                if let tag = g.ruleTag, !e.hasTag(tag) { return false }
+                return rule.matches(e, card: cards[e.cardId], value: value(e))
+            }
         }
         return out
     }

@@ -2,6 +2,8 @@ import Foundation
 
 enum WishlistSort: String, CaseIterable, Identifiable {
     case priority, recentlyAdded, onSale, cheapest, expensive, releasedNewest, name
+    /// The ones already in the tin lead: what to clear off the list, or what you still want better.
+    case owned
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -12,6 +14,7 @@ enum WishlistSort: String, CaseIterable, Identifiable {
         case .expensive: return "Most expensive"
         case .releasedNewest: return "Newest"
         case .name: return "A–Z"
+        case .owned: return "In your tin first"
         }
     }
 }
@@ -19,10 +22,11 @@ enum WishlistSort: String, CaseIterable, Identifiable {
 enum WishlistGrid {
     /// `prices` is raw USD market (nil = unpriced → sorts last for price-based orders);
     /// `eurPrices` is Cardmarket's, for the on-sale test of euro targets (`marketForTarget`);
-    /// `entries` carries priority/target/addedAt; `setDates` maps setId → release-date string.
+    /// `entries` carries priority/target/addedAt; `setDates` maps setId → release-date string;
+    /// `owned` is the card ids in the tin, for `.owned` only.
     static func sorted(cards: [CardRecord], entries: [String: WantEntry],
                        prices: [String: Double], eurPrices: [String: Double] = [:],
-                       setDates: [String: String],
+                       setDates: [String: String], owned: Set<String> = [],
                        by sort: WishlistSort) -> [CardRecord] {
         func price(_ c: CardRecord) -> Double? { prices[c.id] }
         func entry(_ c: CardRecord) -> WantEntry { entries[c.id] ?? WantEntry() }
@@ -34,12 +38,18 @@ enum WishlistGrid {
                   p <= t else { return (1, 0) }
             return (0, (p - t) / max(t, 0.01))
         }
+        func byPriority(_ x: CardRecord, _ y: CardRecord) -> Bool {
+            let a = entry(x), b = entry(y)
+            if a.priority != b.priority { return a.priority.rawValue < b.priority.rawValue }
+            return (price(x) ?? -1) > (price(y) ?? -1)
+        }
         switch sort {
         case .priority:
+            return cards.sorted(by: byPriority)
+        case .owned:
             return cards.sorted {
-                let a = entry($0), b = entry($1)
-                if a.priority != b.priority { return a.priority.rawValue < b.priority.rawValue }
-                return (price($0) ?? -1) > (price($1) ?? -1)
+                let a = owned.contains($0.id), b = owned.contains($1.id)
+                return a == b ? byPriority($0, $1) : a
             }
         case .recentlyAdded:
             return cards.sorted { entry($0).addedAt > entry($1).addedAt }

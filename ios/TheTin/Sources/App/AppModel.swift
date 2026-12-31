@@ -751,6 +751,10 @@ final class AppModel {
         wants.onWishlistAdd = { [weak self] in
             self?.confirm("On your wishlist", route: .wishlist)
         }
+        collection.onAcquired = { [weak wants, weak store] cardId in
+            guard WishlistAutoRemove.isOn else { return }
+            wants?.removeAcquired(cardId, named: (try? store?.card(id: cardId))?.name ?? "that card")
+        }
         self.wants = wants
     }
 

@@ -28,6 +28,7 @@ struct CollectionEntryRow: View {
                     } else if let from = entry.acquiredFrom, !from.isEmpty {
                         Text("from \(from)").font(.caption2).foregroundStyle(.tertiary)
                     }
+                    TagLine(tags: entry.tagNames)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
@@ -139,7 +140,7 @@ struct GroupDetailView: View {
         }
         .sheet(item: $bulkEditing) { req in
             NavigationStack {
-                BulkEditSheet(entries: req.entries) { edit in
+                BulkEditSheet(entries: req.entries, knownTags: model.usedTags) { edit in
                     await model.bulkEdit(ids: req.ids, edit)
                     finishSelecting()
                 }
@@ -343,12 +344,13 @@ struct GroupDetailView: View {
     /// One submenu per facet, each offering only values present in this list. Built from `scope`,
     /// not the filtered list, so picking Psychic doesn't erase every other type from the menu.
     @ViewBuilder private var filterMenu: some View {
-        let options = TinFilter.options(for: scope.compactMap { card($0.cardId) })
+        let options = TinFilter.options(for: scope.compactMap { card($0.cardId) }, entries: scope)
         Menu {
             facet("Type", any: "Any type", options.types, $filter.type)
             facet("Stage", any: "Any stage", options.stages, $filter.stage)
             facet("Weakness", any: "Any weakness", options.weaknesses, $filter.weakness)
             facet("Rarity", any: "Any rarity", options.rarities, $filter.rarity)
+            facet("Tag", any: "Any tag", options.tags, $filter.tag)
             if filter.isActive {
                 Divider()
                 Button("Clear filters", role: .destructive) { filter = TinFilter() }
@@ -810,7 +812,7 @@ struct GroupDetailView: View {
     /// The entries the filter lets through. Search deliberately bypasses this: "do I own this?"
     /// must not be answered "no" by a filter you forgot was on.
     private func visible(_ entries: [CollectionEntry]) -> [CollectionEntry] {
-        filter.isActive ? entries.filter { filter.matches(card($0.cardId)) } : entries
+        filter.isActive ? entries.filter { filter.admits($0, card: card($0.cardId)) } : entries
     }
 
     /// What Select All ticks and what the summary counts: the cards on screen, so "filter to

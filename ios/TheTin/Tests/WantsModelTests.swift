@@ -213,6 +213,72 @@ final class WantsModelTests: XCTestCase {
         XCTAssertEqual(announced, 0)
     }
 
+    // MARK: Taken off because it went in the tin
+
+    /// Filing a tray takes cards off one at a time. One Undo has to bring all of them back, each
+    /// with the target, notes and hunt it had.
+    func testRemovalsFromOneRunShareOneUndo() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        model.addMany(["c1", "c2", "c3"])
+        model.update("c1") { $0.targetUsd = 25; $0.hunt = Hunt(minCondition: .nm) }
+        let before = model.entries
+
+        model.removeAcquired("c1", named: "One")
+        XCTAssertEqual(model.undoable?.message, "Removed One from your wishlist")
+        model.removeAcquired("ghost", named: "Never wished for")   // no change to the list or the offer
+        model.removeAcquired("c2", named: "Two")
+        XCTAssertEqual(model.wanted, ["c3"])
+        XCTAssertEqual(model.undoable?.message, "Removed 2 cards from your wishlist")
+
+        model.undoRemoval()
+        XCTAssertEqual(model.entries, before)
+        XCTAssertNil(model.undoable)
+    }
+
+    /// A card removed by hand a moment earlier was a separate decision: undoing the tray must not
+    /// bring it back.
+    func testAnAutomaticRemovalDoesNotAdoptAManualOne() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        model.addMany(["c1", "c2"])
+        model.removeOfferingUndo("c1", named: "One")
+        model.removeAcquired("c2", named: "Two")
+        XCTAssertEqual(model.undoable?.message, "Removed Two from your wishlist")
+        model.undoRemoval()
+        XCTAssertEqual(model.wanted, ["c2"])
+    }
+
+    /// The add already had its haptic; a buzz per filed card would be a rattle.
+    func testAnAutomaticRemovalIsSilent() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        model.addMany(["c1"])
+        var flips: [Bool] = []
+        model.onToggled = { flips.append($0) }
+        model.removeAcquired("c1", named: "One")
+        XCTAssertEqual(flips, [])
+    }
+
+    /// Saves are queued and the repository echoes each one. An echo of an older save used to
+    /// replace the list while newer edits were still waiting, so a card removed in a run of quick
+    /// removals came back and was saved again with the next one.
+    func testAnOlderSavesEchoDoesNotBringBackARemovedCard() async {
+        let repo = SlowWantsRepository()
+        let model = WantsModel(repo: repo, uid: "u1")
+        let ids = (0..<8).map { "c\($0)" }
+        model.addMany(ids)
+        for id in ids.dropLast() {
+            model.removeAcquired(id, named: id)
+            try? await Task.sleep(for: .milliseconds(3))   // long enough for an echo to land between
+        }
+        let settled = await eventually { repo.saved.count == ids.count }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(repo.saved.last.map { Set($0.keys) }, ["c7"])
+        for (older, newer) in zip(repo.saved, repo.saved.dropFirst()) {
+            XCTAssertTrue(Set(newer.keys).isSubset(of: older.keys), "a removed card came back")
+        }
+        let shown = await eventually { model.wanted == ["c7"] }
+        XCTAssertTrue(shown)
+    }
+
     /// `WantsModel.persist` writes through an unstructured `Task`, so the repo lands on its own
     /// schedule. These tests used to sleep a fixed 20 ms and assert — which loses the race under
     /// load and made the suite intermittently red (one failure per few full runs, previously
@@ -226,5 +292,22 @@ final class WantsModelTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 2_000_000)
         }
         return condition()
+    }
+}
+
+/// Each save takes a few milliseconds and is then echoed, like a real file under load.
+@MainActor
+private final class SlowWantsRepository: WantsRepository {
+    private(set) var saved: [[String: WantEntry]] = []
+    private var continuations: [AsyncStream<[String: WantEntry]>.Continuation] = []
+
+    nonisolated func stream(uid: String) -> AsyncStream<[String: WantEntry]> {
+        AsyncStream { c in Task { @MainActor in self.continuations.append(c) } }
+    }
+
+    func save(uid: String, entries: [String: WantEntry]) async throws {
+        try? await Task.sleep(for: .milliseconds(5))
+        saved.append(entries)
+        for c in continuations { c.yield(entries) }
     }
 }

@@ -27,7 +27,10 @@ enum CollectionCSV {
                          // amount typed in euros is converted at the saved exchange rate (blank
                          // with no rate), and these keep it exactly as typed, so our own round
                          // trip loses nothing. Blank for an amount typed in dollars.
-                         "amounts_currency", "price_paid_typed", "sold_for_typed"]
+                         "amounts_currency", "price_paid_typed", "sold_for_typed",
+                         // Appended for the same reason. The owner's tags, separated by "; "
+                         // (`CardTags` keeps ";" out of a tag). Blank on sealed rows.
+                         "tags"]
 
     /// ISO 8601 with time, UTC — every exported date column uses this.
     static let iso: ISO8601DateFormatter = {
@@ -75,9 +78,12 @@ enum CollectionCSV {
         guard currency == .eur else { return money(v) }
         return usdPerEur.map { money(v * $0) } ?? ""
     }
-    /// The three trailing columns: currency and the amounts as typed, for a euro-typed record only.
-    private static func typed(_ currency: Currency, paid: Double?, sold: Double?) -> [String] {
-        currency == .eur && (paid != nil || sold != nil) ? ["EUR", money(paid), money(sold)] : ["", "", ""]
+    /// The four trailing columns: currency and the amounts as typed, for a euro-typed record only,
+    /// then the tags.
+    private static func trailing(_ currency: Currency, paid: Double?, sold: Double?,
+                                 tags: CardTags? = nil) -> [String] {
+        let typed = currency == .eur && (paid != nil || sold != nil) ? ["EUR", money(paid), money(sold)] : ["", "", ""]
+        return typed + [tags?.csv ?? ""]
     }
     /// "55/45" — the same rounding `Centering.summary` prints, so the file and the screen never
     /// disagree by a point.
@@ -110,7 +116,8 @@ enum CollectionCSV {
                                               conditions: conditionsByCard[e.cardId] ?? [],
                                               matrix: matrixByCard[e.cardId] ?? [],
                                               gradedByPrinting: gradedByPrintingByCard[e.cardId] ?? [])
-            return [e.cardId, card?.name ?? "", card?.setId ?? "", set?.name ?? "",
+            let row: [String] = [
+                    e.cardId, card?.name ?? "", card?.setId ?? "", set?.name ?? "",
                     card?.number ?? "", card?.rarity ?? "", String(e.qty),
                     e.variant ?? "", e.condition ?? "", e.grade ?? "",
                     dollars(e.pricePaid, e.currencyValue, usdPerEur), date(e.acquiredAt),
@@ -122,7 +129,7 @@ enum CollectionCSV {
                     e.centering.map { pair($0.horizontal) } ?? "",
                     e.centering.map { pair($0.vertical) } ?? "",
                     e.languageValue.stored ?? ""]
-                + typed(e.currencyValue, paid: e.pricePaid, sold: e.soldFor)
+            return row + trailing(e.currencyValue, paid: e.pricePaid, sold: e.soldFor, tags: e.tags)
         }
         return data([header] + rows + sealedRows(sealed, products: sealedProducts, sets: sets,
                                                  usdPerEur: usdPerEur))
@@ -143,7 +150,8 @@ enum CollectionCSV {
             let p = products[s.productId]
             let setId = p?.setId ?? ""
             let value = p?.marketUsd.map { $0 * Double(s.qty) }
-            return ["", p?.name ?? "", setId, sets[setId]?.name ?? "", "", p?.productType ?? "",
+            let row: [String] = [
+                    "", p?.name ?? "", setId, sets[setId]?.name ?? "", "", p?.productType ?? "",
                     String(s.qty), "", "", "",
                     dollars(s.pricePaid, s.currencyValue, usdPerEur), date(s.acquiredAt),
                     s.acquiredFrom ?? "", date(s.addedAt),
@@ -153,7 +161,7 @@ enum CollectionCSV {
                     // A sealed box has no borders to centre, nor a language. Blank, but present:
                     // every row has to be the same width as the header or the file is malformed.
                     "", "", ""]
-                + typed(s.currencyValue, paid: s.pricePaid, sold: s.soldFor)
+            return row + trailing(s.currencyValue, paid: s.pricePaid, sold: s.soldFor)
         }
     }
 

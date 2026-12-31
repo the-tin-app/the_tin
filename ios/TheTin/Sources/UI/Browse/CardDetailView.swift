@@ -641,6 +641,7 @@ struct CardDetailView: View {
                                         Image(systemName: "pencil").font(.caption2).foregroundStyle(.tertiary)
                                     }
                                     paidLine(entry)
+                                    TagLine(tags: entry.tagNames)
                                     if entry.languageValue != .en, !hidesPrices {
                                         // No dollar price for this copy: Cardmarket's, marked.
                                         HStack(spacing: 4) {

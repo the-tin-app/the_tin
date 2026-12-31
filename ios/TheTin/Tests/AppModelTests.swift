@@ -57,6 +57,40 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(try model.store?.cardCount(), 7)
     }
 
+    /// "Remove cards when I add them to my tin", wired end to end: off leaves the wishlist alone,
+    /// on takes the card off and offers it back with everything that was on it.
+    func testAddingAWishedCardLeavesTheWishlistOnlyWhenAsked() async throws {
+        UserDefaults.standard.removeObject(forKey: WishlistAutoRemove.key)
+        defer {
+            UserDefaults.standard.removeObject(forKey: WishlistAutoRemove.key)
+            UserDefaults.standard.removeObject(forKey: "hasCards")
+        }
+        let model = AppModel(remote: try stubRemoteWithFixture(), primarySource: .selfHosted, paths: tempPaths(),
+                             makeRepository: { _ in InMemoryCollectionRepository() },
+                             skipFirebase: true)
+        await model.start()
+        let wants = try XCTUnwrap(model.wants), collection = try XCTUnwrap(model.collection)
+        for _ in 0..<10 { await Task.yield() }
+        wants.addMany(["swsh7-215", "sv1-25"])
+        wants.update("swsh7-215") { $0.targetUsd = 80; $0.notes = "clean corners" }
+        let before = wants.entries
+        func add(_ card: String) async {
+            await collection.saveEntry(CollectionEntry(
+                id: UUID().uuidString, cardId: card, groupId: "", qty: 1, condition: "NM", grade: nil,
+                pricePaid: nil, acquiredAt: nil, acquiredFrom: nil, addedAt: Date()))
+        }
+
+        await add("swsh7-215")
+        XCTAssertEqual(wants.entries, before, "off is the default: owning a card changes nothing")
+
+        UserDefaults.standard.set(true, forKey: WishlistAutoRemove.key)
+        await add("swsh7-215")
+        XCTAssertEqual(wants.wanted, ["sv1-25"])
+        XCTAssertNotNil(wants.undoable)
+        wants.undoRemoval()
+        XCTAssertEqual(wants.entries, before)
+    }
+
     func testFailedManifestOnFirstRunIsRetryable() async throws {
         final class DeadRemote: CatalogRemote {
             func fetchManifest() async throws -> CatalogManifest { throw CatalogError.httpStatus(500) }

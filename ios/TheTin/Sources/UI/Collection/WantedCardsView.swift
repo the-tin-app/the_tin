@@ -19,6 +19,8 @@ struct WantedCardsView: View {
     @State private var sort: WishlistSort = .priority
     @State private var search = ""
     @State private var groupBySet = false
+    /// Off unless the user turns it on: see `WishlistAutoRemove`.
+    @AppStorage(WishlistAutoRemove.key) private var removeWhenAdded = false
     @State private var priorityFilter: WantPriority? = nil   // nil = All priorities
     @State private var editing: CardRecord?
     @State private var printRequest: PrintSheetRequest?
@@ -49,13 +51,22 @@ struct WantedCardsView: View {
     private func priority(_ id: String) -> WantPriority { wants.entries[id]?.priority ?? .normal }
 
     /// Search filter → priority filter → chosen sort.
-    private func displayed(_ r: Resolved) -> [CardRecord] {
+    private func displayed(_ r: Resolved, owned: [String: Int]) -> [CardRecord] {
         var base = search.isEmpty ? r.allCards
             : r.allCards.filter { $0.name.localizedCaseInsensitiveContains(search) }
         if let pf = priorityFilter { base = base.filter { priority($0.id) == pf } }
         return WishlistGrid.sorted(cards: base, entries: wants.entries, prices: r.rawUsd,
                                    eurPrices: r.priceRecords.compactMapValues(\.rawEur),
-                                   setDates: r.setsById.mapValues { $0.releaseDate ?? "" }, by: sort)
+                                   setDates: r.setsById.mapValues { $0.releaseDate ?? "" },
+                                   owned: Set(owned.keys), by: sort)
+    }
+
+    /// Copies in the tin of each card on this list: any printing, condition or language, since a
+    /// wish names a card and none of those.
+    private var ownedCounts: [String: Int] {
+        var out: [String: Int] = [:]
+        for e in collection?.entries ?? [] where wants.isWanted(e.cardId) { out[e.cardId, default: 0] += e.qty }
+        return out
     }
 
     /// What the wishlist would cost at market, in the display currency (raw_eur in euros).
@@ -70,7 +81,8 @@ struct WantedCardsView: View {
 
     var body: some View {
         let r = catalog.resolve(wanted: wants.wanted, store: store)
-        let displayedCards = displayed(r)
+        let owned = ownedCounts
+        let displayedCards = displayed(r, owned: owned)
         Group {
             if r.allCards.isEmpty {
                 ContentUnavailableView {
@@ -82,13 +94,13 @@ struct WantedCardsView: View {
                     Text("Tap the heart on any card to add it here.")
                 }
             } else {
-                List { content(r, displayedCards) }
+                List { content(r, displayedCards, owned: owned) }
                     .listStyle(.plain)
             }
         }
         .searchable(text: $search, prompt: "Search wishlist")
         .toolbar {
-            sortMenu(disabled: r.allCards.isEmpty)
+            sortMenu
             shareMenu(r: r, disabled: r.allCards.isEmpty)
         }
         .fileExporter(isPresented: Binding(get: { exportDoc != nil },
@@ -109,7 +121,7 @@ struct WantedCardsView: View {
         }
     }
 
-    @ViewBuilder private func content(_ r: Resolved, _ cards: [CardRecord]) -> some View {
+    @ViewBuilder private func content(_ r: Resolved, _ cards: [CardRecord], owned: [String: Int]) -> some View {
         // Its own section with no separator, like Movers' header: it is a summary, not a row.
         Section {
             header(r)
@@ -119,7 +131,7 @@ struct WantedCardsView: View {
             let grouped = groupedBySet(cards, setsById: r.setsById)
             ForEach(grouped, id: \.setId) { section in
                 Section {
-                    rows(section.cards, prices: r.priceRecords)
+                    rows(section.cards, prices: r.priceRecords, owned: owned)
                 } header: { sectionHeader(section.name) }
             }
         } else if sort == .priority && priorityFilter == nil {
@@ -129,12 +141,25 @@ struct WantedCardsView: View {
                 let group = cards.filter { priority($0.id) == p }
                 if !group.isEmpty {
                     Section {
-                        rows(group, prices: r.priceRecords)
+                        rows(group, prices: r.priceRecords, owned: owned)
                     } header: { sectionHeader("\(p.label) priority") }
                 }
             }
+        } else if sort == .owned {
+            let have = cards.filter { owned[$0.id] != nil }
+            let missing = cards.filter { owned[$0.id] == nil }
+            if !have.isEmpty {
+                Section {
+                    rows(have, prices: r.priceRecords, owned: owned)
+                } header: { sectionHeader("In your tin") }
+            }
+            if !missing.isEmpty {
+                Section {
+                    rows(missing, prices: r.priceRecords, owned: owned)
+                } header: { sectionHeader("Not in your tin yet") }
+            }
         } else {
-            Section { rows(cards, prices: r.priceRecords) }
+            Section { rows(cards, prices: r.priceRecords, owned: owned) }
         }
     }
 
@@ -169,11 +194,13 @@ struct WantedCardsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func rows(_ cards: [CardRecord], prices: [String: PriceRecord]) -> some View {
+    @ViewBuilder private func rows(_ cards: [CardRecord], prices: [String: PriceRecord],
+                                   owned: [String: Int]) -> some View {
         ForEach(cards) { card in
             NavigationLink(value: CardID(raw: card.id)) {
                 WishlistRow(card: card, price: prices[card.id], entry: wants.entry(card.id),
-                            inCollectedSet: goals?.isCollecting(card.setId) ?? false)
+                            inCollectedSet: goals?.isCollecting(card.setId) ?? false,
+                            owned: owned[card.id] ?? 0)
             }
             // Pin the separator to the row's leading edge. By default it follows the thumbnail, so
             // it starts at a different x depending on whether the card art has loaded yet.
@@ -225,7 +252,7 @@ struct WantedCardsView: View {
         return order.map { ($0, setsById[$0]?.name ?? $0, byId[$0] ?? []) }
     }
 
-    @ToolbarContentBuilder private func sortMenu(disabled: Bool) -> some ToolbarContent {
+    @ToolbarContentBuilder private var sortMenu: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 Picker("Sort", selection: $sort) {
@@ -236,10 +263,16 @@ struct WantedCardsView: View {
                     ForEach(WantPriority.allCases) { Text($0.label).tag(WantPriority?.some($0)) }
                 }
                 Toggle("Group by set", isOn: $groupBySet)
+                Section {
+                    // "When", not "if": it acts as a card goes in, and never sweeps the cards
+                    // already on both lists.
+                    Toggle("Remove cards when I add them to my tin", isOn: $removeWhenAdded)
+                }
             } label: {
                 Label("Sort", systemImage: "arrow.up.arrow.down")
             }
-            .disabled(disabled)
+            // Never disabled: the switch above can empty the wishlist, and has to stay reachable
+            // to be turned off again.
         }
     }
 
@@ -353,6 +386,8 @@ private struct WishlistRow: View {
     /// This card's set is one you're collecting, so it's already tracked in the gap. It stays on
     /// the wishlist (you chose it, and it may carry a target price) but says why it's in both.
     var inCollectedSet: Bool = false
+    /// Copies of this card already in the tin.
+    var owned: Int = 0
 
     private var onSale: Bool { WishlistGrid.isOnSale(card, entry: entry, price: price?.rawUsd, eur: price?.rawEur) }
 
@@ -364,6 +399,11 @@ private struct WishlistRow: View {
                     Text(card.name).lineLimit(1)
                     priorityDot
                     noteGlyph
+                }
+                if owned > 0 {
+                    Text("\(Image(systemName: "checkmark.circle.fill")) In your tin\(owned > 1 ? " ×\(owned)" : "")")
+                        .font(.caption2).foregroundStyle(Color.statusPositive)
+                        .lineLimit(1)
                 }
                 if inCollectedSet {
                     Text("In a set you collect")

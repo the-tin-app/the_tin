@@ -253,6 +253,7 @@ fix that stops the fifth: **one concept, one word, everywhere it appears.**
 | **Hunting** | watching, searching | Wishlist segment: cards you are *actively buying*, with a budget and an eBay search. A hunt runs until switched off. |
 | **Grail** | favourite, top pick | The card you'd most want, whether or not you're buying one now. A priority above High — **not** a hunt. |
 | **Watching** | alerts, notifications | The **news**: what the cards you care about have been doing. Never a list of cards to act on — it links to Hunting, it does not repeat it. |
+| **Tag** | label, marker, category | Your own word on a copy ("OG collection"). A **label** is the printed sticker. Private: never on anything shared. |
 | **For Trade** | spares, duplicates | Copies you've said you'll part with. |
 | **Movers** | trends, gainers | What prices did over the selected window — yours, or the market's. |
 | **The pack** | scanner data, model | The downloadable fingerprint pack the camera scanner needs. |

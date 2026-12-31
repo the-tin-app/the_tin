@@ -78,6 +78,7 @@ struct EntryFormView: View {
     @State private var gradeLabel = ""
     @State private var certNumber = ""
     @State private var note = ""
+    @State private var tags: [String] = []
 
     private var collection: CollectionModel? { app?.collection }
     private var places: [Place] { collection?.places ?? [] }
@@ -94,7 +95,8 @@ struct EntryFormView: View {
          hasAcquiredDate ? acquiredAt.description : "", acquiredFrom, String(forTrade),
          acquiredVia?.rawValue ?? "", photos.all.joined(separator: ","),
          centering?.summary ?? "", placeId, String(inPocket), String(page), String(pocket),
-         grader.rawValue, gradeLabel, certNumber, note, language.rawValue]
+         grader.rawValue, gradeLabel, certNumber, note, language.rawValue,
+         tags.joined(separator: ";")]
     }
     private var isDirty: Bool { snapshot != baseline }
 
@@ -206,6 +208,10 @@ struct EntryFormView: View {
                         Text("A pocket holds one card. Split this stack to file each copy in its own pocket.")
                     }
                 }
+            }
+            Section {
+                TagPickerRow(label: "Tags", known: collection?.usedTags ?? [], selected: $tags,
+                             footer: "Tags are only for you. Links and pages you share never show them.")
             }
             Section("Story") {
                 TextField("Where it came from, why it matters…", text: $note, axis: .vertical)
@@ -456,6 +462,7 @@ struct EntryFormView: View {
             gradeLabel = existing.gradeLabel ?? ""
             certNumber = existing.certNumber ?? ""
             note = existing.note ?? ""
+            tags = existing.tagNames
         } else {
             // New entries default to the tin itself, matching the scanner — filing behind a
             // divider is a choice, never a requirement.
@@ -545,6 +552,7 @@ struct EntryFormView: View {
             }
             let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
             entry.note = trimmedNote.isEmpty ? nil : trimmedNote
+            entry.tags = CardTags.make(tags)
             guard await onSave(entry) else { return }
             if entry.copyLink?.isPublished == true, let collection {
                 Task { await collection.refreshPublishedCopy(id: entry.id) }
