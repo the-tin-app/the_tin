@@ -5,6 +5,7 @@ import { handlePush, type PushEnv } from "./push";
 import type { ApnsEnv } from "./apns";
 import type { LimitEnv } from "./shareLimits";
 import { handleRates, type RatesDeps } from "./rates";
+import { handleCatalogHealth } from "./catalogHealth";
 
 export interface Env extends LimitEnv, SyncEnv, PushEnv, ApnsEnv {
   BUCKET: R2Bucket;
@@ -42,6 +43,8 @@ export async function handle(
   if (new URL(req.url).pathname === "/rates") {
     return handleRates(req, req.headers.get("X-Firebase-AppCheck"), (t) => verify(t, env), ratesDeps());
   }
+  // Is the backup catalog still being refreshed? Public, for the production monitor. See catalogHealth.ts.
+  if (new URL(req.url).pathname === "/health/catalog") return handleCatalogHealth(req, env);
   // Routed before the catalog's GET-only and App-Check-on-everything rules: a share's GET is
   // public by design, and its writes carry their own proof. See share.ts.
   if (new URL(req.url).pathname.startsWith("/share/")) return handleShare(req, env, verify);

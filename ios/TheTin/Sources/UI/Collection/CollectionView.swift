@@ -499,12 +499,14 @@ final class CollectionModel {
                 restoredEntries.append(entry)
             }
         }
-        // `sealed` is passed through UNCHANGED. Undo only ever restores cards and dividers, but
+        // Sealed is passed through UNCHANGED. Undo only ever restores cards and dividers, but
         // `replaceAll` rewrites the whole file — omitting sealed here would make pressing Undo on
-        // a deleted divider silently destroy every sealed product in the tin.
+        // a deleted divider silently destroy every sealed product in the tin. `allSealed`, NOT
+        // `sealed`, for the same reason as `allEntries` above: the owned list leaves out opened
+        // and sold boxes, and passing it erased them.
         await write("undo that") {
             try await repository.replaceAll(groups: restoredGroups, entries: restoredEntries,
-                                            sealed: sealed)
+                                            sealed: allSealed)
         }
     }
 
