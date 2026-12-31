@@ -19,8 +19,10 @@ set -euo pipefail
 
 SCHEME="TheTin"
 IOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ARCHIVE="/tmp/TheTin.xcarchive"
-EXPORT_DIR="/tmp/TheTin-export"
+# Per user: on the Mac mini both the maintainer and the CI runner run this, and neither can replace
+# an archive the other left behind.
+ARCHIVE="/tmp/TheTin-$(id -un).xcarchive"
+EXPORT_DIR="/tmp/TheTin-export-$(id -un)"
 cd "$IOS_DIR"
 
 : "${ASC_ISSUER:?Set ASC_ISSUER (App Store Connect API issuer id)}"
