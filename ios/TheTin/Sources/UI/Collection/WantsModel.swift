@@ -130,9 +130,18 @@ final class WantsModel {
         let entries: [String: WantEntry]
         /// Raised by `removeAcquired`, not by a tap on the wishlist.
         var automatic = false
+        /// The tin's own undo offer (`CollectionModel.UndoableDelete`) this was made together with.
+        var goesWith: UUID? = nil
         /// When this offer lapses — carried on the offer so the toast's countdown bar reads the
         /// truth even if SwiftUI rebuilds the toast mid-window (see `CollectionModel.UndoableDelete`).
         var expiresAt: Date = .distantFuture
+
+        /// Whether this needs a toast of its own while the tin's current offer is `other`. Not when
+        /// it shares that one, nor once that one has gone: it was taken, or lapsed a moment ago.
+        func standsAlone(beside other: UUID?) -> Bool {
+            guard let goesWith else { return true }
+            return other != nil && other != goesWith
+        }
     }
     private(set) var undoable: UndoableRemoval?
 
@@ -164,7 +173,9 @@ final class WantsModel {
     /// Filing a tray calls this once per card, so an offer still standing from the same run grows
     /// instead of being replaced: one Undo brings back every card it took. No haptic, like the
     /// other bulk paths; the add that caused it already had one.
-    func removeAcquired(_ cardId: String, named name: String) {
+    ///
+    /// `goesWith`: the id of the tin's undo offer raised by the same answer, to share its toast.
+    func removeAcquired(_ cardId: String, named name: String, goesWith: UUID? = nil) {
         guard let entry = entries[cardId] else { return }
         let previous = entries
         entries[cardId] = nil
@@ -172,7 +183,7 @@ final class WantsModel {
         gone[cardId] = entry
         offer(UndoableRemoval(message: gone.count == 1 ? "Removed \(name) from your wishlist"
                                                        : "Removed \(gone.count) cards from your wishlist",
-                              entries: gone, automatic: true))
+                              entries: gone, automatic: true, goesWith: goesWith))
         persist(rollbackTo: previous)
     }
 

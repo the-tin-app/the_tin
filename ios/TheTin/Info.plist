@@ -69,5 +69,18 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Divider in The Tin</string>
+			<key>UTTypeIdentifier</key>
+			<string>ai.reyes.thetin.divider</string>
+		</dict>
+	</array>
 </dict>
 </plist>

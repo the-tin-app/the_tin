@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Order, rename and delete dividers, all in one list. Side by side on the Tin tab they can't be
-/// dragged or swiped, and a long press is easy to miss, so this is the way that can be seen.
+/// Order, rename and delete dividers, all in one list. On the Tin tab a long press does all three,
+/// but it is easy to miss and dragging needs a steady hand, so this is the way that can be seen.
 struct ArrangeDividersSheet: View {
     let model: CollectionModel
     @Environment(\.dismiss) private var dismiss

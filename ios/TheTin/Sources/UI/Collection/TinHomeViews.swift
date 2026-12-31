@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// Everywhere the Tin tab leads. The host pushes these (or switches tab), because several of them
-/// sit side by side in one List row, and a row holding several `NavigationLink`s opens them all.
-enum TinRoute: Equatable {
+/// Everywhere the Tin tab leads. The host pushes these (or switches tab), and the tab remembers
+/// which one was tapped so its tile can grow into the screen (`TinZoom`).
+enum TinRoute: Hashable {
     case everything, portfolio, movers
+    /// A divider or a deck box.
     case divider(String)
+    /// A binder or a display case.
+    case binder(String)
     case door(TinDoor)
     case card(CardID)
 }
@@ -158,8 +161,6 @@ struct TinDoorTile: View {
 
     private var tint: Color {
         switch door {
-        case .binders: return .indigo
-        case .displayCases: return .brown
         case .wishlist: return .pink
         case .watching: return .teal
         case .forTrade: return .orange
@@ -194,11 +195,10 @@ struct TinMovesRow: View {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(rows) { row in
                     let record = card(row.cardId)
-                    Button {
-                        // Opens on the printing and condition this move belongs to, as Movers does.
-                        open(CardID(raw: row.cardId,
-                                    highlight: CardHighlight(printing: row.printing, condition: row.condition)))
-                    } label: {
+                    // Opens on the printing and condition this move belongs to, as Movers does.
+                    let id = CardID(raw: row.cardId,
+                                    highlight: CardHighlight(printing: row.printing, condition: row.condition))
+                    Button { open(id) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             CardImageView(card: record, quality: "low")
                             HStack(spacing: 2) {
@@ -216,6 +216,7 @@ struct TinMovesRow: View {
                         .frame(width: min(width, 170))
                     }
                     .pressableTile()
+                    .tinZoomSource(.card(id), cornerRadius: 8)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(spoken(row, name: record?.name ?? row.cardId))
                     .accessibilityAddTraits(.isButton)
@@ -292,6 +293,7 @@ struct TinDropsRow: View {
                         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                     }
                     .pressableTile()
+                    .tinZoomSource(.card(CardID(raw: item.id)))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(item.card.name), \(price(item)), \(note(item))")
                     .accessibilityAddTraits(.isButton)
@@ -311,7 +313,7 @@ struct TinDropsRow: View {
     }
 }
 
-/// The long-press and swipe actions of a divider, said out loud. The same at either width.
+/// The long-press actions of a divider, said out loud. The same at either width.
 struct DividerAccessibility: ViewModifier {
     struct Actions {
         let rename, flip, tradeSheet, delete: () -> Void

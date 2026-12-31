@@ -1,113 +1,78 @@
 import SwiftUI
 
-struct BindersRoute: Hashable {
-    /// Just the display cases, from their own tile on the Tin tab.
-    var casesOnly = false
-}
 struct BinderRoute: Hashable { let id: String }
 /// Someone else's binder, opened from a link.
 struct SharedBinderRoute: Hashable { let list: BinderList }
 
-/// Every binder, as covers on a shelf (#196). Real binders and ones that exist only in the app
-/// stand side by side; what differs is only whether a copy can be filed in a pocket.
-struct BindersView: View {
+/// The binders, or the display cases, on the tin's own screen: side by side under the dividers, with
+/// a "New" at the end (Tomas, 2026-12-31: "it should show under dividers as “Binders” where you can
+/// see them, not as a new screen"). Real binders and ones that exist only in the app stand together;
+/// what differs is only whether a copy can be filed in a pocket.
+///
+/// How one looks is `PlaceTile`; this only lines them up.
+struct PlaceShelf: View {
+    let title: String
+    let places: [Place]
     let model: CollectionModel
     let store: CatalogStore
-    /// Opened from the tin's Display cases tile: cases without the binders, under their own name.
-    var casesOnly = false
-    @State private var creating = false
-    @State private var creatingCase = false
-    @State private var importing = false
-    @State private var editing: Place?
-    @State private var deleting: Place?
+    let open: (String) -> Void
+    let new: () -> Void
+    @Binding var editing: Place?
+    @Binding var deleting: Place?
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 124
 
     var body: some View {
-        let binders = casesOnly ? [] : model.places.binders
-        let cases = model.places.displayCases
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16, alignment: .top)], spacing: 20) {
-                ForEach(binders) { shelved($0) }
-                if !cases.isEmpty {
-                    Section {
-                        ForEach(cases) { shelved($0) }
-                    } header: {
-                        if !casesOnly {
-                            Text("Display cases").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityAddTraits(.isHeader)
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(places) { tile($0).frame(width: min(width, 190)) }
+                    Button(action: new) {
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
+                            .aspectRatio(PlaceTile.ratio, contentMode: .fit)
+                            .overlay { Image(systemName: "plus").font(.title3).foregroundStyle(.secondary) }
+                            .contentShape(Rectangle())
                     }
-                }
-            }
-            .padding()
-            .frame(maxWidth: 900)
-            .frame(maxWidth: .infinity)
-        }
-        .overlay {
-            if casesOnly && cases.isEmpty {
-                ContentUnavailableView {
-                    Label("No display cases yet", systemImage: icon(.display))
-                } description: {
-                    Text("Set one up with the rows and columns of your real case, then choose what stands in each spot.")
-                } actions: {
-                    Button("New display case") { creatingCase = true }.buttonStyle(.borderedProminent)
-                }
-            } else if binders.isEmpty && cases.isEmpty {
-                ContentUnavailableView {
-                    Label("No binders yet", systemImage: "book.closed")
-                } description: {
-                    Text("Lay out a set, a Pokémon or anything you like, page by page. Pockets you can't fill yet show the card that belongs there.")
-                } actions: {
-                    Button("New binder") { creating = true }.buttonStyle(.borderedProminent)
-                    Button("New display case") { creatingCase = true }
-                    Button("Import a list") { importing = true }
+                    .buttonStyle(.plain)
+                    .frame(width: min(width, 190))
+                    .accessibilityLabel(places.first?.isCase == true ? "New display case" : "New binder")
                 }
             }
         }
-        .navigationTitle(casesOnly ? "Display cases" : "Binders")
-        .toolbar {
-            Menu {
-                if !casesOnly {
-                    Button { creating = true } label: { Label("New binder", systemImage: "book.closed") }
-                }
-                Button { creatingCase = true } label: { Label("New display case", systemImage: icon(.display)) }
-                if !casesOnly {
-                    Button { importing = true } label: { Label("Import a list", systemImage: "square.and.arrow.down") }
-                }
-            } label: { Label(casesOnly ? "Add a display case" : "Add a binder", systemImage: "plus") }
-        }
-        .sheet(isPresented: $creating) { BinderEditSheet(model: model, store: store, binder: nil) }
-        .sheet(isPresented: $creatingCase) {
-            NavigationStack { PlaceEditor(model: model, place: nil, newKind: .display) }
-        }
-        .sheet(isPresented: $importing) { BinderImportSheet(model: model, store: store) }
-        .sheet(item: $editing) { place in
-            if place.isCase { NavigationStack { PlaceEditor(model: model, place: place) } }
-            else { BinderEditSheet(model: model, store: store, binder: place) }
-        }
-        .binderDeleteAlert($deleting, model: model)
     }
 
-    private func shelved(_ place: Place) -> some View {
+    private func tile(_ place: Place) -> some View {
         let word = place.kind.label.lowercased()
-        return NavigationLink(value: BinderRoute(id: place.id)) { tile(place) }
-            .buttonStyle(.plain)
+        return Button { open(place.id) } label: { PlaceTile(place: place, model: model, store: store) }
+            .pressableTile()
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
             .contextMenu {
                 Button { editing = place } label: { Label("Edit \(word)", systemImage: "pencil") }
                 Button(role: .destructive) { deleting = place } label: { Label("Delete \(word)", systemImage: "trash") }
             }
+            .tinZoomSource(.binder(place.id), cornerRadius: 8)
     }
+}
 
-    private func tile(_ binder: Place) -> some View {
-        let pockets = BinderPages.pockets(binder, entries: model.entries)
+/// One binder or display case, standing up, with how full it is under it.
+struct PlaceTile: View {
+    static let ratio: CGFloat = 0.78
+    let place: Place
+    let model: CollectionModel
+    let store: CatalogStore
+
+    var body: some View {
+        let pockets = BinderPages.pockets(place, entries: model.entries)
         let detail = Self.detail(pockets)
-        return VStack(spacing: 6) {
-            if binder.isCase { DisplayCaseTile(place: binder, pockets: pockets) }
-            else { SavedBinderCover(binder: binder, store: store) }
+        VStack(spacing: 6) {
+            if place.isCase { DisplayCaseTile(place: place, pockets: pockets) }
+            else { SavedBinderCover(binder: place, store: store) }
             Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(binder.name), \(detail)")
+        .accessibilityLabel("\(place.name), \(detail)")
         .accessibilityAddTraits(.isButton)
     }
 
@@ -116,6 +81,24 @@ struct BindersView: View {
         if let p = BinderPages.progress(pockets) { return "\(p.have) of \(p.planned)" }
         let filed = pockets.filter(\.isFiled).count
         return filed == 0 ? "Empty" : "\(filed) \(filed == 1 ? "card" : "cards")"
+    }
+}
+
+/// Editing and deleting from the shelves. Hung off the screen's root: a sheet attached to a shelf
+/// would go when the shelf scrolls away.
+struct PlaceShelfSheets: ViewModifier {
+    let model: CollectionModel
+    let store: CatalogStore
+    @Binding var editing: Place?
+    @Binding var deleting: Place?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $editing) { place in
+                if place.isCase { NavigationStack { PlaceEditor(model: model, place: place) } }
+                else { BinderEditSheet(model: model, store: store, binder: place) }
+            }
+            .binderDeleteAlert($deleting, model: model)
     }
 }
 
@@ -139,7 +122,7 @@ private struct DisplayCaseTile: View {
             Text(place.name).font(.footnote.weight(.semibold)).lineLimit(1)
         }
         .padding(12)
-        .aspectRatio(0.78, contentMode: .fit)
+        .aspectRatio(PlaceTile.ratio, contentMode: .fit)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
         .accessibilityHidden(true)
     }

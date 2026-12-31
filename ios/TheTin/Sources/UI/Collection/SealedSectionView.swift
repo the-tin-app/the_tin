@@ -7,8 +7,8 @@ import SwiftUI
 /// card you can file — mixing it into a riffle row would have meant either a card-shaped tile with
 /// no card in it, or a divider whose count meant two different things.
 ///
-/// The caller renders these directly into the tin's `List` (not wrapped in a container view), so
-/// each row keeps its own swipe actions — `.swipeActions` only works on a direct child of a List.
+/// The caller renders these directly into the tin's stack, one row per product. A tap edits; a long
+/// press offers Edit and Remove.
 struct SealedSectionHeader: View {
     /// In the display currency: sealed prices are dollars, converted and marked in euros.
     let value: (total: Money, priced: Int, boxes: Int)

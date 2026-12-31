@@ -204,11 +204,14 @@ custom pieces documented here.
 
 ### The Tin Tab
 Two layouts, one choice (`TinLayout`; the More menu and Settings share the setting):
-- **Cards first** (default): your newest cards across the full width, the total, a tile per
-  screen beside the tin, then the dividers two to a row (three on iPad).
+- **Cards first** (default): your newest cards across the full width, the total, a tile each for
+  the wishlist, Watching and For Trade, then the dividers two to a row (three on iPad).
 - **News first**: the total with the week's change, cards that moved, wishlist drops, cards
-  added, then the dividers on one shelf and the tiles. A quiet week, or collecting mode, drops
+  added, then the dividers on one shelf, and the tiles last. A quiet week, or collecting mode, drops
   the sections with nothing to say and gives the dividers their full grid back.
+
+**What you keep cards in is on the tab, not behind it.** Binders, display cases, deck boxes and
+sealed each have a shelf under the dividers, so you see them without opening a screen first.
 
 **Not used, not shown.** Deck boxes, binders, display cases, the wishlist, Watching, For Trade
 and sealed appear with the first thing in them and go with the last (`TinDoors`). Nothing on
@@ -217,9 +220,15 @@ Dividers makes the first of each, and the More menu lists every screen whose til
 
 **One number.** Only the total wears the rounded money face; a divider's value is caption-sized.
 
-Tiles in one List row are `Button`s that go through `TinRoute`, never `NavigationLink`s: a List
-row fires every link inside it. They can't be dragged or swiped either, so order, rename and
-delete also live in `ArrangeDividersSheet`, behind the toolbar's arrows.
+**Hold one thing, lift one thing.** Holding a divider opens its menu; holding and dragging moves
+it, as on the Home Screen (`DividerGrid`). The tab is a `ScrollView`, never a `List`: a List lifts
+the whole row, so holding one divider lit up its neighbour. Order, rename and delete also live in
+`ArrangeDividersSheet`, behind the toolbar's arrows, for anyone who can't or won't drag.
+
+**Screens grow out of what you tapped.** Tiles, dividers, shelves and cards on the tab open with
+the system's zoom transition (`TinZoom`, iOS 18 and later). It's stock motion that says where you
+came from, not a second theatrical moment. Reduce Motion and iOS 17 get the ordinary push, and so
+does a screen opened by a link, which has nothing to grow out of.
 
 ### The Tin Glyph (signature component)
 `TinIcon` / `TinLoadingView`: the hand-drawn tin in Tin Blue → Tin Shadow gradients

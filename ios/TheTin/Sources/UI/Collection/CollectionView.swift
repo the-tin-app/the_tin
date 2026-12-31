@@ -1267,8 +1267,13 @@ enum DividerPalette {
 
 /// The Collection tab: your newest cards, what the tin is worth, the screens beside it, then the
 /// dividers two by two (`TinLayout.cards`), or the week's news before the dividers (`.news`).
-/// What isn't used isn't shown: see `TinDoors`. Long-press a divider for rename, delete and the
-/// rest; the reorder button opens `ArrangeDividersSheet`, which does the same without a long press.
+/// Binders, display cases and deck boxes stand under the dividers. What isn't used isn't shown.
+/// Hold a divider for its menu, or hold and drag to move it (`DividerGrid`); the arrows button opens
+/// `ArrangeDividersSheet`, which does the same without a long press.
+///
+/// A ScrollView, not a List: a List lifts its whole row for a context menu, so holding one of two
+/// dividers side by side lit up both (Tomas, 2026-12-31, on build 67). Search results are still a
+/// List, for their swipe actions.
 struct CollectionView: View {
     /// Where the empty-tin call-to-action routes; the host (MainTabView) switches tabs.
     /// `importCSV` is not a tab — it opens Settings with the file picker already up. It rides on
@@ -1338,6 +1343,12 @@ struct CollectionView: View {
     @State private var binderFill: BinderFillRequest?
     @State private var showingGrading = false
     @State private var tinSheet: TinSheet?
+    /// A binder or display case being edited, or about to be deleted, from its shelf.
+    @State private var editingPlace: Place?
+    @State private var deletingPlace: Place?
+    /// What was tapped, so its screen grows out of it. See `TinZoom`.
+    @State private var zoom = TinZoom()
+    @Namespace private var zoomSpace
     @State private var deletingGroup: CardGroup?
     @State private var searchText = ""
     /// The price date last seen on Watching, driving that row's dot.
@@ -1360,28 +1371,12 @@ struct CollectionView: View {
 
     /// Sheets that make something new or arrange what's there. One at a time, so one `.sheet`.
     private enum TinSheet: String, Identifiable {
-        case deck, binder, displayCase, arrange
+        case deck, binder, displayCase, importBinder, arrange
         var id: String { rawValue }
     }
 
     var body: some View {
-        List {
-            if searchText.isEmpty {
-                if model.catalogUnavailable { catalogNotice.tinRow() }
-                if model.isAwaitingFirstLoad {
-                    loadingRows
-                } else if model.entries.isEmpty {
-                    emptyRows
-                } else if layout == .news {
-                    newsRows
-                } else {
-                    cardsRows
-                }
-            } else {
-                searchResults
-            }
-        }
-        .listStyle(.plain)
+        landing
         .searchable(text: $searchText, prompt: "Search by name, set, or number")
         .printSheetFlow($printRequest)
         .collectionReportFlow(isActive: $showingReport, collection: model, store: store)
@@ -1392,7 +1387,7 @@ struct CollectionView: View {
         // separate `.toolbar` modifiers — these, plus a gear applied by `RootView` — and on
         // iPadOS 18 the gear was dropped rather than collapsed, stranding Settings.
         .toolbar {
-            if model.dividers.count > 1 {
+            if !model.dividers.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { tinSheet = .arrange } label: { Image(systemName: "arrow.up.arrow.down") }
                         .accessibilityLabel("Arrange dividers")
@@ -1418,7 +1413,7 @@ struct CollectionView: View {
                     Menu { newMenuItems } label: { Label("New", systemImage: "plus") }
                     // The screens whose tile is hidden because nothing is in them yet.
                     ForEach(doors.hidden) { door in
-                        Button { open(.door(door)) } label: { Label(door.title, systemImage: door.systemImage) }
+                        Button { zoom.route = nil; open(.door(door)) } label: { Label(door.title, systemImage: door.systemImage) }
                     }
                     Button { showingPlaces = true }
                         label: { Label("Places", systemImage: "books.vertical") }
@@ -1468,10 +1463,12 @@ struct CollectionView: View {
         }
         .navigationDestination(for: PortfolioRoute.self) { route in
             PortfolioView(model: model, groupId: route.groupId)
+                .tinZoomDestination(.portfolio, zoom, in: zoomSpace)
         }
         .navigationDestination(for: String.self) { groupId in
             if let group = model.groups.first(where: { $0.id == groupId }) {
                 GroupDetailView(model: model, group: group, store: store, onGetStarted: onGetStarted)
+                    .tinZoomDestination(.divider(groupId), zoom, in: zoomSpace)
             }
         }
         // The three screens below keep their numbers in collecting mode (#198): a target price is
@@ -1481,15 +1478,18 @@ struct CollectionView: View {
                 WantedView(store: store, wants: wants, collection: model, goals: goals,
                            initialScope: route.scope)
                     .keepsPrices()
+                    .tinZoomDestination(.door(.wishlist), zoom, in: zoomSpace)
             }
         }
         .navigationDestination(for: WatchingRoute.self) { _ in
             if let wants {
                 WatchingView(store: store, wants: wants)
+                    .tinZoomDestination(.door(.watching), zoom, in: zoomSpace)
             }
         }
         .navigationDestination(for: TradeRoute.self) { _ in
             TradeListView(model: model, store: store).keepsPrices()
+                .tinZoomDestination(.door(.forTrade), zoom, in: zoomSpace)
         }
         .navigationDestination(for: SharedWantListRoute.self) { route in
             SharedWantListView(payload: route.payload, store: store, collection: model)
@@ -1504,11 +1504,9 @@ struct CollectionView: View {
                 .keepsPrices()
         }
         .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store, wants: wants) }
-        .navigationDestination(for: BindersRoute.self) { route in
-            BindersView(model: model, store: store, casesOnly: route.casesOnly)
-        }
         .navigationDestination(for: BinderRoute.self) { route in
             BinderPagesView(model: model, store: store, wants: wants, binderId: route.id)
+                .tinZoomDestination(.binder(route.id), zoom, in: zoomSpace)
         }
         .navigationDestination(for: SharedBinderRoute.self) { route in
             SharedBinderView(list: route.list, model: model, store: store)
@@ -1521,6 +1519,7 @@ struct CollectionView: View {
             NavigationStack { DividerSettingsSheet(model: model, store: store, group: req.group) }
         }
         .sheet(item: $tinSheet) { sheetContent($0) }
+        .modifier(PlaceShelfSheets(model: model, store: store, editing: $editingPlace, deleting: $deletingPlace))
         .task(id: dropsKey) {
             if let key = dropsKey { drops = await TinDropItem.load(wishlist: key.wishlist, store: store) }
             else { drops = [] }
@@ -1531,6 +1530,7 @@ struct CollectionView: View {
         .navigationDestination(isPresented: $showingGrading) { GradingTrackerView(model: model, store: store) }
         .navigationDestination(for: TinAllCardsRoute.self) { _ in
             GroupDetailView(model: model, group: nil, store: store, onGetStarted: onGetStarted)
+                .tinZoomDestination(.everything, zoom, in: zoomSpace)
         }
         .sheet(item: $editingEntry) { entry in
             if let card = try? store.card(id: entry.cardId) {
@@ -1560,6 +1560,7 @@ struct CollectionView: View {
                 CardDetailView(model: CardDetailModel(store: store, card: card, history: CatalogPriceHistory(store: store)),
                                store: store, collection: model, wants: wants,
                                highlight: cardID.highlight)
+                    .tinZoomDestination(.card(cardID), zoom, in: zoomSpace)
             }
         }
         .onChange(of: model.catalogGeneration) { searchIndex.clear() }
@@ -1603,11 +1604,42 @@ struct CollectionView: View {
 
     // MARK: The two layouts
 
+    /// The tab itself, with the search results laid over it. Over, not instead: the field keeps its
+    /// keyboard and the tab is where you left it when the search is cleared.
+    private var landing: some View {
+        let searching = !searchText.isEmpty
+        return ScrollView {
+            LazyVStack(spacing: 0) {
+                if model.catalogUnavailable { catalogNotice.tinRow() }
+                if model.isAwaitingFirstLoad {
+                    loadingRows
+                } else if model.entries.isEmpty {
+                    emptyRows
+                } else if layout == .news {
+                    newsRows
+                } else {
+                    cardsRows
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .environment(\.tinZoomNamespace, zoomSpace)
+        .onAppear { zoom.route = nil }   // back from a screen: the next one may be opened by a link
+        .accessibilityHidden(searching)
+        .overlay {
+            if searching { List { searchResults }.listStyle(.plain) }
+        }
+    }
+
+    /// Opens a screen out of the thing that was tapped.
+    private func go(_ route: TinRoute) {
+        zoom.route = route
+        open(route)
+    }
+
     private var doors: TinDoors {
-        TinDoors(binders: model.places.binders.count,
-                 displayCases: model.places.displayCases.count,
-                 // One number for both kinds of wanting: sets you're completing and single cards.
-                 wishlist: (wants?.wanted.count ?? 0) + (goals?.setIds.count ?? 0),
+        // One number for both kinds of wanting: sets you're completing and single cards.
+        TinDoors(wishlist: (wants?.wanted.count ?? 0) + (goals?.setIds.count ?? 0),
                  wishlistCards: wants?.wanted.count ?? 0,
                  forTrade: model.tradeEntries.count,
                  hidesPrices: hidesPrices)
@@ -1621,8 +1653,7 @@ struct CollectionView: View {
         doorRows
         dividersTitle.tinRow()
         dividerRows
-        deckSection
-        sealedSection
+        underDividers
     }
 
     /// News first: what changed this week, then the same tin. With nothing to report, or prices
@@ -1636,23 +1667,22 @@ struct CollectionView: View {
         if !moves.isEmpty {
             TinSectionTitle(title: "Moved this week") { Button("Movers") { open(.movers) }.buttonStyle(.borderless) }
                 .tinRow()
-            TinMovesRow(rows: moves, card: { searchIndex.card(id: $0, store: store) }, open: { open(.card($0)) })
+            TinMovesRow(rows: moves, card: { searchIndex.card(id: $0, store: store) }, open: { go(.card($0)) })
                 .tinRow()
         }
         if !drops.isEmpty {
             TinSectionTitle(title: "Wishlist drops") {
-                Button("Watching") { open(.door(.watching)) }.buttonStyle(.borderless)
+                Button("Watching") { go(.door(.watching)) }.buttonStyle(.borderless)
             }
             .tinRow()
-            TinDropsRow(items: drops, open: { open(.card($0)) }).tinRow()
+            TinDropsRow(items: drops, open: { go(.card($0)) }).tinRow()
         }
         TinSectionTitle(title: added.isEmpty ? "Newest cards" : "Added this week") { everythingButton }.tinRow()
         spreadRow(added.isEmpty ? model.allOwnedEntries : added, slots: 6, fraction: 0.18)
         dividersTitle.tinRow()
         if moves.isEmpty && drops.isEmpty { dividerRows } else { dividerShelf }
+        underDividers
         doorRows
-        deckSection
-        sealedSection
     }
 
     /// NOT `emptyTin`: until the stream delivers we don't know the tin is empty, and telling
@@ -1681,23 +1711,38 @@ struct CollectionView: View {
     /// planned before the first card is in the tin.
     @ViewBuilder private var emptyRows: some View {
         emptyTin.tinRow()
-        ForEach(model.dividers) { group in
-            wideDivider(group).tinRow()
-        }
-        deckSection
-        sealedSection
+        dividerRows
+        underDividers
         doorRows
     }
 
     // MARK: Pieces
 
+    /// Everything else you keep cards in, each kind on its own shelf and only once there is one.
+    @ViewBuilder private var underDividers: some View {
+        placeShelf("Binders", model.places.binders, new: .binder)
+        placeShelf("Display cases", model.places.displayCases, new: .displayCase)
+        deckSection
+        sealedSection
+    }
+
+    @ViewBuilder private func placeShelf(_ title: String, _ places: [Place], new sheet: TinSheet) -> some View {
+        if !places.isEmpty {
+            PlaceShelf(title: title, places: places, model: model, store: store,
+                       open: { go(.binder($0)) }, new: { tinSheet = sheet },
+                       editing: $editingPlace, deleting: $deletingPlace)
+                .tinRow()
+        }
+    }
+
     /// The newest cards, as wide as the screen. Opens Everything, which it is the front of.
     private func spreadRow(_ entries: [CollectionEntry], slots: Int, fraction: CGFloat) -> some View {
-        Button { open(.everything) } label: {
+        Button { go(.everything) } label: {
             CardSpreadView(cards: riffleCards(entries, limit: slots), slots: slots, fraction: fraction)
                 .contentShape(Rectangle())
         }
         .pressableTile()
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12))
         .contextMenu {
             Button { openPager?(nil) } label: { Label("Flip through cards", systemImage: "rectangle.stack") }
         }
@@ -1706,11 +1751,12 @@ struct CollectionView: View {
         .accessibilityHint("Shows every card in your tin")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: "Flip through cards") { openPager?(nil) }
+        .tinZoomSource(.everything)
         .tinRow()
     }
 
     private var everythingButton: some View {
-        Button { open(.everything) } label: {
+        Button { go(.everything) } label: {
             HStack(spacing: 4) {
                 Text("Everything")
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
@@ -1768,7 +1814,7 @@ struct CollectionView: View {
             let total = v.total + model.sealedValue.total
             let ctx = MoneyContext.current
             let fraction = MoneyFormat.compactFraction(total)
-            Button { open(.portfolio) } label: {
+            Button { go(.portfolio) } label: {
                 HStack(spacing: 4) {
                     Text(ctx.text(total, fraction: fraction))
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
@@ -1782,6 +1828,7 @@ struct CollectionView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Tin value, \(ctx.spoken(total, fraction: 0))")
             .accessibilityHint("Shows portfolio value history")
+            .tinZoomSource(.portfolio, cornerRadius: 8)
         }
     }
 
@@ -1827,12 +1874,13 @@ struct CollectionView: View {
         ForEach(rows, id: \.first) { row in
             HStack(alignment: .top, spacing: 8) {
                 ForEach(row) { door in
-                    Button { open(.door(door)) } label: {
+                    Button { go(.door(door)) } label: {
                         TinDoorTile(door: door, count: doors.count(door),
                                     dot: door == .watching && WatchingModel.hasUnseen(
                                         asOf: model.priceAsOf, lastSeen: watchingLastSeenAsOf))
                     }
                     .pressableTile()
+                    .tinZoomSource(.door(door))
                 }
             }
             .tinRow()
@@ -1863,6 +1911,8 @@ struct CollectionView: View {
             label: { Label("New deck box", systemImage: "rectangle.portrait.on.rectangle.portrait") }
         Button { tinSheet = .binder } label: { Label("New binder", systemImage: "book.closed") }
         Button { tinSheet = .displayCase } label: { Label("New display case", systemImage: icon(.display)) }
+        Button { tinSheet = .importBinder }
+            label: { Label("Binder from a list…", systemImage: "square.and.arrow.down") }
     }
 
     /// Cards first or news first. The same choice is in Settings.
@@ -1880,6 +1930,7 @@ struct CollectionView: View {
         case .deck: DeckEditSheet(model: model, store: store, deck: nil)
         case .binder: BinderEditSheet(model: model, store: store, binder: nil)
         case .displayCase: NavigationStack { PlaceEditor(model: model, place: nil, newKind: .display) }
+        case .importBinder: BinderImportSheet(model: model, store: store)
         case .arrange: ArrangeDividersSheet(model: model)
         }
     }
@@ -1959,40 +2010,44 @@ struct CollectionView: View {
     /// and at accessibility type sizes they all do.
     @ViewBuilder private var dividerRows: some View {
         let groups = model.dividers
-        if groups.count == 1 || dynamicTypeSize.isAccessibilitySize {
-            ForEach(groups) { wideDivider($0).tinRow() }
-        } else {
-            let columns = widthClass == .regular ? 3 : 2
-            ForEach(groups.chunked(into: columns), id: \.first?.id) { row in
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(row) { dividerCell($0).frame(maxWidth: .infinity) }
-                    ForEach(row.count..<columns, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-                }
+        if !groups.isEmpty {
+            let wide = groups.count == 1 || dynamicTypeSize.isAccessibilitySize
+            DividerGrid(groups: groups, columns: wide ? 1 : (widthClass == .regular ? 3 : 2),
+                        reorder: { await model.reorderGroups(ids: $0) }) { dividerCell($0, wide: wide) }
                 .tinRow()
-            }
         }
     }
 
     /// The dividers on one line, when the week's news has taken the room above them.
-    private var dividerShelf: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 10) {
-                ForEach(model.dividers) { dividerCell($0).frame(width: 160) }
+    @ViewBuilder private var dividerShelf: some View {
+        let groups = model.dividers
+        if !groups.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                DividerGrid(groups: groups, columns: groups.count, cellWidth: 160,
+                            reorder: { await model.reorderGroups(ids: $0) }) { dividerCell($0, wide: false) }
             }
+            .tinRow()
         }
-        .tinRow()
     }
 
-    private func dividerCell(_ group: CardGroup) -> some View {
+    /// One divider: half the width beside another, or the full-width tray (`TinRiffleRow`).
+    private func dividerCell(_ group: CardGroup, wide: Bool) -> some View {
         let entries = newestFirst(group)
-        return Button { open(.divider(group.id)) } label: {
-            DividerCell(name: group.name, color: DividerPalette.color(for: group.id),
-                        cards: riffleCards(entries, limit: 5), count: entries.cardCount,
-                        value: model.groupValue(group.id).total)
+        let color = DividerPalette.color(for: group.id), value = model.groupValue(group.id).total
+        return Button { go(.divider(group.id)) } label: {
+            if wide {
+                TinRiffleRow(name: group.name, color: color, cards: riffleCards(entries, limit: Self.riffleLimit),
+                             count: entries.cardCount, value: value)
+            } else {
+                DividerCell(name: group.name, color: color, cards: riffleCards(entries, limit: 5),
+                            count: entries.cardCount, value: value)
+            }
         }
         .pressableTile()
+        .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 12))
         .contextMenu { dividerMenu(group, entries) }
         .modifier(DividerAccessibility(actions: spokenActions(group, entries)))
+        .tinZoomSource(.divider(group.id))
     }
 
     private func newestFirst(_ group: CardGroup) -> [CollectionEntry] {
@@ -2017,7 +2072,7 @@ struct CollectionView: View {
             label: { Label("Delete divider", systemImage: "trash") }
     }
 
-    /// A divider is one flattened VoiceOver element, so the menu and swipe actions need explicit
+    /// A divider is one flattened VoiceOver element, so the menu needs explicit
     /// mirrors (activate = open, as sighted tap).
     private func spokenActions(_ group: CardGroup, _ entries: [CollectionEntry]) -> DividerAccessibility.Actions {
         .init(rename: { renamingGroup = group },
@@ -2026,36 +2081,6 @@ struct CollectionView: View {
                   if !entries.isEmpty { printRequest = PrintSheet.tradeRequest(group: group, model: model, store: store) }
               },
               delete: { deletingGroup = group })
-    }
-
-    /// One divider across the whole width, the way every divider looked before 1.0.9. It is
-    /// a List row of its own, so it keeps its swipe actions.
-    private func wideDivider(_ group: CardGroup) -> some View {
-        let entries = newestFirst(group)
-        return TinRiffleRow(name: group.name, color: DividerPalette.color(for: group.id),
-                            cards: riffleCards(entries, limit: Self.riffleLimit), count: entries.cardCount,
-                            value: model.groupValue(group.id).total)
-            .background(navLink(group.id))
-            .contextMenu { dividerMenu(group, entries) }
-            // The context menu is invisible until long-pressed; swipe actions are the
-            // discoverable path to the same Rename/Delete (delete still confirms).
-            .swipeActions(edge: .trailing) {
-                // Tinted, NOT `role: .destructive`. The role makes SwiftUI animate the row out
-                // the instant you tap — as if it were already gone — and the row then springs
-                // back when the confirmation appears, so the list showed a deletion that hadn't
-                // happened yet (reported 2026-07-27). Nothing here deletes without confirming.
-                Button { deletingGroup = group }
-                    label: { Label("Delete", systemImage: "trash") }
-                    .tint(.red)
-                Button { renamingGroup = group } label: { Label("Rename", systemImage: "pencil") }
-            }
-            .modifier(DividerAccessibility(actions: spokenActions(group, entries)))
-    }
-
-    /// Invisible NavigationLink behind a custom row — keeps the tap-to-push without List's
-    /// trailing disclosure chevron cutting into the riffle.
-    private func navLink<V: Hashable>(_ value: V) -> some View {
-        NavigationLink(value: value) { EmptyView() }.opacity(0)
     }
 
     /// The distinct cards a row spreads, newest first. Reads through `searchIndex`'s card cache —
@@ -2090,13 +2115,12 @@ struct CollectionView: View {
     /// the sealed section below gives; the first is made from the More menu or a card's own screen.
     @ViewBuilder private var deckSection: some View {
         if !model.decks.isEmpty {
-            DeckBoxRow(model: model, store: store, open: { app?.openPinned(.divider($0)) },
+            DeckBoxRow(model: model, store: store, open: { go(.divider($0)) },
                        new: { tinSheet = .deck }).tinRow()
         }
     }
 
-    /// Sealed products you own, as a section beside the dividers. Rendered straight into the List
-    /// (not wrapped in a container) so each row keeps its own swipe actions.
+    /// Sealed products you own, as a section under the dividers.
     ///
     /// Hidden entirely when empty — an empty section advertising a feature you aren't using is
     /// noise, and sealed is a feature most collectors will never touch.
@@ -2108,15 +2132,11 @@ struct CollectionView: View {
                     .tinRow()
                     .contentShape(Rectangle())
                     .onTapGesture { editingSealed = entry }
-                    // Reveal-then-tap IS the confirmation, and no full swipe, so it can't fire by
-                    // accident — the same rule the tin's card rows follow.
-                    .swipeActions(allowsFullSwipe: false) {
-                        Button("Remove", role: .destructive) {
-                            Task { await model.deleteSealed(id: entry.id) }
-                        }
-                    }
-                    .swipeActions(edge: .leading) {
+                    // Hold-then-tap IS the confirmation, as reveal-then-tap is on the card rows.
+                    .contextMenu {
                         Button { editingSealed = entry } label: { Label("Edit", systemImage: "pencil") }
+                        Button(role: .destructive) { Task { await model.deleteSealed(id: entry.id) } }
+                            label: { Label("Remove", systemImage: "trash") }
                     }
                     .accessibilityAction(named: "Edit") { editingSealed = entry }
                     .accessibilityAction(named: "Remove") {
@@ -2189,7 +2209,7 @@ struct CollectionView: View {
 }
 
 private extension View {
-    /// Strip List chrome so riffle rows read as trays in the tin, not table cells.
+    /// One row of the tab, with its margins.
     ///
     /// Capped and re-centred, the same way card detail caps its art. Uncapped, an iPad stretches
     /// every tray to ~1000pt while the card spread still occupies ~220pt of it — a very wide,
@@ -2203,9 +2223,7 @@ private extension View {
     func tinRow() -> some View {
         self.frame(maxWidth: 700, alignment: .leading)
             .frame(maxWidth: .infinity)
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .padding(.horizontal, 16).padding(.vertical, 6)
     }
 }
 

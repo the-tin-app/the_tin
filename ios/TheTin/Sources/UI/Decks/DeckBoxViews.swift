@@ -59,7 +59,7 @@ struct DeckBoxFront: View {
 
 /// The deck boxes on the tin's own screen, side by side, with "New deck box" at the end.
 ///
-/// Buttons, not links: a List row with several navigation links in it opens all of them at once.
+/// Buttons, not links, so the tin can remember which one was tapped (`TinZoom`).
 struct DeckBoxRow: View {
     let model: CollectionModel
     let store: CatalogStore
@@ -86,6 +86,7 @@ struct DeckBoxRow: View {
                             .frame(width: min(width, 180))
                         }
                         .buttonStyle(.plain)
+                        .tinZoomSource(.divider(deck.id))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(deck.name), deck box, \(count(deck)) of \(Deck.size) cards")
                         .accessibilityAddTraits(.isButton)

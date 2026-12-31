@@ -332,8 +332,7 @@ private struct MainTabView: View {
         case .movers: selection = .movers
         case .divider(let id): tinPath.append(id)
         case .card(let card): tinPath.append(card)
-        case .door(.binders): tinPath.append(BindersRoute())
-        case .door(.displayCases): tinPath.append(BindersRoute(casesOnly: true))
+        case .binder(let id): tinPath.append(BinderRoute(id: id))
         case .door(.wishlist): tinPath.append(WantedRoute())
         case .door(.watching): tinPath.append(WatchingRoute())
         case .door(.forTrade): tinPath.append(TradeRoute())
@@ -464,12 +463,17 @@ private struct AppToasts: ViewModifier {
                         .transition(toastTransition)
                     }
                     if let collection = model.collection, let undoable = collection.undoable {
-                        UndoToast(undoable: undoable.offer) {
+                        // Both answers on the "Just added" sheet are one thing the owner did, so
+                        // they get one toast and one Undo.
+                        let along = model.wants?.undoable.flatMap { $0.goesWith == undoable.id ? $0 : nil }
+                        UndoToast(undoable: undoable.offer(with: along)) {
+                            if along != nil { model.wants?.undoRemoval() }
                             Task { await collection.undoLastDelete() }
                         }
                         .transition(toastTransition)
                     }
-                    if let wants = model.wants, let undoable = wants.undoable {
+                    if let wants = model.wants, let undoable = wants.undoable,
+                       undoable.standsAlone(beside: model.collection?.undoable?.id) {
                         UndoToast(undoable: undoable.offer) {
                             withAnimation(reduceMotion ? nil : .snappy) { wants.undoRemoval() }
                         }
@@ -625,7 +629,11 @@ private struct UndoOffer: Equatable {
 }
 
 private extension CollectionModel.UndoableDelete {
-    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt) }
+    /// `removal`: a wishlist removal made in the same go, undone with this.
+    func offer(with removal: WantsModel.UndoableRemoval?) -> UndoOffer {
+        UndoOffer(id: id, message: ([message] + (removal.map { [$0.message] } ?? [])).joined(separator: ". "),
+                  expiresAt: expiresAt)
+    }
 }
 
 private extension WantsModel.UndoableRemoval {
@@ -638,15 +646,19 @@ private struct UndoToast: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let undoable: UndoOffer
     let onUndo: () -> Void
-    /// Share of the undo window still left, 1 → 0. Drives the countdown bar.
-    @State private var remaining: CGFloat = 1
+
+    /// Share of the undo window still left, 1 → 0.
+    private func remaining(at now: Date) -> CGFloat {
+        let left = undoable.expiresAt.timeIntervalSince(now) / CollectionModel.undoWindowSeconds
+        return CGFloat(min(1, max(0, left)))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(undoable.message)
                     .font(.subheadline)
-                    .lineLimit(2)
+                    .lineLimit(3)
                 Spacer(minLength: 8)
                 Button("Undo", action: onUndo)
                     .font(.subheadline.weight(.semibold))
@@ -655,27 +667,23 @@ private struct UndoToast: View {
             // How long you have left. The offer used to vanish with no warning, so the only way
             // to learn the window was to miss it.
             //
-            // Driven off `undoable.expiresAt`, not a local timer: if SwiftUI rebuilds this toast
-            // mid-window the bar picks up where the clock actually is instead of restarting full.
+            // Read off the clock on every frame, never an animation started once: one started while a
+            // sheet was still leaving, or in the same update as the toast's own entrance, was lost and
+            // the bar never showed (build 67). It isn't gated on Reduce Motion: this is the state
+            // itself, not decoration, and freezing it would leave a bar that lies.
             // A scaled Capsule rather than ProgressView so it reads as a depleting bar, not a
             // task that's loading.
-            Capsule()
-                .fill(.tint)
+            TimelineView(.animation) { clock in
+                Capsule()
+                    .fill(.tint)
+                    .scaleEffect(x: remaining(at: clock.date), y: 1, anchor: .leading)
+            }
                 .frame(height: 3)
-                .scaleEffect(x: remaining, y: 1, anchor: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)   // the label below already says undo is available
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        // Not gated on Reduce Motion: this is the state itself, not decoration. A 3pt bar
-        // shrinking is not the kind of motion that setting exists to suppress, and freezing it
-        // would leave a bar that lies about how long is left.
-        .task(id: undoable.id) {
-            let left = max(0, undoable.expiresAt.timeIntervalSinceNow)
-            remaining = CGFloat(left / CollectionModel.undoWindowSeconds)
-            withAnimation(.linear(duration: left)) { remaining = 0 }
-        }
         // Flat Tin Rule: chrome earns separation from a system material, never a shadow.
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal, 12)

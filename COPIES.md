@@ -373,7 +373,7 @@ to put there, basically a binder with just one page as a row x column."
   "here without a spot"; one tap puts them in the empty spots (`DisplayCase.fill`), with Undo.
 - **Going back to 1.0.8:** it lists the cards as before. As with binders, its first save drops the
   plan; editing a copy there keeps it in the case but forgets its spot.
-- **Where:** Tin → Binders (under the binders) and Tin → More → Places.
+- **Where:** the Tin tab, on their own shelf under the binders, and Tin → More → Places.
 
 ## Questions after a card is added (2026-12-31, 1.0.9)
 
@@ -392,7 +392,8 @@ have this card … to go into binder A page 3 column A row B, is that where you 
   form already said which pocket, or that the card is kept somewhere else, and never for a binder
   that's only in the app, where nothing is put.
 - **Yes** files the copy as the pocket sheet does (a stack splits), without a "moved" line in its
-  history. Both answers can be undone.
+  history. Both answers can be undone: yes to both raises one toast with one Undo that takes back
+  both, since they were given together (`UndoableRemoval.goesWith`).
 
 ## Card languages (2026-12-26, 1.0.8)
 

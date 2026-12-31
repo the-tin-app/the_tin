@@ -107,6 +107,11 @@ targets:
         # overwrites it. Bump MARKETING_VERSION above; this carries it through.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         UILaunchScreen: {}
+        # A divider being dragged to a new spot on the Tin tab. Never leaves the app.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: ai.reyes.thetin.divider
+            UTTypeDescription: Divider in The Tin
+            UTTypeConformsTo: [public.data]
         # Lets a .csv be sent to The Tin from Files, AirDrop or a share sheet. Without this the
         # app declares no document types at all, so a exported collection showed "no apps
         # available" on the receiving device (2026-07-27). Viewer/Alternate: we read a CSV and

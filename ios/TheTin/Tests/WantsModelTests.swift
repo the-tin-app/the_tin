@@ -235,6 +235,25 @@ final class WantsModelTests: XCTestCase {
         XCTAssertNil(model.undoable)
     }
 
+    /// A yes to both questions on the "Just added" sheet raises two offers and one toast.
+    func testARemovalMadeWithAFilingSharesItsToast() {
+        let model = WantsModel(repo: InMemoryWantsRepository(), uid: "u1")
+        model.addMany(["c1", "c2"])
+        let filing = UUID()
+        model.removeAcquired("c1", named: "One", goesWith: filing)
+        model.removeAcquired("c2", named: "Two", goesWith: filing)
+        guard let offer = model.undoable else { return XCTFail("no offer") }
+        XCTAssertEqual(offer.goesWith, filing)
+        XCTAssertEqual(offer.entries.count, 2)
+        XCTAssertFalse(offer.standsAlone(beside: filing), "on the filing's toast")
+        XCTAssertFalse(offer.standsAlone(beside: nil), "it lapsed a moment before; no second toast for a blink")
+        XCTAssertTrue(offer.standsAlone(beside: UUID()), "another delete took the filing's place")
+
+        model.undoRemoval()
+        model.removeAcquired("c1", named: "One")
+        XCTAssertEqual(model.undoable?.standsAlone(beside: filing), true, "nothing to share with")
+    }
+
     /// A card removed by hand a moment earlier was a separate decision: undoing the tray must not
     /// bring it back.
     func testAnAutomaticRemovalDoesNotAdoptAManualOne() {

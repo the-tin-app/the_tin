@@ -18,20 +18,17 @@ final class TinHomeTests: XCTestCase {
     func testANewTinHasNoTilesButEveryScreenIsInTheMenu() {
         let doors = TinDoors()
         XCTAssertEqual(doors.shown, [])
-        XCTAssertEqual(doors.hidden, [.binders, .displayCases, .wishlist, .forTrade])
+        XCTAssertEqual(doors.hidden, [.wishlist, .forTrade])
         XCTAssertEqual(TinDoors.rows(doors.shown), [])
     }
 
     func testTheFirstOfAThingBringsItsTile() {
-        XCTAssertEqual(TinDoors(binders: 1).shown, [.binders])
-        XCTAssertEqual(TinDoors(displayCases: 1).shown, [.displayCases])
         XCTAssertEqual(TinDoors(forTrade: 1).shown, [.forTrade])
         XCTAssertEqual(TinDoors(wishlist: 1, wishlistCards: 1).shown, [.wishlist, .watching])
     }
 
     func testEveryDoorIsShownOrListedExceptWatchingWithNothingToWatch() {
-        for doors in [TinDoors(), TinDoors(binders: 2, forTrade: 5),
-                      TinDoors(binders: 1, displayCases: 1, wishlist: 3, wishlistCards: 2, forTrade: 1)] {
+        for doors in [TinDoors(), TinDoors(forTrade: 5), TinDoors(wishlist: 3, wishlistCards: 2, forTrade: 1)] {
             var all = Set(doors.shown + doors.hidden)
             all.insert(.watching)
             XCTAssertEqual(all, Set(TinDoor.allCases))
@@ -46,16 +43,60 @@ final class TinHomeTests: XCTestCase {
     }
 
     func testCounts() {
-        let doors = TinDoors(binders: 2, displayCases: 1, wishlist: 74, wishlistCards: 72, forTrade: 9)
-        XCTAssertEqual(TinDoor.allCases.map(doors.count), [2, 1, 74, nil, 9])
+        let doors = TinDoors(wishlist: 74, wishlistCards: 72, forTrade: 9)
+        XCTAssertEqual(TinDoor.allCases.map(doors.count), [74, nil, 9])
     }
 
     func testTileRows() {
-        XCTAssertEqual(TinDoors.rows([.binders, .wishlist, .watching, .forTrade]).map(\.count), [4])
-        XCTAssertEqual(TinDoors.rows(TinDoor.allCases).map(\.count), [3, 2])
-        XCTAssertEqual(TinDoors.rows([.binders, .displayCases, .wishlist, .watching]).map(\.count), [2, 2])
-        XCTAssertEqual(TinDoors.rows([.displayCases]).map(\.count), [1])
-        XCTAssertEqual(TinDoors.rows([.binders, .wishlist], largeType: true).map(\.count), [1, 1])
+        XCTAssertEqual(TinDoors.rows(TinDoor.allCases).map(\.count), [3])
+        XCTAssertEqual(TinDoors.rows([.wishlist, .forTrade], largeType: true).map(\.count), [1, 1])
+    }
+
+    // MARK: Dragging a divider
+
+    private func place(_ x: Double, _ y: Double, count: Int, columns: Int) -> Int {
+        DividerOrder.index(x: x, y: y, width: 300, height: 300, count: count, columns: columns)
+    }
+
+    func testAPointInTheGridIsAPlaceInTheOrder() {
+        // Five dividers, two to a row: rows are 100 high and columns 150 wide.
+        XCTAssertEqual(place(10, 10, count: 5, columns: 2), 0)
+        XCTAssertEqual(place(290, 10, count: 5, columns: 2), 1)
+        XCTAssertEqual(place(10, 150, count: 5, columns: 2), 2)
+        XCTAssertEqual(place(10, 290, count: 5, columns: 2), 4)
+        XCTAssertEqual(place(290, 290, count: 5, columns: 2), 4, "the empty corner is the end")
+        // One shelf, and one column.
+        XCTAssertEqual(place(299, 40, count: 3, columns: 3), 2)
+        XCTAssertEqual(place(150, 299, count: 3, columns: 1), 2)
+    }
+
+    func testAPointOutsideTheGridStaysInTheOrder() {
+        XCTAssertEqual(place(-20, -20, count: 5, columns: 2), 0)
+        XCTAssertEqual(place(900, 900, count: 5, columns: 2), 4)
+        XCTAssertEqual(DividerOrder.index(x: 5, y: 5, width: 0, height: 0, count: 5, columns: 2), 0)
+        XCTAssertEqual(place(5, 5, count: 0, columns: 2), 0)
+    }
+
+    func testMovingADividerKeepsTheOthersInOrder() {
+        let ids = ["a", "b", "c", "d"]
+        XCTAssertEqual(DividerOrder.moving("a", to: 2, in: ids), ["b", "c", "a", "d"])
+        XCTAssertEqual(DividerOrder.moving("d", to: 0, in: ids), ["d", "a", "b", "c"])
+        XCTAssertEqual(DividerOrder.moving("b", to: 1, in: ids), ids)
+        XCTAssertEqual(DividerOrder.moving("a", to: 9, in: ids), ["b", "c", "d", "a"])
+        XCTAssertEqual(DividerOrder.moving("gone", to: 1, in: ids), ids)
+    }
+
+    /// The finger stays put while the others make room; the order must settle, not flicker.
+    func testHoldingStillSettles() {
+        let ids = ["a", "b", "c", "d", "e"]
+        for x in stride(from: 5.0, to: 300, by: 45) {
+            for y in stride(from: 5.0, to: 300, by: 45) {
+                let index = place(x, y, count: ids.count, columns: 2)
+                let once = DividerOrder.moving("c", to: index, in: ids)
+                XCTAssertEqual(DividerOrder.moving("c", to: index, in: once), once)
+                XCTAssertEqual(once.firstIndex(of: "c"), index)
+            }
+        }
     }
 
     // MARK: News

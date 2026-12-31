@@ -55,17 +55,28 @@ struct AddedCardPrompt: ViewModifier {
     private func apply() {
         let given = answer
         answer = AddedCardAnswer()
-        for id in given.remove { app.wants?.removeAcquired(id, named: (try? store.card(id: id))?.name ?? "that card") }
-        guard !given.file.isEmpty else { return }
-        let filing = AddedCardQuestions.file(given.file, places: collection.places, entries: collection.allEntries)
+        // In a task of its own, not inside the sheet's dismissal, where a toast's entrance can be lost.
+        Task {
+            let filed = await file(given.file)
+            for id in given.remove { app.wants?.removeAcquired(id, named: name(id), goesWith: filed) }
+        }
+    }
+
+    /// File the copies, and return the undo offer that raised so the wishlist's can join it.
+    private func file(_ answers: [(entryId: String, spot: AddedCardQuestions.Spot)]) async -> UUID? {
+        let filing = AddedCardQuestions.file(answers, places: collection.places, entries: collection.allEntries)
+        guard !filing.isEmpty else { return nil }
         let filed = filing.changed.filter { $0.place?.pocket != nil }
         let message = if filed.count == 1, let copy = filed.first {
-            "Filed \((try? store.card(id: copy.cardId))?.name ?? "the card") in \(collection.place(copy.place?.placeId)?.name ?? "its pocket")"
+            "Filed \(name(copy.cardId)) in \(collection.place(copy.place?.placeId)?.name ?? "its pocket")"
         } else {
             "Filed \(filed.count) cards where they go"
         }
-        Task { await collection.applyFiling(filing, message: message) }
+        guard await collection.applyFiling(filing, message: message) else { return nil }
+        return collection.undoable?.id
     }
+
+    private func name(_ id: String) -> String { (try? store.card(id: id))?.name ?? "the card" }
 }
 
 struct AddedCardAnswer {

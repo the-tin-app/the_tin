@@ -15,14 +15,12 @@ enum TinLayout: String, CaseIterable, Identifiable {
 
 /// The screens beside the dividers: one tile each on the Tin tab.
 enum TinDoor: String, CaseIterable, Identifiable {
-    case binders, displayCases, wishlist, watching, forTrade
+    case wishlist, watching, forTrade
     var id: String { rawValue }
 
     /// Must match the title of the screen it opens (the One Name Rule).
     var title: String {
         switch self {
-        case .binders: return "Binders"
-        case .displayCases: return "Display cases"
         case .wishlist: return "Wishlist"
         case .watching: return "Watching"
         case .forTrade: return "For Trade"
@@ -31,8 +29,6 @@ enum TinDoor: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .binders: return "book.closed"
-        case .displayCases: return "square.grid.3x3.square"
         case .wishlist: return "heart"
         case .watching: return "binoculars"
         case .forTrade: return "arrow.left.arrow.right"
@@ -41,11 +37,10 @@ enum TinDoor: String, CaseIterable, Identifiable {
 }
 
 /// Which doors stand on the Tin tab. A door shows once there is something behind it, so a part of
-/// the app nobody uses takes no room (Tomas, 2026-12-31: "Not using a binder? Hidden."). There is
-/// no switch for it: making the first binder is what brings the tile.
+/// the app nobody uses takes no room (Tomas, 2026-12-31: "hide things you aren't using"). There is no
+/// switch for it. Deck boxes, binders and display cases follow the same rule, but show themselves
+/// under the dividers instead of behind a tile.
 struct TinDoors: Equatable {
-    var binders = 0
-    var displayCases = 0
     /// Single cards plus sets being completed, the number the tile shows.
     var wishlist = 0
     /// Single cards only: Watching is about cards, so sets alone don't bring it.
@@ -56,8 +51,6 @@ struct TinDoors: Equatable {
     var shown: [TinDoor] {
         TinDoor.allCases.filter { door in
             switch door {
-            case .binders: return binders > 0
-            case .displayCases: return displayCases > 0
             case .wishlist: return wishlist > 0
             // Price drops and trends, nothing else, so it goes in collecting mode.
             case .watching: return wishlistCards > 0 && !hidesPrices
@@ -75,22 +68,15 @@ struct TinDoors: Equatable {
     /// nil for Watching, on purpose: it isn't a container of N things (see `CollectionView`).
     func count(_ door: TinDoor) -> Int? {
         switch door {
-        case .binders: return binders
-        case .displayCases: return displayCases
         case .wishlist: return wishlist
         case .watching: return nil
         case .forTrade: return forTrade
         }
     }
 
-    /// Tiles in rows that fill the width. Four fit side by side on an iPhone, but "Display cases"
-    /// is too long for a quarter of it; at accessibility type sizes every name is.
+    /// Tiles side by side across the width, or one under the other at accessibility type sizes.
     static func rows(_ doors: [TinDoor], largeType: Bool = false) -> [[TinDoor]] {
-        let perRow: Int
-        if largeType { perRow = 1 }
-        else if !doors.contains(.displayCases) { perRow = 4 }
-        else { perRow = doors.count == 4 ? 2 : 3 }
-        return doors.chunked(into: perRow)
+        doors.chunked(into: largeType ? 1 : max(doors.count, 1))
     }
 }
 
