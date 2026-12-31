@@ -7,6 +7,9 @@
 #   - apithetin.reyes.ai/health returns {"ok":true}   (catalog server on the NAS)
 #   - backupthetin.reyes.ai answers an unauthenticated request with 401: the Worker is up and
 #     its App Check gate is intact (a 200 here would be a security failure, a 5xx an outage)
+#   - backupthetin.reyes.ai/health/catalog returns "ok":true: the nightly job uploaded a catalog in
+#     the last 72 hours. The bucket deletes catalogs after 21 days, so a stopped job would in time
+#     empty the backup (workers/tin-backup/README.md)
 #
 # Alerting: the first failing run opens ONE issue titled "Production check failing" (GitHub
 # notifies repo watchers, and emails on issue creation). Later failing runs add nothing, so an
@@ -73,6 +76,7 @@ jobs:
           check "share page"       "https://thetinapp.com/l?d=$D"  200 "MonitorProbeCard"
           check "catalog server"   https://apithetin.reyes.ai/health 200 '"ok":true'
           check "backup Worker"    https://backupthetin.reyes.ai/catalog/manifest.json 401 "unauthenticated"
+          check "backup catalog is fresh" https://backupthetin.reyes.ai/health/catalog 200 '"ok":true'
 
           if [ ${#failures[@]} -gt 0 ]; then
             printf '✗ %s\n' "${failures[@]}"

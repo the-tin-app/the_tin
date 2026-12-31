@@ -38,6 +38,17 @@ life so a label on a slab keeps working; the app refreshes them well before it r
 Keep `--expire-days` equal to `SHARE_TTL_DAYS` (and `COPY_TTL_DAYS` for `copy/`). R2 can take up to a day to delete an
 expired object, so the Worker also hides anything older than the TTL on read.
 
+## Catalog expiry and freshness (`GET /health/catalog`)
+
+Old catalogs in the main bucket expire after 21 days (rule added 2026-12-30):
+
+    npx wrangler r2 bucket lifecycle add tin-artifacts old-catalogs catalog/ --expire-days 21
+
+The nightly job uploads new catalogs and rewrites `catalog/manifest.json` every night, so the current
+ones never reach that age unless the job stops. `/health/catalog` says so in time: `200` while the
+manifest is at most 72 hours old, `503` after that or if it is missing. It needs no App Check and
+returns only the upload time and age. `.github/workflows/monitor.yml` calls it every 15 minutes.
+
 ## Exchange rate (`GET /rates`)
 
 The euro/dollar switch in the app converts prices with the European Central Bank's daily
