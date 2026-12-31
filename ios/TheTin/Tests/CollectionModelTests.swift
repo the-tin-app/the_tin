@@ -370,6 +370,31 @@ final class CollectionModelTests: XCTestCase {
         XCTAssertEqual(model.soldEntries.first?.soldFor, 90)
     }
 
+    /// The same trap for sealed: opened and sold boxes are left out of `sealed`, so an undo that
+    /// wrote that list back erased them, and with them what your pulls came from.
+    func testUndoKeepsOpenedAndSoldBoxes() async throws {
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        let boxes = [
+            SealedEntry(id: "shelf", productId: 1, qty: 1, addedAt: day),
+            SealedEntry(id: "opened", productId: 2, qty: 1, pricePaid: 120, addedAt: day, openedAt: day),
+            SealedEntry(id: "sold", productId: 3, qty: 1, pricePaid: 90, addedAt: day, soldAt: day, soldFor: 140),
+        ]
+        for box in boxes { _ = await model.saveSealed(box) }
+        await model.saveEntry(CollectionEntry(
+            id: "doomed", cardId: "sv1-25", groupId: "", qty: 1, condition: "NM", grade: nil,
+            pricePaid: nil, acquiredAt: nil, acquiredFrom: nil, addedAt: day))
+        await waitForStreams()
+
+        await model.deleteEntry(id: "doomed")
+        await waitForStreams()
+        await model.undoLastDelete()
+        await waitForStreams()
+
+        XCTAssertEqual(model.entries.map(\.id), ["doomed"], "the delete is undone")
+        XCTAssertEqual(model.allSealed, boxes, "and every box is still on file, details and all")
+        XCTAssertEqual(model.sealed.map(\.id), ["shelf"], "only the unopened, unsold one counts as owned")
+    }
+
     /// Selling is reversible, and editing a sold row updates it rather than minting a twin —
     /// `saveEntry` decides update-vs-add by searching, and the owned-only list wouldn't find it.
     func testSoldCopyCanComeBackAndCanBeEditedInPlace() async throws {
