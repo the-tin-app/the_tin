@@ -154,7 +154,11 @@ final class BinderFilingTests: XCTestCase {
         defer { try? store.close() }
         let model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
         await model.start()
-        func settle() async { for _ in 0..<10 { await Task.yield() } }
+        // The model hears about a write over an `AsyncStream`, whose reader comes back by way of
+        // another thread. Counting turns raced it on a busy Mac, so this waits for the news itself.
+        func settle(_ done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        }
 
         let gid = await model.createGroup(name: "Binder cards")
         let saved = await model.savePlace(binder)
@@ -162,20 +166,20 @@ final class BinderFilingTests: XCTestCase {
         for e in [card("a", "base1-1", group: gid), card("stack", "base1-2", qty: 3, paid: 9, group: gid)] {
             await model.saveEntry(e)
         }
-        await settle()
+        try await settle { model.allEntries.count == 2 && model.groups.contains { $0.id == gid } }
         let before = model.allEntries.sorted { $0.id < $1.id }
         let group = try XCTUnwrap(model.groups.first { $0.id == gid })
 
         let plan = model.binderFillPlan(divider: gid, binder: binder, options: .init())
         XCTAssertEqual(plan.placements.count, 4)
         await model.fillBinder(plan, binder: binder, divider: group, makeHome: true)
-        await settle()
+        try await settle { model.allEntries.count == 4 && model.groups.first { $0.id == gid }?.defaultPlaceId == "b1" }
         XCTAssertEqual(model.allEntries.count, 4)
         XCTAssertEqual(model.groups.first { $0.id == gid }?.defaultPlaceId, "b1")
         XCTAssertEqual(model.entries(atPlace: "b1").count, 4)
 
         await model.undoLastDelete()
-        await settle()
+        try await settle { model.allEntries.count == 2 && model.groups.first { $0.id == gid }?.defaultPlaceId == nil }
         XCTAssertEqual(model.allEntries.sorted { $0.id < $1.id }, before, "every card as it was, split copies gone")
         XCTAssertNil(model.groups.first { $0.id == gid }?.defaultPlaceId, "the divider's home is put back too")
     }
