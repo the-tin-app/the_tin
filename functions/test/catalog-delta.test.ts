@@ -7,15 +7,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCatalog } from "../src/pipeline/catalog";
 import { applyDelta, buildDelta, makeDelta, NoDelta, readVersion, stampVersion, verifyDelta } from "../src/pipeline/catalog-delta";
+import { runOvernightSweep } from "../src/pipeline/overnight-sweep-core";
 import { publishTiers, pruneOldArtifacts, type NasManifest } from "../scripts/publish-tiers";
 import type { StoragePort } from "../src/pipeline/publish";
 
 const CARDS = 400;
 const id = (i: number) => `s1-${i}`;
 
+/** Two ways a real catalog comes to have `graded_price`: built with it, or, where the job runs a build
+ *  from before it, added by the sweep: last, and declared without REFERENCES. Both get published. */
+const LAYOUTS = ["built with slab prices", "slab prices added by the sweep"] as const;
+let layout: (typeof LAYOUTS)[number] = LAYOUTS[0];
+
 /** A catalog in the real schema, built from nothing the way the nightly does. `seed` moves nothing
  *  but the numbers it is asked to: two nights with no price change differ only in `as_of`. */
-function night(path: string, asOf: string, opts: { cards?: number; usd?: (i: number) => number } = {}) {
+async function night(path: string, asOf: string, opts: { cards?: number; usd?: (i: number) => number } = {}) {
   const n = opts.cards ?? CARDS;
   const usd = opts.usd ?? ((i: number) => 1 + i / 7);
   buildCatalog({
@@ -27,9 +33,13 @@ function night(path: string, asOf: string, opts: { cards?: number; usd?: (i: num
     prices: new Map(), scenes: [], asOf, dexByCard: new Map(), pokemonNames: new Map(),
   }, path);
   const db = new Database(path);
+  if (layout === LAYOUTS[1]) db.exec("DROP TABLE IF EXISTS graded_price");
+  // No sets to sweep: this only lays out the tables, as it does every night after the build.
+  await runOvernightSweep(db, { getSetEnrichment: async () => [], getPopulation: async () => [] }, [],
+    { setsDone: new Set(), popBatchesDone: new Set(), markSet() {}, markPopBatch() {} }, { populationEnabled: false, asOf }, () => false);
   const cond = db.prepare("INSERT INTO price_by_condition(card_id, condition, usd, sales_count, as_of) VALUES (?,?,?,?,?)");
   const hist = db.prepare("INSERT INTO price_history VALUES (?,?,?)");
-  const slab = db.prepare("INSERT INTO graded_price VALUES (?,?,?,?,?,?)");
+  const slab = db.prepare("INSERT INTO graded_price(card_id, grade, label, usd, sales_count, last_sale) VALUES (?,?,?,?,?,?)");
   const gh = db.prepare("INSERT INTO graded_history VALUES (?,?,?,?)");
   db.transaction(() => {
     for (let i = 0; i < n; i++) {
@@ -52,7 +62,8 @@ const dump = (path: string) => {
 };
 const sql = (path: string, text: string) => { const db = new Database(path); db.exec(text); db.close(); };
 
-describe("catalog delta", () => {
+describe.each(LAYOUTS)("catalog delta, %s", (l) => {
+  beforeEach(() => { layout = l; });
   let dir: string, a: string, b: string, d: string;
   const delta = () => buildDelta({ oldPath: a, newPath: b, outPath: d, tier: "expert", from: 1, to: 2 });
   beforeEach(() => {
@@ -60,10 +71,10 @@ describe("catalog delta", () => {
     [a, b, d] = ["a", "b", "d"].map((n) => join(dir, `${n}.sqlite`));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
-  const nights = (bOpts = {}) => { night(a, "2026-12-29"); night(b, "2026-12-30", bOpts); stampVersion(a, 1); stampVersion(b, 2); };
+  const nights = async (bOpts = {}) => { await night(a, "2026-12-29"); await night(b, "2026-12-30", bOpts); stampVersion(a, 1); stampVersion(b, 2); };
 
-  it("a night where only the date moved sends no rows, and still lands on tonight's date", () => {
-    nights();
+  it("a night where only the date moved sends no rows, and still lands on tonight's date", async () => {
+    await nights();
     const t = delta();
     expect(t.reduce((n, x) => n + x.upserts + x.deletes, 0)).toBe(0);
     expect(t.filter((x) => x.stamped).map((x) => x.name)).toEqual(["price_by_condition", "price_latest", "sealed_product"]);
@@ -71,8 +82,8 @@ describe("catalog delta", () => {
     expect(dump(a)).toEqual(dump(b));
   });
 
-  it("changed, new and removed rows, NULLs both ways, history, slabs and searchable text all arrive", () => {
-    nights({ cards: CARDS + 5, usd: (i: number) => (i % 10 === 0 ? 99.5 + i : 1 + i / 7) });
+  it("changed, new and removed rows, NULLs both ways, history, slabs and searchable text all arrive", async () => {
+    await nights({ cards: CARDS + 5, usd: (i: number) => (i % 10 === 0 ? 99.5 + i : 1 + i / 7) });
     sql(b, `
       DELETE FROM price_by_condition WHERE card_id = 's1-3';
       UPDATE price_latest SET raw_eur = NULL WHERE card_id = 's1-1';
@@ -97,14 +108,14 @@ describe("catalog delta", () => {
     db.close();
   });
 
-  it("a changed column or table is not bridged", () => {
-    nights();
+  it("a changed column or table is not bridged", async () => {
+    await nights();
     sql(b, "ALTER TABLE price_latest ADD COLUMN extra REAL");
     expect(delta).toThrow(NoDelta);
   });
 
-  it("refuses a catalog that isn't the one the delta starts from", () => {
-    nights({ usd: (i: number) => 2 + i / 7 });
+  it("refuses a catalog that isn't the one the delta starts from", async () => {
+    await nights({ usd: (i: number) => 2 + i / 7 });
     delta();
     const wrong = join(dir, "wrong.sqlite");
     const attempt = (change: string) => { copyFileSync(a, wrong); sql(wrong, change); return () => applyDelta(wrong, d); };
@@ -117,16 +128,16 @@ describe("catalog delta", () => {
     expect(attempt("SELECT 1")).not.toThrow();
   });
 
-  it("a delta that doesn't reproduce the new catalog is caught before it can be published", () => {
-    nights({ usd: (i: number) => 2 + i / 7 });
+  it("a delta that doesn't reproduce the new catalog is caught before it can be published", async () => {
+    await nights({ usd: (i: number) => 2 + i / 7 });
     delta();
     sql(d, "UPDATE up_price_latest SET raw_usd = 1 WHERE card_id = 's1-5'");
     expect(() => verifyDelta(a, b, d, join(dir, "v.sqlite"))).toThrow(/price_latest/);
     expect(existsSync(join(dir, "v.sqlite"))).toBe(false);
   });
 
-  it("leaves both inputs untouched and no scratch behind", () => {
-    nights({ usd: (i: number) => 2 + i / 7 });
+  it("leaves both inputs untouched and no scratch behind", async () => {
+    await nights({ usd: (i: number) => 2 + i / 7 });
     const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
     const before = [sha(a), sha(b)];
     makeDelta({ oldPath: a, newPath: b, outPath: d, tier: "casual", from: 1, to: 2 });
@@ -154,14 +165,15 @@ describe("the app's delta fixtures", () => {
   });
 });
 
-describe("publishTiers with deltas", () => {
+describe.each(LAYOUTS)("publishTiers with deltas, %s", (l) => {
+  beforeEach(() => { layout = l; });
   let dir: string;
   const files = new Map<string, Buffer>(), order: string[] = [];
   const r2: StoragePort = { save: async (p, data) => { files.set(p, data); order.push(p); } };
   const cat = (f = "") => join(dir, "nas", "catalog", f);
   const publish = async (v: number, opts: Parameters<typeof night>[2] = {}, tweak = "") => {
     const src = join(dir, `src-${v}.sqlite`);
-    night(src, `2026-12-${String(v).padStart(2, "0")}`, opts);
+    await night(src, `2026-12-${String(v).padStart(2, "0")}`, opts);
     if (tweak) sql(src, tweak);
     return publishTiers({ sourceDbPath: src, version: v, nasDir: join(dir, "nas"), firebaseStorage: r2,
       now: new Date(Date.UTC(2026, 11, v, 8)), publishToFirebase: false, r2 });
@@ -209,6 +221,17 @@ describe("publishTiers with deltas", () => {
     expect(readdirSync(cat()).filter((f) => f.includes("-d"))).toEqual([]);
     const m4 = await publish(4, move(4), "CREATE TABLE brand_new(card_id TEXT PRIMARY KEY)");
     expect(m4.tiers.average.deltas!.map((d) => [d.from, d.to])).toEqual([[3, 4]]);
+  });
+
+  it("the night the job starts building slab prices itself is one full download, then links again", async () => {
+    const table = (ref: string) => `DROP TABLE graded_price;
+      CREATE TABLE graded_price(card_id TEXT NOT NULL${ref}, grade TEXT NOT NULL, label TEXT NOT NULL,
+        usd REAL NOT NULL, sales_count INTEGER NOT NULL, last_sale TEXT, PRIMARY KEY(card_id, grade, label)) WITHOUT ROWID;
+      INSERT INTO graded_price VALUES ('s1-1', 'tag10', '', 50, 2, NULL)`;
+    await publish(1, move(1), table(""));
+    expect((await publish(2, move(2), table(""))).tiers.casual.deltas!.length).toBe(1);
+    expect((await publish(3, move(3), table(" REFERENCES card(id)"))).tiers.casual.deltas).toBeUndefined();
+    expect((await publish(4, move(4), table(" REFERENCES card(id)"))).tiers.casual.deltas!.map((d) => [d.from, d.to])).toEqual([[3, 4]]);
   });
 
   it("last night's file missing or damaged: the catalog publishes, without deltas", async () => {
