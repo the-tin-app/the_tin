@@ -39,6 +39,8 @@ enum SupportMoment: String, CaseIterable {
 ///   one exception, so a tester can see the note before the store is set up.
 /// - **Never on launch, never modal.** A note only ever appears in a screen's own content, via a
 ///   screen's `offer` call, and leaving the screen removes it.
+/// - **One ask per visit.** No note in a visit where the App Store rating pop-up was asked for
+///   (`AskVisit`, `RatingPromptModel`), and a note shown spends the visit for it too.
 @MainActor @Observable
 final class SupportPromptModel {
     static let cooldown: TimeInterval = 14 * 86_400
@@ -54,13 +56,17 @@ final class SupportPromptModel {
     private let now: () -> Date
     /// Copies in the tin, for `SupportAsk`'s card threshold.
     private let cardCount: () -> Int
+    /// Shared with the rating pop-up: one ask per visit.
+    let visit: AskVisit
 
     init(tipJar: TipJarModel, defaults: UserDefaults = .standard,
-         now: @escaping () -> Date = Date.init, cardCount: @escaping () -> Int) {
+         now: @escaping () -> Date = Date.init, cardCount: @escaping () -> Int,
+         visit: AskVisit = AskVisit()) {
         self.tipJar = tipJar
         self.defaults = defaults
         self.now = now
         self.cardCount = cardCount
+        self.visit = visit
         tipJar.onThanked = { [weak self] in self?.tipped() }
     }
 
@@ -80,9 +86,10 @@ final class SupportPromptModel {
             defaults.removeObject(forKey: SupportAsk.forcedKey)
             current = moment
             nextEligible = now().addingTimeInterval(Self.cooldown)
+            visit.spend()
             return
         }
-        guard tipJar.isAvailable,
+        guard tipJar.isAvailable, !visit.askShown,
               SupportAsk.isEligible(cardCount: cardCount,
                                     activeDays: defaults.integer(forKey: SupportAsk.activeDaysKey),
                                     forced: false) else { return }
@@ -90,6 +97,7 @@ final class SupportPromptModel {
         guard t >= nextEligible else { return }
         current = moment
         nextEligible = t.addingTimeInterval(Self.cooldown)
+        visit.spend()
     }
 
     /// The screen went away. The slot stays spent — leaving is not a reason to ask again sooner.

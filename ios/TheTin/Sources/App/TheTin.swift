@@ -92,7 +92,11 @@ struct TheTin: App {
                 }
         }
         .onChange(of: scenePhase) {
-            if scenePhase == .background { BackgroundRefresh.scheduleRefresh() }
+            if scenePhase == .background {
+                BackgroundRefresh.scheduleRefresh()
+                // A new visit starts next time: the tip note or the rating pop-up may ask again.
+                model.askVisit.newVisit()
+            }
             // Daily catalogs usually publish while the app sits suspended — catch up on
             // foreground instead of waiting for the next cold launch.
             if scenePhase == .active {

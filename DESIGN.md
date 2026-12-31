@@ -212,12 +212,24 @@ open-tin pose. This is the app's one theatrical moment — don't add others.
 `SupportNote`: a quiet card inside four screens' own content, right after the app has done
 something useful (a scan batch filed, wishlist price drops, the portfolio chart, My Cards
 movers). No always-on bar, no counter, no progress meter, never modal, never at launch.
+The App Store rating pop-up below is the one modal exception, and it never shares a visit
+with a tip note.
 Nothing in the app is gated by it, and its copy must never imply a tip unlocks anything.
 
 **Not on day one.** No note until the tin holds 10+ cards and the app has been opened on 3+
 different days (`SupportAsk`). Asked before the app has given anything back, the ask turns into
 wallpaper. After that, at most one note every 14 days across all screens, 60 days after ✕, and
 180 days after a tip (`SupportPromptModel`). Settings → Support is always there.
+
+**The rating request — the one modal ask.** Apple's own App Store rating pop-up
+(`requestReview`) is modal, and Apple offers no in-app way to rate that isn't, so it is the
+single exception to "never modal" (added for 1.0.9). It is held to everything else: never at
+launch, only at the end of a good scan session (the review tray emptied by filing, 3+ cards
+filed from that review, none failed), only after the tip note's wait (`SupportAsk`), once per
+app version and at most every 120 days, and never in the same visit as a tip note, in either
+order (`AskVisit`; a visit ends when the app goes to the background). iOS adds its own cap and
+may show nothing; asking spends the slot either way (`RatingPromptModel`). No custom "Do you
+like The Tin?" pre-prompt, and no rating row in Settings.
 
 **One banner above content, never a stack.** The offline and reduced-data notices could
 both render, with the scanner-pack prompt above them as a third. Offline wins — it is the

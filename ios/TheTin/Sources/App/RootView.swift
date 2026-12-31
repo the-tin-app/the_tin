@@ -29,6 +29,7 @@ struct RootView: View {
                 MainTabView(store: store, collection: collection, wants: model.wants, model: model)
                     .restoreBackupPrompt(model.backup)
                     .environment(model.supportPrompt)
+                    .environment(model.ratingPrompt)
                     .environment(\.refreshCatalog) { [model] in
                         let result = await model.refreshNow()
                         RefreshHaptic.forResult(result, isOffline: model.network.isOffline)?.play()
