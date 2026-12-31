@@ -12,12 +12,12 @@ struct Place: Identifiable, Equatable, Codable {
     var id: String
     var name: String
     var kind: PlaceKind
-    /// Binders only: pockets per page. Reuses the binder lens's type so a place can be checked
-    /// against a photographed page with the same grid.
+    /// Binders: pockets per page. Display cases (1.0.9): the whole case, rows × columns. Reuses the
+    /// binder lens's type so a binder can be checked against a photographed page with the same grid.
     var shape: BinderShape? = nil
     var sortOrder: Int
     var createdAt: Date
-    // Digital binders (BinderPlanning.swift, 1.0.9). Binders only. Top-level and optional on
+    // Digital binders (BinderPlanning.swift, 1.0.9). A display case uses `plan` too. Top-level and optional on
     // purpose: 1.0.8 reads a place without them and sync carries them through it unchanged.
     /// Which card belongs in each pocket. nil = nothing planned.
     var plan: PocketPlan? = nil
@@ -47,10 +47,14 @@ enum PlaceKind: String, Codable, CaseIterable, Identifiable {
         case .other: return "Other"
         }
     }
+
+    /// Laid out as a grid with one card in each spot: a binder's pages, or a display case.
+    var hasPockets: Bool { self == .binder || self == .display }
 }
 
-/// Where one entry is. `page` and `pocket` are for binders: 0-based page, and the pocket's
-/// row-major index on that page (row × cols + col), matching `BinderSlot`.
+/// Where one entry is. `page` and `pocket` are for binders and display cases: 0-based page (always
+/// 0 in a case), and the pocket's row-major index on that page (row × cols + col), matching
+/// `BinderSlot`.
 struct PlaceRef: Equatable, Hashable, Codable {
     var placeId: String
     var page: Int? = nil

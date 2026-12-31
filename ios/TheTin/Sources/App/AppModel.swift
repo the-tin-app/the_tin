@@ -34,6 +34,8 @@ final class AppModel {
     let liveShares = LiveShareModel()
     /// Shared binders' living links, one per binder (#196). As inert as `liveShares` until used.
     let binderShares = BinderShareModel()
+    /// Cards that have just gone in the tin, waiting for their questions (`AddedCardPrompt`).
+    let addedCards = AddedCards()
     /// Opt-in push price alerts (ALERTS.md): permission, token registration, opting out.
     /// Constructed eagerly like `liveShares`; it does nothing until the person turns alerts on.
     let pushAlerts = PushAlertsModel(
@@ -773,9 +775,11 @@ final class AppModel {
         wants.onWishlistAdd = { [weak self] in
             self?.confirm("On your wishlist", route: .wishlist)
         }
-        collection.onAcquired = { [weak wants, weak store] cardId in
-            guard WishlistAutoRemove.isOn else { return }
-            wants?.removeAcquired(cardId, named: (try? store?.card(id: cardId))?.name ?? "that card")
+        collection.onAcquired = { [weak self, weak wants, weak store] copy in
+            if WishlistAutoRemove.isOn {
+                wants?.removeAcquired(copy.cardId, named: (try? store?.card(id: copy.cardId))?.name ?? "that card")
+            }
+            self?.addedCards.add(copy)
         }
         self.wants = wants
     }

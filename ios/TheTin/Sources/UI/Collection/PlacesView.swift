@@ -19,7 +19,7 @@ struct PlacesView: View {
             }
             ForEach(places) { place in
                 NavigationLink {
-                    if place.kind == .binder {
+                    if place.kind.hasPockets {
                         BinderPagesView(model: model, store: store, wants: wants, binderId: place.id)
                     } else {
                         PlaceDetailView(model: model, store: store, placeId: place.id)
@@ -33,10 +33,10 @@ struct PlacesView: View {
                 }
             }
             .onDelete { idx in
-                // A binder asks first: its plan, cover and shared link go with it.
+                // A binder or display case asks first: its plan, cover and shared link go with it.
                 let gone = idx.map { places[$0] }
-                if let binder = gone.first(where: { $0.kind == .binder }) { deleting = binder }
-                Task { for place in gone where place.kind != .binder { await model.deletePlace(id: place.id) } }
+                if let laidOut = gone.first(where: { $0.kind.hasPockets }) { deleting = laidOut }
+                Task { for place in gone where !place.kind.hasPockets { await model.deletePlace(id: place.id) } }
             }
             let away = model.entries.filter(\.isAwayForGrading)
             if !away.isEmpty {
@@ -71,6 +71,8 @@ func icon(_ kind: PlaceKind) -> String {
 struct PlaceEditor: View {
     let model: CollectionModel
     let place: Place?
+    /// Set to make one kind of place, without asking which.
+    var newKind: PlaceKind? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var kind: PlaceKind = .binder
@@ -78,32 +80,62 @@ struct PlaceEditor: View {
     @State private var cols = 3
     @State private var populated = false
 
+    private var isCase: Bool { kind == .display }
+    /// A case never gets smaller than the cards in it.
+    private var smallest: BinderShape {
+        guard isCase, let place, let now = model.place(place.id), now.isCase else {
+            return DisplayCase.grid(rows: 1, cols: 1)
+        }
+        return DisplayCase.smallest(now, entries: model.entries)
+    }
+    private var rowRange: ClosedRange<Int> { isCase ? smallest.rows...DisplayCase.range.upperBound : BinderShape.range }
+    private var colRange: ClosedRange<Int> { isCase ? smallest.cols...DisplayCase.range.upperBound : BinderShape.range }
+
     var body: some View {
         Form {
-            TextField("Name (e.g. Binder 1, Display case)", text: $name)
-            Picker("Kind", selection: $kind) {
-                ForEach(PlaceKind.allCases.filter { $0 != .grading }) { Text($0.label).tag($0) }
+            TextField(newKind == nil ? "Name (e.g. Binder 1, Display case)" : "Name", text: $name)
+            if newKind == nil {
+                Picker("Kind", selection: $kind) {
+                    ForEach(PlaceKind.allCases.filter { $0 != .grading }) { Text($0.label).tag($0) }
+                }
             }
-            if kind == .binder {
+            if kind.hasPockets {
                 Section {
-                    Stepper("Rows: \(rows)", value: $rows, in: BinderShape.range)
-                    Stepper("Columns: \(cols)", value: $cols, in: BinderShape.range)
-                } header: { Text("Pockets per page") } footer: {
-                    Text("A 9-pocket page is 3 × 3.")
+                    Stepper("Rows: \(rows)", value: $rows, in: rowRange)
+                    Stepper("Columns: \(cols)", value: $cols, in: colRange)
+                } header: { Text(isCase ? "Size of the case" : "Pockets per page") } footer: {
+                    if !isCase {
+                        Text("A 9-pocket page is 3 × 3.")
+                    } else if smallest.rows > 1 || smallest.cols > 1 {
+                        Text("Cards keep their row and column. To make the case smaller, take the cards out of its last row or column first.")
+                    } else {
+                        Text("One card in each spot, the way the case looks from the front.")
+                    }
                 }
             }
         }
-        .navigationTitle(place == nil ? "New place" : "Edit place")
+        .navigationTitle(newKind.map { "New \($0.label.lowercased())" } ?? (place == nil ? "New place" : "Edit place"))
+        // A binder's pages stop at 5 × 5; a case's grid doesn't.
+        .onChange(of: kind) {
+            rows = min(max(rows, rowRange.lowerBound), rowRange.upperBound)
+            cols = min(max(cols, colRange.lowerBound), colRange.upperBound)
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     let trimmed = name.trimmingCharacters(in: .whitespaces)
-                    let shape = BinderShape(rows: rows, cols: cols)
+                    let shape = isCase ? DisplayCase.grid(rows: rows, cols: cols) : BinderShape(rows: rows, cols: cols)
                     Task {
-                        if var p = place {
-                            p.name = trimmed; p.kind = kind; p.shape = kind == .binder ? shape : nil
-                            await model.savePlace(p)
+                        // Read again: the plan may have changed since this opened.
+                        if var p = place.map({ model.place($0.id) ?? $0 }) {
+                            if p.isCase && isCase {
+                                await model.saveCase(id: p.id, name: trimmed, shape: shape)
+                            } else {
+                                p.name = trimmed; p.kind = kind
+                                if kind.hasPockets { p.shape = shape }
+                                await model.savePlace(p)
+                            }
                         } else {
                             _ = await model.createPlace(name: trimmed, kind: kind, shape: shape)
                         }
@@ -114,15 +146,17 @@ struct PlaceEditor: View {
             }
         }
         .onAppear {
-            guard !populated, let place else { return }
+            guard !populated else { return }
             populated = true
+            if let newKind { kind = newKind }
+            guard let place else { return }
             name = place.name; kind = place.kind
             rows = place.shape?.rows ?? 3; cols = place.shape?.cols ?? 3
         }
     }
 }
 
-/// What's kept in a place, as a list. A binder opens as pages instead (`BinderPagesView`).
+/// What's kept in a place, as a list. A binder or display case opens as a grid (`BinderPagesView`).
 struct PlaceDetailView: View {
     let model: CollectionModel
     let store: CatalogStore

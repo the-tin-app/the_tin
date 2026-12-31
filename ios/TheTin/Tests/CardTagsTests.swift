@@ -240,12 +240,13 @@ final class CardTagsTests: XCTestCase {
     }
 }
 
-/// Which writes count as getting a card, for "Remove cards when I add them to my tin".
+/// Which writes count as getting a card: the wishlist's switch and the questions both hang off it.
 @MainActor
 final class AcquiredHookTests: XCTestCase {
     private var store: CatalogStore!
     private var model: CollectionModel!
     private var got: [String] = []
+    private var copies: [AcquiredCopy] = []
 
     override func setUp() async throws {
         UserDefaults.standard.set(false, forKey: "hasCards")
@@ -253,7 +254,8 @@ final class AcquiredHookTests: XCTestCase {
         model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
         await model.start()
         got = []
-        model.onAcquired = { [unowned self] in self.got.append($0) }
+        copies = []
+        model.onAcquired = { [unowned self] in self.got.append($0.cardId); self.copies.append($0) }
     }
 
     override func tearDown() async throws {
@@ -281,6 +283,8 @@ final class AcquiredHookTests: XCTestCase {
         XCTAssertEqual(model.entries.count, 1)
         await model.addCopy(try XCTUnwrap(model.entries.first))   // "Add another copy"
         XCTAssertEqual(got, ["swsh7-215", "swsh7-215", "swsh7-215"])
+        XCTAssertEqual(copies.map(\.entryId), ["new", "new", "new"], "the row it joined, not the one that never was")
+        XCTAssertEqual(copies.map(\.count), [1, 1, 1])
 
         got = []
         let filed = await model.commitScans([draft("sv1-25"), draft("ex6-58")], to: .tin)
