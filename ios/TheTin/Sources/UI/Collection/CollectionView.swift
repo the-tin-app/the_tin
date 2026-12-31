@@ -1162,15 +1162,21 @@ final class CardSearchIndex {
     /// Every query token must appear somewhere in the haystack, so "151", "swsh7 215",
     /// and "brilliant stars charizard" all land. The copy's own tags count too, joined here rather
     /// than cached: the cache is per card, and two copies of one card can be tagged differently.
-    func matches(_ entry: CollectionEntry, query: String, store: CatalogStore) -> Bool {
+    /// A token may also be the card's name in another language ("glurak 4"), whichever language
+    /// the copy itself is in.
+    func matches(_ entry: CollectionEntry, query: String, store: CatalogStore,
+                 names: TranslatedNameIndex = .bundled) -> Bool {
         let hay = haystack(for: entry, store: store)
         let tags = entry.tagNames
-        return Self.tokenMatch(haystack: tags.isEmpty ? hay : ([hay] + tags).joined(separator: " "), query: query)
+        return Self.tokenMatch(haystack: tags.isEmpty ? hay : ([hay] + tags).joined(separator: " "), query: query) {
+            names.card(entry.cardId, has: $0)
+        }
     }
 
-    static func tokenMatch(haystack: String, query: String) -> Bool {
+    static func tokenMatch(haystack: String, query: String,
+                           orElse: (String) -> Bool = { _ in false }) -> Bool {
         query.split(whereSeparator: \.isWhitespace)
-            .allSatisfy { haystack.localizedCaseInsensitiveContains($0) }
+            .allSatisfy { haystack.localizedCaseInsensitiveContains($0) || orElse(String($0)) }
     }
 
     private func haystack(for entry: CollectionEntry, store: CatalogStore) -> String {

@@ -33,6 +33,20 @@ final class SearchModelTests: XCTestCase {
         XCTAssertEqual(model.prices["swsh7-215"], 92.5)
     }
 
+    func testTranslatedNameFindsCardWithItsPriceAndCaption() {
+        model = SearchModel(store: store) { TranslatedNameIndex(names: CardNames(names: ["swsh7-215": [.de: "Himmelsdrache"]])) }
+        model.text = "himmels"
+        XCTAssertEqual(model.results.map(\.id), ["swsh7-215"])
+        XCTAssertEqual(model.prices["swsh7-215"], 92.5)
+        XCTAssertEqual(model.translatedNames["swsh7-215"], "Himmelsdrache (German)")
+        model.text = "ray"
+        XCTAssertEqual(model.results.map(\.id), ["swsh7-215"])
+        XCTAssertTrue(model.translatedNames.isEmpty)
+        model.text = "himmels"
+        model.text = ""
+        XCTAssertTrue(model.translatedNames.isEmpty)
+    }
+
     func testClearingTextClearsResults() {
         model.text = "ray"
         model.text = ""

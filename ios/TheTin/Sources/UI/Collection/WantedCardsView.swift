@@ -53,7 +53,8 @@ struct WantedCardsView: View {
     /// Search filter → priority filter → chosen sort.
     private func displayed(_ r: Resolved, owned: [String: Int]) -> [CardRecord] {
         var base = search.isEmpty ? r.allCards
-            : r.allCards.filter { $0.name.localizedCaseInsensitiveContains(search) }
+            : r.allCards.filter { $0.name.localizedCaseInsensitiveContains(search)
+                || TranslatedNameIndex.bundled.card($0.id, has: search) }
         if let pf = priorityFilter { base = base.filter { priority($0.id) == pf } }
         return WishlistGrid.sorted(cards: base, entries: wants.entries, prices: r.rawUsd,
                                    eurPrices: r.priceRecords.compactMapValues(\.rawEur),
