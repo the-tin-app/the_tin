@@ -45,9 +45,14 @@ final class Release109BackupTests: XCTestCase {
         let binder = Place(id: "b", name: "Shelf", kind: .binder, shape: BinderShape(rows: 3, cols: 3), sortOrder: 0, createdAt: made,
                            plan: PocketPlan([nil, PlannedCard(cardId: "sv3-125")]), cover: BinderCover(color: 1), pages: 4)
 
+        // A display case lays cards out with the same fields, at sizes no binder page has.
+        let shelf = Place(id: "c", name: "Glass case", kind: .display, shape: DisplayCase.grid(rows: 1, cols: 8), sortOrder: 1,
+                          createdAt: made, plan: PocketPlan([PlannedCard(cardId: "sv3-125")]))
+
         let (a, backupA) = device("a")
         try await a.replaceAll(groups: [deck, smart], entries: [copy], sealed: [])
         try await a.savePlace(binder)
+        try await a.savePlace(shelf)
         await backupA.backUpNow()
 
         let (b, backupB) = device("b")
@@ -57,6 +62,6 @@ final class Release109BackupTests: XCTestCase {
         let places = await first(b.placesStream())
         XCTAssertEqual(groups, [deck, smart])
         XCTAssertEqual(entries, [copy])
-        XCTAssertEqual(places, [binder])
+        XCTAssertEqual(places, [binder, shelf])
     }
 }

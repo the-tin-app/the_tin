@@ -28,6 +28,7 @@ struct RootView: View {
             if let store = model.store, let collection = model.collection {
                 MainTabView(store: store, collection: collection, wants: model.wants, model: model)
                     .restoreBackupPrompt(model.backup)
+                    .modifier(AddedCardPrompt(app: model, collection: collection, store: store))
                     .environment(model.supportPrompt)
                     .environment(model.ratingPrompt)
                     .environment(\.refreshCatalog) { [model] in

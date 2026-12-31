@@ -26,6 +26,16 @@ struct FilingResult: Equatable {
 
     var isEmpty: Bool { changed.isEmpty && deleted.isEmpty }
 
+    /// `entries` as they'll be once this is written, so the next card filed in the same go sees
+    /// what the last one took.
+    func applied(to entries: [CollectionEntry]) -> [CollectionEntry] {
+        var out = entries.filter { !deleted.contains($0.id) }
+        for row in changed {
+            if let i = out.firstIndex(where: { $0.id == row.id }) { out[i] = row } else { out.append(row) }
+        }
+        return out
+    }
+
     /// Record a row as gone. One this change itself created simply never happened.
     mutating func remove(_ id: String, was before: CollectionEntry?) {
         changed.removeAll { $0.id == id }
@@ -200,13 +210,15 @@ extension BinderCheck {
     }
 
     /// File `copy` into a pocket: moved if single, one split off if a stack.
+    /// `recordsMove: false` for a card that was only just added: going in the binder is how it
+    /// arrived, not something that happened to it later.
     static func file(_ copy: CollectionEntry, at ref: PlaceRef, into result: inout FilingResult,
-                     now: Date = Date(), newId: () -> String = { UUID().uuidString }) {
+                     now: Date = Date(), recordsMove: Bool = true, newId: () -> String = { UUID().uuidString }) {
         let (rest, one) = CopySplit.takeOne(from: copy, newId: newId())
         let isOriginal = one.id == copy.id
         var filed = one
         filed.place = ref
-        filed = CopyHistory.recordingChanges(from: isOriginal ? copy : nil, to: filed, at: now)
+        if recordsMove { filed = CopyHistory.recordingChanges(from: isOriginal ? copy : nil, to: filed, at: now) }
         let before = result.originals.first { $0.id == copy.id } ?? copy
         result.write(filed, was: isOriginal ? before : nil)
         if let rest { result.write(rest, was: before) }
@@ -229,9 +241,7 @@ extension BinderCheck {
             guard interchangeable(copies) else { needsChoice.append(row.id); continue }
             file(copy, at: PlaceRef(placeId: placeId, page: row.page, pocket: row.pocket),
                  into: &result, now: now, newId: newId)
-            for row in result.changed {
-                if let i = working.firstIndex(where: { $0.id == row.id }) { working[i] = row } else { working.append(row) }
-            }
+            working = result.applied(to: working)
             filed.append(row.id)
         }
         return (result, filed, needsChoice)

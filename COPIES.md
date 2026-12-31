@@ -84,7 +84,8 @@ said at send time) — Tomas's "see if Grade It guessed right".
 ## 2. Places and the binder check — the first build
 
 **See it:** a binder place renders as pages of pockets (the lens's grid), each pocket showing the
-copy the app thinks is there, or empty. Display case and storage render as lists.
+copy the app thinks is there, or empty. A display case renders as its one grid (1.0.9, see "Display
+cases"); storage renders as a list.
 
 **Check it against the real binder:** photograph a page with the existing binder-lens capture
 (it already identifies every pocket on a page and is read-only today). Compare pocket by pocket:
@@ -353,6 +354,45 @@ binder and kept its own file.
   1.0.8 doesn't have them.
 - **Decoding is lenient** in every new type: places load with the whole tin, so a bad value costs a
   pocket, never the file.
+
+## Display cases (2026-12-31, 1.0.9)
+
+Tomas: "I also want display cases to be able to be visualized, just Row x Column with cards you want
+to put there, basically a binder with just one page as a row x column."
+
+- **Nothing new is stored.** A display case is still a `Place` of kind `display`. It now uses the two
+  fields a binder has: `shape` (1 to 10 rows and columns, `DisplayCase.range`; a binder page stays at
+  2 to 5, what the lens can photograph) and `plan`. A copy in it is `PlaceRef(page: 0, pocket:)`.
+- **Same screens as a binder:** `BinderPagesView`, the pocket sheet and "which copy fits here"
+  (`BinderPages`). The word is **spot**, not pocket, and it's named by column and row. No pages, cover,
+  push along, sharing or lens check. It is always a real place, never only in the app.
+- **Resizing keeps every card's column and row** (`DisplayCase.resized`), where a binder re-flows: a
+  column added to the real case moves nothing. Spot numbers count across, so the copies in it are
+  renumbered in the same save. The editor won't go smaller than the cards in it.
+- **A case from 1.0.8** has cards and no grid. It opens as an empty 3 × 3 with every card listed under
+  "here without a spot"; one tap puts them in the empty spots (`DisplayCase.fill`), with Undo.
+- **Going back to 1.0.8:** it lists the cards as before. As with binders, its first save drops the
+  plan; editing a copy there keeps it in the case but forgets its spot.
+- **Where:** Tin → Binders (under the binders) and Tin → More → Places.
+
+## Questions after a card is added (2026-12-31, 1.0.9)
+
+Tomas asked for two: "it was on your wishlist, do you want to remove it from your wishlist?" and "You
+have this card … to go into binder A page 3 column A row B, is that where you put it?"
+
+- **One sheet for everything just added** (`AddedCardPrompt`, `AddedCardQuestions`), never a popup per
+  card. It waits until 0.7 s after the last card and until no other sheet is open, so filing a tray of
+  scans asks once, when the tray closes. Not answering changes nothing, and it isn't asked again.
+- **What counts as added** is `CollectionModel.onAcquired`: not CSV import, restore, sync or undo.
+- **Wishlist:** asked by default. The wishlist's sort menu has "When I add a card to my tin": Ask me,
+  Remove it (what the switch in the first 1.0.9 test build did) or Keep it.
+- **Planned pocket:** asked when a real binder or display case plans the card, the printing fits, and
+  no card is recorded in that pocket. A pocket naming the printing is suggested before one that takes
+  any; with several free, the sheet lets you pick. Each copy gets its own pocket. Not asked when the
+  form already said which pocket, or that the card is kept somewhere else, and never for a binder
+  that's only in the app, where nothing is put.
+- **Yes** files the copy as the pocket sheet does (a stack splits), without a "moved" line in its
+  history. Both answers can be undone.
 
 ## Card languages (2026-12-26, 1.0.8)
 

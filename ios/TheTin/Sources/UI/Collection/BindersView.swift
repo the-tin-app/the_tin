@@ -11,22 +11,24 @@ struct BindersView: View {
     let model: CollectionModel
     let store: CatalogStore
     @State private var creating = false
+    @State private var creatingCase = false
     @State private var importing = false
     @State private var editing: Place?
     @State private var deleting: Place?
 
     var body: some View {
         let binders = model.places.binders
+        let cases = model.places.displayCases
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16, alignment: .top)], spacing: 20) {
-                ForEach(binders) { binder in
-                    NavigationLink(value: BinderRoute(id: binder.id)) { tile(binder) }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button { editing = binder } label: { Label("Edit binder", systemImage: "pencil") }
-                            Button(role: .destructive) { deleting = binder }
-                                label: { Label("Delete binder", systemImage: "trash") }
-                        }
+                ForEach(binders) { shelved($0) }
+                if !cases.isEmpty {
+                    Section {
+                        ForEach(cases) { shelved($0) }
+                    } header: {
+                        Text("Display cases").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityAddTraits(.isHeader)
+                    }
                 }
             }
             .padding()
@@ -34,13 +36,14 @@ struct BindersView: View {
             .frame(maxWidth: .infinity)
         }
         .overlay {
-            if binders.isEmpty {
+            if binders.isEmpty && cases.isEmpty {
                 ContentUnavailableView {
                     Label("No binders yet", systemImage: "book.closed")
                 } description: {
                     Text("Lay out a set, a Pokémon or anything you like, page by page. Pockets you can't fill yet show the card that belongs there.")
                 } actions: {
                     Button("New binder") { creating = true }.buttonStyle(.borderedProminent)
+                    Button("New display case") { creatingCase = true }
                     Button("Import a list") { importing = true }
                 }
             }
@@ -49,20 +52,38 @@ struct BindersView: View {
         .toolbar {
             Menu {
                 Button { creating = true } label: { Label("New binder", systemImage: "book.closed") }
+                Button { creatingCase = true } label: { Label("New display case", systemImage: icon(.display)) }
                 Button { importing = true } label: { Label("Import a list", systemImage: "square.and.arrow.down") }
             } label: { Label("Add a binder", systemImage: "plus") }
         }
         .sheet(isPresented: $creating) { BinderEditSheet(model: model, store: store, binder: nil) }
+        .sheet(isPresented: $creatingCase) {
+            NavigationStack { PlaceEditor(model: model, place: nil, newKind: .display) }
+        }
         .sheet(isPresented: $importing) { BinderImportSheet(model: model, store: store) }
-        .sheet(item: $editing) { BinderEditSheet(model: model, store: store, binder: $0) }
+        .sheet(item: $editing) { place in
+            if place.isCase { NavigationStack { PlaceEditor(model: model, place: place) } }
+            else { BinderEditSheet(model: model, store: store, binder: place) }
+        }
         .binderDeleteAlert($deleting, model: model)
+    }
+
+    private func shelved(_ place: Place) -> some View {
+        let word = place.kind.label.lowercased()
+        return NavigationLink(value: BinderRoute(id: place.id)) { tile(place) }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button { editing = place } label: { Label("Edit \(word)", systemImage: "pencil") }
+                Button(role: .destructive) { deleting = place } label: { Label("Delete \(word)", systemImage: "trash") }
+            }
     }
 
     private func tile(_ binder: Place) -> some View {
         let pockets = BinderPages.pockets(binder, entries: model.entries)
         let detail = Self.detail(pockets)
         return VStack(spacing: 6) {
-            SavedBinderCover(binder: binder, store: store)
+            if binder.isCase { DisplayCaseTile(place: binder, pockets: pockets) }
+            else { SavedBinderCover(binder: binder, store: store) }
             Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
         .contentShape(Rectangle())
@@ -76,6 +97,43 @@ struct BindersView: View {
         if let p = BinderPages.progress(pockets) { return "\(p.have) of \(p.planned)" }
         let filed = pockets.filter(\.isFiled).count
         return filed == 0 ? "Empty" : "\(filed) \(filed == 1 ? "card" : "cards")"
+    }
+}
+
+/// A display case on the shelf: its own grid in miniature, a filled spot for every card that's there,
+/// with its name under it. Shapes, not art: at this size ten columns of cards are only noise.
+private struct DisplayCaseTile: View {
+    let place: Place
+    let pockets: [BinderPocket]
+
+    var body: some View {
+        let shape = place.shape ?? .default
+        VStack(spacing: 8) {
+            Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+                ForEach(0..<shape.rows, id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<shape.cols, id: \.self) { col in spot(row * shape.cols + col) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text(place.name).font(.footnote.weight(.semibold)).lineLimit(1)
+        }
+        .padding(12)
+        .aspectRatio(0.78, contentMode: .fit)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
+    }
+
+    private func spot(_ i: Int) -> some View {
+        let pocket = pockets.indices.contains(i) ? pockets[i] : nil
+        return RoundedRectangle(cornerRadius: 2)
+            .fill(pocket?.copy == nil ? AnyShapeStyle(.clear) : AnyShapeStyle(DividerPalette.color(for: place.id)))
+            .overlay {
+                RoundedRectangle(cornerRadius: 2)
+                    .strokeBorder(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: pocket?.copy == nil ? [2] : []))
+            }
+            .aspectRatio(0.717, contentMode: .fit)
     }
 }
 
@@ -98,7 +156,7 @@ private struct BinderDeleteAlert: ViewModifier {
         content.alert("Delete “\(deleting?.name ?? "")”?",
                       isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                       presenting: deleting) { binder in
-            Button("Delete binder", role: .destructive) { delete(binder) }
+            Button("Delete \(binder.kind.label.lowercased())", role: .destructive) { delete(binder) }
             Button("Cancel", role: .cancel) {}
         } message: { binder in
             Text(message(binder))
@@ -106,6 +164,7 @@ private struct BinderDeleteAlert: ViewModifier {
     }
 
     private func message(_ binder: Place) -> String {
+        if binder.isCase { return "Its layout goes with it. The cards stay in your tin." }
         let shared = app?.binderShares.link(binder.id) != nil
         return "Its pages and plan go with it. The cards stay in your tin."
             + (shared ? " Its shared link stops working." : "")
