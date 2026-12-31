@@ -165,6 +165,7 @@ private struct MainTabView: View {
                                },
                                goals: model.setGoals,
                                openPager: { id in tinPath.append(TinPagerRoute(groupId: id)) },
+                               open: openFromTin,
                                staging: staging,
                                backup: model.backup,
                                // Filing the cards you just took is the obvious next step, so land
@@ -321,6 +322,22 @@ private struct MainTabView: View {
         consumedBinderToken = model.binderRouteToken
         selection = .tin
         tinPath.append(SharedBinderRoute(list: list))
+    }
+
+    /// A tile, divider or card on the Tin tab.
+    private func openFromTin(_ route: TinRoute) {
+        switch route {
+        case .everything: tinPath.append(TinAllCardsRoute())
+        case .portfolio: tinPath.append(PortfolioRoute())
+        case .movers: selection = .movers
+        case .divider(let id): tinPath.append(id)
+        case .card(let card): tinPath.append(card)
+        case .door(.binders): tinPath.append(BindersRoute())
+        case .door(.displayCases): tinPath.append(BindersRoute(casesOnly: true))
+        case .door(.wishlist): tinPath.append(WantedRoute())
+        case .door(.watching): tinPath.append(WatchingRoute())
+        case .door(.forTrade): tinPath.append(TradeRoute())
+        }
     }
 
     /// The confirmation toast's "View": land on the pinned row the card just moved to.

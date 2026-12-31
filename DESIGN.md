@@ -202,6 +202,25 @@ custom pieces documented here.
   `NavigationStack` per tab; large titles at top level, inline when deep. Sheets for
   self-contained tasks; edge-swipe back always alive.
 
+### The Tin Tab
+Two layouts, one choice (`TinLayout`; the More menu and Settings share the setting):
+- **Cards first** (default): your newest cards across the full width, the total, a tile per
+  screen beside the tin, then the dividers two to a row (three on iPad).
+- **News first**: the total with the week's change, cards that moved, wishlist drops, cards
+  added, then the dividers on one shelf and the tiles. A quiet week, or collecting mode, drops
+  the sections with nothing to say and gives the dividers their full grid back.
+
+**Not used, not shown.** Deck boxes, binders, display cases, the wishlist, Watching, For Trade
+and sealed appear with the first thing in them and go with the last (`TinDoors`). Nothing on
+the tab is switched on or off by hand. Hiding a tile never takes a screen away: "+ New" beside
+Dividers makes the first of each, and the More menu lists every screen whose tile is hidden.
+
+**One number.** Only the total wears the rounded money face; a divider's value is caption-sized.
+
+Tiles in one List row are `Button`s that go through `TinRoute`, never `NavigationLink`s: a List
+row fires every link inside it. They can't be dragged or swiped either, so order, rename and
+delete also live in `ArrangeDividersSheet`, behind the toolbar's arrows.
+
 ### The Tin Glyph (signature component)
 `TinIcon` / `TinLoadingView`: the hand-drawn tin in Tin Blue → Tin Shadow gradients
 with a Card Gold card inside. The loading loop (lid opens, card rises, settles shut,
@@ -265,7 +284,7 @@ fix that stops the fifth: **one concept, one word, everywhere it appears.**
 
 ### Named Rules
 
-**The One Name Rule.** A concept gets one user-facing spelling. The pinned row and the
+**The One Name Rule.** A concept gets one user-facing spelling. The tin's tile and the
 screen it opens must say the same word — that failure shipped once, with one tap
 producing three different screen titles depending on a persisted segment choice.
 

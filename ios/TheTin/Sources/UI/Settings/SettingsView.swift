@@ -219,6 +219,7 @@ struct SettingsView: View {
 
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
     @AppStorage(CollectingMode.storageKey) private var collectingMode = false
+    @AppStorage(TinLayout.storageKey) private var tinLayout = TinLayout.cards
 
     /// The one place price lives.
     ///
@@ -254,6 +255,9 @@ struct SettingsView: View {
         Section("App") {
             Picker("Appearance", selection: $appearance) {
                 ForEach(Appearance.allCases, id: \.self) { Text($0.label) }
+            }
+            Picker("Tin layout", selection: $tinLayout) {
+                ForEach(TinLayout.allCases) { Text($0.label).tag($0) }
             }
             CurrencySettingRow(currencies: Currencies.shared)
             // #198. In this section rather than its own: `sections` is already at the
