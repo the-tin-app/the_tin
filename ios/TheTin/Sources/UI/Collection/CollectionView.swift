@@ -1363,11 +1363,7 @@ struct CollectionView: View {
     @State private var editingSealed: SealedEntry?
     @Environment(\.hidesPrices) private var hidesPrices
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var widthClass
     @State private var searchIndex = CardSearchIndex()
-
-    /// How many cards a full-width riffle row spreads before collapsing into "+N".
-    private static let riffleLimit = 7
 
     /// Sheets that make something new or arrange what's there. One at a time, so one `.sheet`.
     private enum TinSheet: String, Identifiable {
@@ -1466,10 +1462,8 @@ struct CollectionView: View {
                 .tinZoomDestination(.portfolio, zoom, in: zoomSpace)
         }
         .navigationDestination(for: String.self) { groupId in
-            if let group = model.groups.first(where: { $0.id == groupId }) {
-                GroupDetailView(model: model, group: group, store: store, onGetStarted: onGetStarted)
-                    .tinZoomDestination(.divider(groupId), zoom, in: zoomSpace)
-            }
+            DividerScreen(model: model, store: store, startId: groupId, onGetStarted: onGetStarted,
+                          zoom: zoom, zoomSpace: zoomSpace)
         }
         // The three screens below keep their numbers in collecting mode (#198): a target price is
         // meaningless without the market beside it, and trading is a conversation about value.
@@ -1505,7 +1499,7 @@ struct CollectionView: View {
         }
         .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store, wants: wants) }
         .navigationDestination(for: BinderRoute.self) { route in
-            BinderPagesView(model: model, store: store, wants: wants, binderId: route.id)
+            PlaceScreen(model: model, store: store, wants: wants, placeId: route.id)
                 .tinZoomDestination(.binder(route.id), zoom, in: zoomSpace)
         }
         .navigationDestination(for: SharedBinderRoute.self) { route in
@@ -1652,7 +1646,7 @@ struct CollectionView: View {
         totalHeader(showsEverything: true).tinRow()
         doorRows
         dividersTitle.tinRow()
-        dividerRows
+        dividerRows()
         underDividers
     }
 
@@ -1680,7 +1674,7 @@ struct CollectionView: View {
         TinSectionTitle(title: added.isEmpty ? "Newest cards" : "Added this week") { everythingButton }.tinRow()
         spreadRow(added.isEmpty ? model.allOwnedEntries : added, slots: 6, fraction: 0.18)
         dividersTitle.tinRow()
-        if moves.isEmpty && drops.isEmpty { dividerRows } else { dividerShelf }
+        dividerRows(compact: !(moves.isEmpty && drops.isEmpty))
         underDividers
         doorRows
     }
@@ -1711,7 +1705,7 @@ struct CollectionView: View {
     /// planned before the first card is in the tin.
     @ViewBuilder private var emptyRows: some View {
         emptyTin.tinRow()
-        dividerRows
+        dividerRows()
         underDividers
         doorRows
     }
@@ -2006,48 +2000,33 @@ struct CollectionView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Two dividers to a row on an iPhone, three on an iPad. A lone divider keeps the full width,
-    /// and at accessibility type sizes they all do.
-    @ViewBuilder private var dividerRows: some View {
+    /// The dividers, as tabs in an open tin. `compact` leaves out the card tops: under the week's
+    /// news, names and values are what's wanted, and the tin takes half the room.
+    @ViewBuilder private func dividerRows(compact: Bool = false) -> some View {
         let groups = model.dividers
         if !groups.isEmpty {
-            let wide = groups.count == 1 || dynamicTypeSize.isAccessibilitySize
-            DividerGrid(groups: groups, columns: wide ? 1 : (widthClass == .regular ? 3 : 2),
-                        reorder: { await model.reorderGroups(ids: $0) }) { dividerCell($0, wide: wide) }
-                .tinRow()
-        }
-    }
-
-    /// The dividers on one line, when the week's news has taken the room above them.
-    @ViewBuilder private var dividerShelf: some View {
-        let groups = model.dividers
-        if !groups.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                DividerGrid(groups: groups, columns: groups.count, cellWidth: 160,
-                            reorder: { await model.reorderGroups(ids: $0) }) { dividerCell($0, wide: false) }
+            OpenTin {
+                DividerGrid(groups: groups, reorder: { await model.reorderGroups(ids: $0) }) { group, behind, index in
+                    dividerStrip(group, behind: behind, index: index, compact: compact)
+                }
             }
             .tinRow()
         }
     }
 
-    /// One divider: half the width beside another, or the full-width tray (`TinRiffleRow`).
-    private func dividerCell(_ group: CardGroup, wide: Bool) -> some View {
+    private func dividerStrip(_ group: CardGroup, behind: CardGroup?, index: Int, compact: Bool) -> some View {
         let entries = newestFirst(group)
-        let color = DividerPalette.color(for: group.id), value = model.groupValue(group.id).total
         return Button { go(.divider(group.id)) } label: {
-            if wide {
-                TinRiffleRow(name: group.name, color: color, cards: riffleCards(entries, limit: Self.riffleLimit),
-                             count: entries.cardCount, value: value)
-            } else {
-                DividerCell(name: group.name, color: color, cards: riffleCards(entries, limit: 5),
-                            count: entries.cardCount, value: value)
-            }
+            TinStrip(name: group.name, color: DividerPalette.color(for: group.id),
+                     behind: behind.map { DividerPalette.color(for: $0.id) }, index: index,
+                     cards: compact ? [] : riffleCards(entries, limit: 8), count: entries.cardCount,
+                     value: model.groupValue(group.id).total, compact: compact)
         }
-        .pressableTile()
-        .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 12))
+        .buttonStyle(TinStripStyle())
+        .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 8))
         .contextMenu { dividerMenu(group, entries) }
         .modifier(DividerAccessibility(actions: spokenActions(group, entries)))
-        .tinZoomSource(.divider(group.id))
+        .tinZoomSource(.divider(group.id), cornerRadius: 8)
     }
 
     private func newestFirst(_ group: CardGroup) -> [CollectionEntry] {
@@ -2224,81 +2203,5 @@ private extension View {
         self.frame(maxWidth: 700, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 16).padding(.vertical, 6)
-    }
-}
-
-/// One divider of the tin: a full-width tray with its cards riffled in a spread (newest in
-/// front, on the left) behind a colored index tab carrying the penned label.
-struct TinRiffleRow: View {
-    let name: String
-    let color: Color
-    let cards: [CardRecord]   // distinct, newest first
-    let count: Int
-    let value: Money
-    @Environment(\.hidesPrices) private var hidesPrices
-
-    private var overflow: Int { max(0, count - cards.count) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: -8) {
-            DividerTab(name: name, color: color)
-            tray
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.spoken(name: name, count: count, value: hidesPrices ? nil : value))
-        .accessibilityAddTraits(.isButton)
-    }
-
-    /// What VoiceOver says for a divider, at either width.
-    @MainActor static func spoken(name: String, count: Int, value: Money?) -> String {
-        "\(name), \(count) \(count == 1 ? "card" : "cards")"
-            + (value.map { ", \(MoneyContext.current.spoken($0, fraction: 0))" } ?? "")
-    }
-
-    private var tray: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Spacer()
-                Text("\(count) \(count == 1 ? "card" : "cards")")
-                    .font(.caption2).foregroundStyle(.secondary)
-                if !hidesPrices {
-                    Text(MoneyContext.current.text(value, fraction: 0))
-                        .font(.system(.subheadline, design: .rounded).weight(.bold))
-                        .monospacedDigit()
-                        .animatedNumber(value.single?.value ?? 0)
-                }
-            }
-            riffle
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
-    }
-
-    @ViewBuilder private var riffle: some View {
-        if cards.isEmpty {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4]))
-                    .frame(width: 54, height: 75)
-                Text("Nothing here yet").font(.caption).foregroundStyle(.secondary)
-            }
-        } else {
-            HStack(alignment: .bottom, spacing: -28) {
-                ForEach(Array(cards.enumerated()), id: \.element.id) { i, card in
-                    CardImageView(card: card, quality: "low")
-                        .frame(width: 56)
-                        .rotationEffect(.degrees(i.isMultiple(of: 2) ? -1.5 : 1.5))
-                        .shadow(color: .black.opacity(0.25), radius: 2, x: 1, y: 1)
-                        .zIndex(Double(cards.count - i))   // newest (leftmost) stays on top
-                }
-                if overflow > 0 {
-                    Text("+\(overflow)")
-                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        .padding(.leading, 38)
-                }
-            }
-        }
     }
 }

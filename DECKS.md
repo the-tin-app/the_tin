@@ -5,8 +5,9 @@
 
 ## What a user gets
 
-- **Deck boxes** in the tin, beside the dividers: a card-shaped box with a name and a colour, a
-  symbol or one of the deck's own cards on the front. A box holds up to 60 cards, all of them copies
+- **Deck boxes** in the tin, under the dividers: a cardboard box with a name and a colour, a
+  symbol or one of the deck's own cards on the front. It opens to the deck laid out by kind, copies
+  in one pile (`DeckLayoutView`, `DeckPile`); a list and a grid are in its menu. A box holds up to 60 cards, all of them copies
   you own. One copy is in one box: putting it in another takes it out of the first.
 - **A deck list** for each box: what the deck should have, owned or not. Every line says how many
   are here, how many more are in your tin, how many are in another box and how many are left to get.

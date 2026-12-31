@@ -9,7 +9,7 @@ struct SharedBinderRoute: Hashable { let list: BinderList }
 /// see them, not as a new screen"). Real binders and ones that exist only in the app stand together;
 /// what differs is only whether a copy can be filed in a pocket.
 ///
-/// How one looks is `PlaceTile`; this only lines them up.
+/// How one looks is `PlaceTile`; this only lines them up, standing on one line.
 struct PlaceShelf: View {
     let title: String
     let places: [Place]
@@ -19,28 +19,20 @@ struct PlaceShelf: View {
     let new: () -> Void
     @Binding var editing: Place?
     @Binding var deleting: Place?
-    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 124
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            TinSectionTitle(title: title) { TinNewButton(name: isCases ? "New display case" : "New binder", action: new) }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(places) { tile($0).frame(width: min(width, 190)) }
-                    Button(action: new) {
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                            .aspectRatio(PlaceTile.ratio, contentMode: .fit)
-                            .overlay { Image(systemName: "plus").font(.title3).foregroundStyle(.secondary) }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: min(width, 190))
-                    .accessibilityLabel(places.first?.isCase == true ? "New display case" : "New binder")
+                HStack(alignment: .bottom, spacing: isCases ? 14 : 12) {
+                    ForEach(places) { tile($0) }
                 }
             }
+            .scrollClipDisabled()
         }
     }
+
+    private var isCases: Bool { places.first?.isCase == true }
 
     private func tile(_ place: Place) -> some View {
         let word = place.kind.label.lowercased()
@@ -55,19 +47,35 @@ struct PlaceShelf: View {
     }
 }
 
+/// "+ New" at the end of a section's title.
+struct TinNewButton: View {
+    let name: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Label("New", systemImage: "plus").labelStyle(.titleAndIcon) }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(name)
+    }
+}
+
 /// One binder or display case, standing up, with how full it is under it.
 struct PlaceTile: View {
-    static let ratio: CGFloat = 0.78
     let place: Place
     let model: CollectionModel
     let store: CatalogStore
+    @ScaledMetric(relativeTo: .subheadline) private var binderWidth: CGFloat = 116
 
     var body: some View {
         let pockets = BinderPages.pockets(place, entries: model.entries)
         let detail = Self.detail(pockets)
         VStack(spacing: 6) {
-            if place.isCase { DisplayCaseTile(place: place, pockets: pockets) }
-            else { SavedBinderCover(binder: place, store: store) }
+            if place.isCase {
+                DisplayCaseTile(place: place, pockets: pockets, store: store)
+            } else {
+                SavedBinderCover(binder: place, store: store, pages: pockets.count / max(place.perPage, 1))
+                    .frame(width: min(binderWidth, 190))
+            }
             Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
         .contentShape(Rectangle())
@@ -99,43 +107,6 @@ struct PlaceShelfSheets: ViewModifier {
                 else { BinderEditSheet(model: model, store: store, binder: place) }
             }
             .binderDeleteAlert($deleting, model: model)
-    }
-}
-
-/// A display case on the shelf: its own grid in miniature, a filled spot for every card that's there,
-/// with its name under it. Shapes, not art: at this size ten columns of cards are only noise.
-private struct DisplayCaseTile: View {
-    let place: Place
-    let pockets: [BinderPocket]
-
-    var body: some View {
-        let shape = place.shape ?? .default
-        VStack(spacing: 8) {
-            Grid(horizontalSpacing: 4, verticalSpacing: 4) {
-                ForEach(0..<shape.rows, id: \.self) { row in
-                    GridRow {
-                        ForEach(0..<shape.cols, id: \.self) { col in spot(row * shape.cols + col) }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text(place.name).font(.footnote.weight(.semibold)).lineLimit(1)
-        }
-        .padding(12)
-        .aspectRatio(PlaceTile.ratio, contentMode: .fit)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-        .accessibilityHidden(true)
-    }
-
-    private func spot(_ i: Int) -> some View {
-        let pocket = pockets.indices.contains(i) ? pockets[i] : nil
-        return RoundedRectangle(cornerRadius: 2)
-            .fill(pocket?.copy == nil ? AnyShapeStyle(.clear) : AnyShapeStyle(DividerPalette.color(for: place.id)))
-            .overlay {
-                RoundedRectangle(cornerRadius: 2)
-                    .strokeBorder(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: pocket?.copy == nil ? [2] : []))
-            }
-            .aspectRatio(0.717, contentMode: .fit)
     }
 }
 

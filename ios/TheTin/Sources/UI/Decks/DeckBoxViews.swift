@@ -3,61 +3,7 @@ import SwiftUI
 /// Route to a deck box's list ("what goes in it, and what's missing").
 struct DeckListRoute: Hashable { let deckId: String }
 
-/// The front of a deck box: a card-shaped sleeve in one of the eight cover colours, with the
-/// owner's card or symbol on it and the name on a label (#195's "card sized envelope").
-struct DeckBoxFront: View {
-    let name: String
-    let color: Color
-    let symbol: String?
-    let cover: CardRecord?
-
-    init(name: String, deckId: String, box: DeckBox?, cover: CardRecord?) {
-        self.name = name
-        self.color = Self.color(box, deckId: deckId)
-        self.symbol = box?.symbol
-        self.cover = cover
-    }
-
-    static func color(_ box: DeckBox?, deckId: String) -> Color {
-        guard let i = box?.color, DividerPalette.colors.indices.contains(i) else { return DividerPalette.color(for: deckId) }
-        return DividerPalette.colors[i]
-    }
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 12)
-            .fill(color)
-            .aspectRatio(0.717, contentMode: .fit)
-            .overlay {
-                VStack(spacing: 8) {
-                    // Two lines at the most: the box keeps its shape and the name is read out whole.
-                    Text(name)
-                        .font(.system(.subheadline, design: .serif).italic().weight(.semibold))
-                        .foregroundStyle(.black.opacity(0.7))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                    if let cover {
-                        CardImageView(card: cover, quality: "low")
-                    } else if let symbol {
-                        Image(systemName: symbol)
-                            .font(.largeTitle)
-                            .foregroundStyle(.black.opacity(0.55))
-                            .frame(maxHeight: .infinity)
-                    } else {
-                        Spacer(minLength: 0)
-                    }
-                }
-                .padding(10)
-            }
-            .overlay(alignment: .top) {
-                // The flap's edge, so it reads as a box and not a coloured card.
-                Capsule().fill(.black.opacity(0.12)).frame(width: 36, height: 3).padding(.top, 4)
-            }
-            .accessibilityHidden(true)
-    }
-}
-
-/// The deck boxes on the tin's own screen, side by side, with "New deck box" at the end.
+/// The deck boxes on the tin's own screen, side by side, with "New" beside the title.
 ///
 /// Buttons, not links, so the tin can remember which one was tapped (`TinZoom`).
 struct DeckBoxRow: View {
@@ -65,21 +11,21 @@ struct DeckBoxRow: View {
     let store: CatalogStore
     let open: (String) -> Void
     let new: () -> Void
-    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 112
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 108
 
     var body: some View {
         let decks = model.decks
         let ids = decks.compactMap { $0.deck?.cover }
         let covers = Dictionary(((try? store.cards(ids: ids)) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         VStack(alignment: .leading, spacing: 8) {
-            Text("Deck boxes").font(.headline)
+            TinSectionTitle(title: "Deck boxes") { TinNewButton(name: "New deck box", action: new) }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(decks) { deck in
                         Button { open(deck.id) } label: {
                             VStack(spacing: 4) {
                                 DeckBoxFront(name: deck.name, deckId: deck.id, box: deck.deck,
-                                             cover: deck.deck?.cover.flatMap { covers[$0] })
+                                             cover: deck.deck?.cover.flatMap { covers[$0] }, count: count(deck))
                                 Text("\(count(deck)) of \(Deck.size)")
                                     .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
                             }
@@ -91,16 +37,6 @@ struct DeckBoxRow: View {
                         .accessibilityLabel("\(deck.name), deck box, \(count(deck)) of \(Deck.size) cards")
                         .accessibilityAddTraits(.isButton)
                     }
-                    Button(action: new) {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                            .aspectRatio(0.717, contentMode: .fit)
-                            .overlay { Image(systemName: "plus").font(.title3).foregroundStyle(.secondary) }
-                            .contentShape(Rectangle())
-                            .frame(width: min(width, 180))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("New deck box")
                 }
             }
         }

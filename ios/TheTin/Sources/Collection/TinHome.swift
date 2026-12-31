@@ -8,7 +8,9 @@ import Foundation
 enum TinLayout: String, CaseIterable, Identifiable {
     case cards, news
 
-    static let storageKey = "tinLayout"
+    /// Not "tinLayout": that key is a divider's list or grid (`GroupDetailView`), and build 67 used it
+    /// for both, so picking one forgot the other.
+    static let storageKey = "tinHomeLayout"
     var id: String { rawValue }
     var label: String { self == .cards ? "Cards first" : "News first" }
 }

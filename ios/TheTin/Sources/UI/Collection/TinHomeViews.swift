@@ -63,65 +63,6 @@ struct CardSpreadView: View {
     }
 }
 
-/// The coloured index tab with the penned label. One drawing for the full-width tray and the
-/// half-width one.
-struct DividerTab: View {
-    let name: String
-    let color: Color
-
-    var body: some View {
-        Text(name)
-            .font(.system(.caption, design: .serif).italic().weight(.semibold))
-            .foregroundStyle(.black.opacity(0.65))
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.top, 4).padding(.bottom, 12)
-            .background(color.gradient)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
-            .padding(.horizontal, 12)
-    }
-}
-
-/// A divider at half the screen's width. Its value is caption-sized on purpose: the rounded money
-/// face is for one number per screen (DESIGN.md), and that is the tin's total.
-struct DividerCell: View {
-    let name: String
-    let color: Color
-    let cards: [CardRecord]   // distinct, newest first
-    let count: Int
-    let value: Money
-    @Environment(\.hidesPrices) private var hidesPrices
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: -8) {
-            DividerTab(name: name, color: color)
-            VStack(alignment: .leading, spacing: 6) {
-                CardSpreadView(cards: cards)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(count) \(count == 1 ? "card" : "cards")")
-                        .font(.caption2).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    if !hidesPrices {
-                        Text(MoneyContext.current.text(value, fraction: 0))
-                            .font(.caption.weight(.semibold)).monospacedDigit()
-                            .animatedNumber(value.single?.value ?? 0)
-                    }
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(TinRiffleRow.spoken(name: name, count: count, value: hidesPrices ? nil : value))
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
 /// One screen beside the dividers: its symbol, its name, and how much is in it.
 struct TinDoorTile: View {
     let door: TinDoor

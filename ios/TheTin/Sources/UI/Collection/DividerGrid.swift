@@ -9,11 +9,13 @@ import UniformTypeIdentifiers
 /// does the same job without dragging across the tin.
 struct DividerGrid<Cell: View>: View {
     let groups: [CardGroup]
-    /// Side by side; `groups.count` with a `cellWidth` makes a single shelf.
-    let columns: Int
-    var cellWidth: CGFloat? = nil
+    /// 1 in the open tin, where they stand one behind the other.
+    var columns = 1
+    var spacing: CGFloat = 0
     let reorder: ([String]) async -> Void
-    @ViewBuilder let cell: (CardGroup) -> Cell
+    /// A divider and the one behind it, with its place in the order: the tin staggers the tabs and
+    /// shows the sheet behind each, and both follow along while one is dragged.
+    @ViewBuilder let cell: (_ group: CardGroup, _ behind: CardGroup?, _ index: Int) -> Cell
 
     /// The order while a divider is being dragged over the grid, and until it is saved.
     @State private var order: [String]?
@@ -28,15 +30,12 @@ struct DividerGrid<Cell: View>: View {
             .onChange(of: groups.map(\.id)) { order = nil }
     }
 
-    @ViewBuilder private var layout: some View {
-        if let cellWidth {
-            LazyHStack(alignment: .top, spacing: 10) {
-                ForEach(shown) { draggable($0).frame(width: cellWidth) }
-            }
-        } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: max(columns, 1)),
-                      spacing: 12) {
-                ForEach(shown) { draggable($0) }
+    private var layout: some View {
+        let shown = self.shown
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: max(columns, 1)),
+                  spacing: spacing) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, group in
+                draggable(group, behind: i > 0 ? shown[i - 1] : nil, index: i)
             }
         }
     }
@@ -47,8 +46,8 @@ struct DividerGrid<Cell: View>: View {
         return order.compactMap { byId[$0] }
     }
 
-    private func draggable(_ group: CardGroup) -> some View {
-        cell(group)
+    private func draggable(_ group: CardGroup, behind: CardGroup?, index: Int) -> some View {
+        cell(group, behind, index)
             .opacity(order != nil && dragging == group.id ? 0.4 : 1)
             .onDrag {
                 order = nil

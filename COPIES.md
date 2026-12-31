@@ -363,7 +363,8 @@ to put there, basically a binder with just one page as a row x column."
 - **Nothing new is stored.** A display case is still a `Place` of kind `display`. It now uses the two
   fields a binder has: `shape` (1 to 10 rows and columns, `DisplayCase.range`; a binder page stays at
   2 to 5, what the lens can photograph) and `plan`. A copy in it is `PlaceRef(page: 0, pocket:)`.
-- **Same screens as a binder:** `BinderPagesView`, the pocket sheet and "which copy fits here"
+- **Its own screen, a binder's sheets:** the case opens in `DisplayCaseRoom` with every other case
+  (DESIGN.md, "The four objects"). The pocket sheet and "which copy fits here" are the binder's
   (`BinderPages`). The word is **spot**, not pocket, and it's named by column and row. No pages, cover,
   push along, sharing or lens check. It is always a real place, never only in the app.
 - **Resizing keeps every card's column and row** (`DisplayCase.resized`), where a binder re-flows: a

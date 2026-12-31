@@ -69,7 +69,8 @@ collection, not the other way around), web-app-in-a-wrapper chrome, and kiddie P
 kitsch.
 
 **Key Characteristics:**
-- Stock HIG structure everywhere; custom drawing reserved for the tin glyph
+- Stock HIG structure everywhere; custom drawing reserved for the tin glyph and the four objects
+  you keep cards in (§5, "The four objects")
 - Semantic system colors and system blue tint; brand palette confined to brand moments
 - Dynamic Type only — no hard-coded body sizes; dense caption-level data presentation
 - Flat chrome; depth via system materials — only card art, as a physical object, casts shadows
@@ -107,6 +108,13 @@ gold card inside it.
   separator) everywhere. No raw hex in chrome; the system palette carries Dark Mode and
   increased-contrast for free.
 
+### Materials
+- **Steel, wood, paper, glass and lamplight** (`ObjectColors`): what the four objects are made of.
+  No system color stands in for them, so these are raw values, used inside those drawings and
+  nowhere else. The parts that lie on the screen's own background have a second value for Dark Mode;
+  the inside of a display case is dark in both. The pastel paper stays the same paper in both modes,
+  so what is written on it is black in both.
+
 ### Named Rules
 **The Plain Tin Rule.** Brand color lives in the tin glyph and app icon only. Screen
 chrome uses semantic system colors plus the single system-blue tint; if a screen looks
@@ -127,7 +135,8 @@ neutral — never compete with a holo.
 no hard-coded sizes. Hierarchy comes from weight (semibold emphasis) and the secondary/
 tertiary color axis rather than from size jumps. One sanctioned accent: New York serif
 italic as the handwritten-index-card voice, used only where the tin metaphor is physical
-(divider tab labels, the pager's title plaque) — never in controls, data, or body text.
+(divider tabs, a binder's label, a case's name plate, the name on a deck box, the pager's title
+plaque) — never in controls, data, or body text.
 
 ### Hierarchy
 - **Display** (bold, Large Title 34pt): top-level screen titles, collapsing to inline
@@ -144,11 +153,14 @@ secondary color, monospaced digits, always with provenance ("as of [date]"). Pre
 is stated quietly, never dramatized.
 
 **The Dynamic Type Rule.** System text styles only. A hard-coded point size on text is
-a defect except in fixed-canvas contexts (print/PDF report pages, the drawn tin glyph).
+a defect except in fixed-canvas contexts (print/PDF report pages, the drawn tin glyph, and the
+name drawn on a binder's cover or a deck box, whose size follows an object that itself follows
+Dynamic Type).
 
 **The Penned Label Rule.** New York serif italic is the one sanctioned accent face —
-the handwritten index-card voice, used only where the tin metaphor is physical (divider
-tabs, the pager title plaque). Never in controls, data, or body text.
+the handwritten index-card voice, used only where the tin metaphor is physical: the name of an
+object, written on it (a divider's tab, a binder's label, a case's plate, a deck box) and the
+pager title plaque. Never in controls, data, or body text.
 
 **The Money Face Rule.** SF Rounded, bold, monospaced digits is the sanctioned face for
 hero currency values — the tin total, a pager card's value, the portfolio headline. One
@@ -166,8 +178,10 @@ their depth from UIKit's own transitions.
 ### Named Rules
 **The Flat Tin Rule.** No `.shadow()` on chrome. Card art is the one exception: a card
 is a physical object held above the surface, and may cast a soft contact shadow
-(riffle spreads, the pager's hero art). Buttons, bars, tiles, and text never do — if a
-chrome layer needs separation, it earns a system material or a background-level shift.
+(riffle spreads, the pager's hero art, the card tops in an open divider). Buttons, bars, tiles,
+and text never do — if a chrome layer needs separation, it earns a system material or a
+background-level shift. The four objects follow it too: a binder, a case, the tin and a deck box
+get their depth from drawn edges and shaded faces, never from a shadow under them.
 
 ## 5. Components
 
@@ -205,10 +219,11 @@ custom pieces documented here.
 ### The Tin Tab
 Two layouts, one choice (`TinLayout`; the More menu and Settings share the setting):
 - **Cards first** (default): your newest cards across the full width, the total, a tile each for
-  the wishlist, Watching and For Trade, then the dividers two to a row (three on iPad).
+  the wishlist, Watching and For Trade, then the dividers in the open tin.
 - **News first**: the total with the week's change, cards that moved, wishlist drops, cards
-  added, then the dividers on one shelf, and the tiles last. A quiet week, or collecting mode, drops
-  the sections with nothing to say and gives the dividers their full grid back.
+  added, then the same open tin without its card tops (`TinStrip.compact`), and the tiles last. A
+  quiet week, or collecting mode, drops the sections with nothing to say and gives the tin its cards
+  back.
 
 **What you keep cards in is on the tab, not behind it.** Binders, display cases, deck boxes and
 sealed each have a shelf under the dividers, so you see them without opening a screen first.
@@ -227,14 +242,46 @@ the whole row, so holding one divider lit up its neighbour. Order, rename and de
 
 **Screens grow out of what you tapped.** Tiles, dividers, shelves and cards on the tab open with
 the system's zoom transition (`TinZoom`, iOS 18 and later). It's stock motion that says where you
-came from, not a second theatrical moment. Reduce Motion and iOS 17 get the ordinary push, and so
+came from. Reduce Motion and iOS 17 get the ordinary push, and so
 does a screen opened by a link, which has nothing to grow out of.
+
+### The four objects (signature components)
+Tomas, 1.0.9: "I want binders, display cases, dividers, decks, to each feel unique in how they are
+shown and not just feel like the same thing reskinned in 4 different ways." So each is drawn as the
+thing it is, on the tab and when it opens, and no two share a layout. Code in `UI/Objects`; the
+arithmetic in `Collection/ObjectShapes.swift`, where a test can read it.
+
+| | On the Tin tab | Open |
+|---|---|---|
+| **Divider** | An index tab in one open tin (`OpenTin`): its cards' tops behind the tab, its count and value on its sheet. Tabs are cut in three positions, all at the front at accessibility sizes. | The tabs stay across the top (`DividerScreen`), so another divider is one tap away. Your cards stand one in front of the other, tops showing (`CardTopRow`). |
+| **Binder** | A ring binder standing on a shelf (`BinderCoverView`): cover art, penned label, and thicker with more pages. | Pages on three rings in the binder's own cover (`BinderPager`), turned like pages. |
+| **Display case** | A lit wooden case in its real shape, with its real cards (`DisplayCaseTile`). Under 20 points a card, blocks of color instead of art. | A dark room with every case in it, the one you tapped first (`DisplayCaseRoom`). Tap a spot to fill it. |
+| **Deck box** | A cardboard box, turned a little (`DeckBoxFront`): fuller box, more card edges. | The deck laid out by kind, copies in one pile with how many (`DeckLayoutView`). List and grid are still in the menu. |
+
+**A drawing never replaces a control.** Everything you can do is still a system button, menu, list
+row or sheet; the objects are what those sit on. Each drawing is one VoiceOver element, or none.
+
+**Opening one is the second sanctioned motion.** Tomas: "I want solid animations for breaking into
+these instead of just going straight into a different screen. It should feel smooth." A cover
+swings, cards rise out of the tin, a case lights up, a deck slides out of its box (`ObjectMotion`),
+on top of the system zoom. What keeps it from being a show:
+- About half a second, on springs, and it never loops.
+- Nothing waits for it. The screen underneath takes taps from its first frame, and what moves never
+  takes one.
+- It runs backwards when you go back, and turns round if you let go of a back swipe halfway.
+- It plays for these four and nothing else. A new screen gets the system's own transition.
+- Reduce Motion: a short fade, and binder pages slide instead of turning.
+- iOS 17 has no zoom, so the ordinary push brings the screen and the object still opens on it.
+
+**Long lists stay lists.** An open divider is a `List` whose rows end where the next card starts, so
+nothing hangs out of a row and rows recycle. Only the first dozen cards take turns coming up.
 
 ### The Tin Glyph (signature component)
 `TinIcon` / `TinLoadingView`: the hand-drawn tin in Tin Blue → Tin Shadow gradients
 with a Card Gold card inside. The loading loop (lid opens, card rises, settles shut,
 2.8s) replaces `ProgressView` at main loading moments; Reduce Motion gets a static
-open-tin pose. This is the app's one theatrical moment — don't add others.
+open-tin pose. This and the opening of the four objects above are the app's two theatrical moments —
+don't add others.
 
 ### The Tip Note (signature component)
 `SupportNote`: a quiet card inside four screens' own content, right after the app has done
@@ -325,7 +372,7 @@ where nothing reads it.
 - **Do** keep data provenance visible: prices carry "as of [date]" in caption2
   secondary, digits monospaced.
 - **Do** confine brand color to the tin glyph and app icon (The Plain Tin Rule) and
-  broad color to the eight group covers.
+  broad color to the eight group covers. Material colors stay inside the four objects.
 - **Do** honor Dynamic Type, VoiceOver labels, and Reduce Motion in every new view —
   the tin loading view is the reference implementation.
 - **Do** design Dark Mode and Light Mode together; semantic colors make this free —
@@ -342,5 +389,7 @@ where nothing reads it.
 - **Don't** touch *kiddie Pokémon kitsch*: no Pikachu-yellow, cartoon fonts, or IP
   cosplay. The cards supply the Pokémon; the app supplies the tin.
 - **Don't** add shadows to chrome (The Flat Tin Rule — card art may cast them),
-  hard-code text sizes (The Dynamic Type Rule), or invent a second theatrical animation
-  beyond the tin loading loop.
+  hard-code text sizes (The Dynamic Type Rule), or invent a theatrical animation beyond the tin
+  loading loop and the opening of the four objects.
+- **Don't** give a fifth thing its own object, or two of the four the same layout. A new kind of
+  screen is stock until there is a real thing it stands for.

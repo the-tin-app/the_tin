@@ -1,9 +1,33 @@
 import SwiftUI
 
-/// A binder, open: pages of pockets you flip through. A pocket shows the card that's in it, a card
-/// you own that belongs there, or a faded one you still need, with its number and name.
-///
-/// A display case opens here too: one page, the shape of the case, with nothing to turn or share.
+/// What a binder's or a display case's tile opens. Settled when it opens: deleting the case you came
+/// in by must leave you in the room with the others, not turn the screen into a binder's.
+struct PlaceScreen: View {
+    let model: CollectionModel
+    let store: CatalogStore
+    var wants: WantsModel? = nil
+    let placeId: String
+    @State private var isCase: Bool
+
+    init(model: CollectionModel, store: CatalogStore, wants: WantsModel? = nil, placeId: String) {
+        self.model = model
+        self.store = store
+        self.wants = wants
+        self.placeId = placeId
+        _isCase = State(initialValue: model.place(placeId)?.isCase == true)
+    }
+
+    var body: some View {
+        if isCase {
+            DisplayCaseRoom(model: model, store: store, wants: wants, startId: placeId)
+        } else {
+            BinderPagesView(model: model, store: store, wants: wants, binderId: placeId)
+        }
+    }
+}
+
+/// A binder, open: pages of pockets that turn on its rings. A pocket shows the card that's in it, a
+/// card you own that belongs there, or a faded one you still need, with its number and name.
 struct BinderPagesView: View {
     let model: CollectionModel
     let store: CatalogStore
@@ -32,6 +56,8 @@ struct BinderPagesView: View {
     @State private var working = false
     @State private var noScan = false
     @State private var deleting: Place?
+    @State private var isOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var binder: Place? { model.place(binderId) }
 
@@ -41,11 +67,13 @@ struct BinderPagesView: View {
                 ContentUnavailableView("This was deleted", systemImage: "book.closed")
             }
         }
+        .opensAsObject($isOpen)
         .navigationTitle(binder?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) { title }
             ToolbarItem(placement: .topBarTrailing) {
-                if let binder { menu(binder) }
+                if let binder { binderMenu(binder) }
             }
         }
         .sheet(item: $sheet) { sheetContent($0) }
@@ -68,24 +96,30 @@ struct BinderPagesView: View {
         .binderDeleteAlert($deleting, model: model) { dismiss() }
     }
 
+    /// The name, and how far along it is.
+    private var title: some View {
+        let progress = binder.flatMap { BinderPages.progress(BinderPages.pockets($0, entries: model.entries)) }
+        return VStack(spacing: 0) {
+            Text(binder?.name ?? "").font(.headline).lineLimit(1)
+            if let progress {
+                Text("\(progress.have) of \(progress.planned)")
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((binder?.name ?? "") + (progress.map { ", you have \($0.have) of \($0.planned)" } ?? ""))
+        .accessibilityAddTraits(.isHeader)
+    }
+
     @ViewBuilder private func pages(_ binder: Place) -> some View {
-        let pockets = BinderPages.pockets(binder, entries: model.entries)
         let loose = BinderPages.loose(binder, entries: model.entries)
         VStack(spacing: 0) {
-            if let p = BinderPages.progress(pockets) {
-                ProgressView(value: Double(p.have), total: Double(p.planned)) {
-                    Text("You have \(p.have) of \(p.planned)")
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                }
-                .padding(.horizontal).padding(.top, 8)
-                .frame(maxWidth: 700)
-            }
-            if binder.isCase {
-                DisplayCaseGrid(place: binder, pockets: pockets, store: store) { sheet = .pocket($0.index) }
-            } else {
-                BinderPager(pockets: pockets, shape: binder.shape ?? .default, store: store, page: $page) {
-                    sheet = .pocket($0.index)
-                }
+            BinderPager(pockets: BinderPages.pockets(binder, entries: model.entries), shape: binder.shape ?? .default,
+                        color: SavedBinderCover.color(binder), store: store, page: $page,
+                        onTap: { sheet = .pocket($0.index) }) {
+                // The cover you tapped, swinging open over the pages.
+                SavedBinderCover(binder: binder, store: store, frontOnly: true)
+                    .swingsOpen(isOpen, reduceMotion: reduceMotion)
             }
             if !loose.isEmpty {
                 NavigationLink {
@@ -102,8 +136,7 @@ struct BinderPagesView: View {
     @ViewBuilder private func sheetContent(_ sheet: Sheet) -> some View {
         switch sheet {
         case .edit:
-            if let binder, binder.isCase { NavigationStack { PlaceEditor(model: model, place: binder) } }
-            else { BinderEditSheet(model: model, store: store, binder: binder) }
+            BinderEditSheet(model: model, store: store, binder: binder)
         case .addCards:
             BinderAddCardsSheet(model: model, store: store, binderId: binderId)
         case .pocket(let index):
@@ -117,17 +150,6 @@ struct BinderPagesView: View {
     }
 
     // MARK: Menu
-
-    @ViewBuilder private func menu(_ place: Place) -> some View {
-        if place.isCase {
-            Menu {
-                Button { sheet = .edit } label: { Label("Edit display case", systemImage: "pencil") }
-                Button(role: .destructive) { deleting = place } label: { Label("Delete display case", systemImage: "trash") }
-            } label: { Label("Display case actions", systemImage: "ellipsis.circle") }
-        } else {
-            binderMenu(place)
-        }
-    }
 
     private func binderMenu(_ binder: Place) -> some View {
         let link = app?.binderShares.link(binder.id)
@@ -210,7 +232,7 @@ struct BinderPagesView: View {
 }
 
 /// Cards kept in a binder or display case that aren't in one of its pockets.
-private struct BinderLooseCards: View {
+struct BinderLooseCards: View {
     let model: CollectionModel
     let store: CatalogStore
     let placeId: String
@@ -250,51 +272,17 @@ private struct BinderLooseCards: View {
     }
 }
 
-/// A display case seen from the front: every spot at once, in its rows and columns.
-private struct DisplayCaseGrid: View {
-    let place: Place
-    let pockets: [BinderPocket]
-    let store: CatalogStore
-    let onTap: (BinderPocket) -> Void
-    /// Catalog records for every spot, read once and off the main actor.
-    @State private var cards: [String: CardRecord] = [:]
-
-    var body: some View {
-        let cols = (place.shape ?? .default).cols
-        // Past seven columns a phone's width leaves less than a fingertip each, so the case keeps
-        // its size and scrolls sideways instead.
-        let wide = cols > 7
-        ScrollView(wide ? [.horizontal, .vertical] : .vertical) {
-            LazyVGrid(columns: Array(repeating: GridItem(wide ? .fixed(56) : .flexible(), spacing: 6, alignment: .top), count: cols),
-                      spacing: 8) {
-                ForEach(pockets) { pocket in
-                    Button { onTap(pocket) } label: {
-                        // A name under a card this small would be three letters and a dot.
-                        BinderPocketCell(pocket: pocket, card: pocket.cardId.flatMap { cards[$0] },
-                                         showsText: cols <= 5, spot: place.spot(pocket.index))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding()
-            .frame(maxWidth: wide ? nil : 700)
-            .frame(maxWidth: wide ? nil : CGFloat.infinity)
-        }
-        .task(id: Set(pockets.compactMap(\.cardId))) {
-            let found = await BinderPager.records(pockets, store)
-            if !Task.isCancelled { cards = found }
-        }
-    }
-}
-
-/// The pages themselves, swiped or stepped through. Shared by a binder of yours and a preview of
-/// someone else's.
-struct BinderPager: View {
+/// The pages themselves, lying in their binder and turned by a swipe or the arrows. Shared by a
+/// binder of yours and a preview of someone else's.
+struct BinderPager<Cover: View>: View {
     let pockets: [BinderPocket]
     let shape: BinderShape
+    let color: Color
     let store: CatalogStore
     @Binding var page: Int?
     var onTap: ((BinderPocket) -> Void)? = nil
+    /// Laid over the whole binder: its front cover, while it opens.
+    @ViewBuilder let cover: Cover
     /// Catalog records for every pocket, read once and off the main actor.
     @State private var cards: [String: CardRecord] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -304,18 +292,13 @@ struct BinderPager: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Lazy paging, as in `GroupPagerView`: only the pages near the open one hold art.
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(0..<count, id: \.self) { p in
-                        pageGrid(p).containerRelativeFrame(.horizontal).id(p)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $page)
-            .scrollIndicators(.hidden)
+            sheets
+                .padding(OpenBinderBoards.pageInsets)
+                .background { OpenBinderBoards(color: color) }
+                .overlay { cover }
+                .padding(.trailing, 8)
+                .padding(.top, 8)
+                .frame(maxWidth: 760)
             pageBar
         }
         .task(id: Set(pockets.compactMap(\.cardId))) { await load() }
@@ -327,13 +310,36 @@ struct BinderPager: View {
         }
     }
 
+    /// Lazy paging, as in `GroupPagerView`: only the pages near the open one hold art.
+    private var sheets: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { p in
+                    pageGrid(p)
+                        .background { BinderSheetBackground() }
+                        .containerRelativeFrame(.horizontal)
+                        .binderPage(index: p, reduceMotion: reduceMotion)
+                        .id(p)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $page)
+        .scrollIndicators(.hidden)
+        // A page on its way over stands up out of its place.
+        .scrollClipDisabled(!reduceMotion)
+        .overlay { BinderRings() }
+    }
+
     private func pageGrid(_ p: Int) -> some View {
         let per = shape.pocketsPerPage
         return ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: shape.cols),
-                      spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: shape.cols),
+                      spacing: 6) {
                 ForEach(pockets.filter { $0.index / per == p }) { pocket in
                     let cell = BinderPocketCell(pocket: pocket, card: pocket.cardId.flatMap { cards[$0] })
+                        .sleeved()
                     if let onTap {
                         Button { onTap(pocket) } label: { cell }.buttonStyle(.plain)
                     } else {
@@ -341,10 +347,9 @@ struct BinderPager: View {
                     }
                 }
             }
-            .padding()
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
+            .padding(EdgeInsets(top: 8, leading: BinderSheet.margin, bottom: 8, trailing: 7))
         }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var pageBar: some View {
@@ -368,10 +373,13 @@ struct BinderPager: View {
     }
 
     private func load() async {
-        let found = await Self.records(pockets, store)
+        let found = await PocketCards.records(pockets, store)
         if !Task.isCancelled { cards = found }
     }
+}
 
+/// The catalog records behind some pockets, read in one go and off the main actor.
+enum PocketCards {
     static func records(_ pockets: [BinderPocket], _ store: CatalogStore) async -> [String: CardRecord] {
         let ids = Array(Set(pockets.compactMap(\.cardId)))
         guard !ids.isEmpty else { return [:] }
@@ -380,7 +388,19 @@ struct BinderPager: View {
     }
 }
 
-private struct BinderPocketCell: View {
+private extension View {
+    /// The clear pocket round a card, with the light on its open edge.
+    func sleeved() -> some View {
+        padding(3)
+            .background(ObjectColors.pocket, in: RoundedRectangle(cornerRadius: 5))
+            .overlay(alignment: .top) {
+                Color.white.opacity(0.5).frame(height: 1).padding(.horizontal, 3).allowsHitTesting(false)
+            }
+    }
+}
+
+/// One pocket of a binder page or one spot in a display case.
+struct BinderPocketCell: View {
     let pocket: BinderPocket
     let card: CardRecord?
     var showsText = true
@@ -477,7 +497,7 @@ struct SharedBinderView: View {
                 }
             }
             .padding(.top, 10)
-            BinderPager(pockets: pockets, shape: list.shape, store: store, page: $page)
+            BinderPager(pockets: pockets, shape: list.shape, color: DividerPalette.color(for: list.name), store: store, page: $page) { EmptyView() }
         }
         .navigationTitle(preview.name)
         .navigationBarTitleDisplayMode(.inline)

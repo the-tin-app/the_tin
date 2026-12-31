@@ -15,13 +15,23 @@ struct CollectionEntryRow: View {
     /// rather than claiming the catalog failed them.
     var hidesNoData: Bool = false
 
+    /// "×2 · Reverse Holo · NM · PSA 9", leaving out what isn't known.
+    static func details(_ entry: CollectionEntry) -> String {
+        var parts = ["×\(entry.qty)"]
+        if entry.languageValue != .en { parts.append(entry.languageValue.appLabel) }
+        if let variant = entry.variantValue { parts.append(variant.label) }
+        if let condition = entry.condition { parts.append(condition) }
+        if let grade = entry.gradeValue { parts.append(grade.label) }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             if let card {
                 CardImageView(card: card, quality: "low").frame(width: 44)
                 VStack(alignment: .leading) {
                     Text(card.name).lineLimit(2)
-                    Text("×\(entry.qty)\(entry.languageValue == .en ? "" : " · \(entry.languageValue.appLabel)")\(entry.variantValue.map { " · \($0.label)" } ?? "")\(entry.condition.map { " · \($0)" } ?? "")\(entry.gradeValue.map { " · \($0.label)" } ?? "")")
+                    Text(Self.details(entry))
                         .font(.caption).foregroundStyle(.secondary)
                     if let dividerName {
                         Text(dividerName).font(.caption2).foregroundStyle(.tertiary)
@@ -91,6 +101,8 @@ struct GroupDetailView: View {
     /// Label printing is owned by the app, not this screen — see `AppModel.labelRequest`.
     @Environment(AppModel.self) private var app: AppModel?
     var onGetStarted: ((CollectionView.GetStartedTab) -> Void)? = nil
+    /// Swaps this divider for another, from its tab. nil = no tabs.
+    var bringForward: ((String) -> Void)? = nil
     @State private var searchIndex = CardSearchIndex()
     // Bulk refiling — stock List multi-select, the same gesture Photos and Files use.
     @State private var editMode: EditMode = .inactive
@@ -107,10 +119,22 @@ struct GroupDetailView: View {
     @State private var showingGone = false
     /// Deck boxes only: what the screen is presenting (`DeckSummaryRows`).
     @State private var deckScreen = DeckScreen()
+    /// Deck boxes only: the cards laid out in piles. Off = the list or the grid, as anywhere else.
+    @AppStorage("deckInPiles") private var deckInPiles = true
+    /// Out of the tin, or out of its box. See `ObjectMotion`.
+    @State private var isOpen = false
+    /// "Flip through", from the row under the divider's sheet.
+    @State private var flipping = false
 
     var body: some View {
         Group {
-            if showsGrid { gridBody } else { listBody }
+            if let group, showsPiles { deckBody(group) }
+            else if showsGrid { gridBody }
+            else { listBody.modifier(DividerListStyle(isDivider: isDivider)) }
+        }
+        .opensAsObject($isOpen)
+        .navigationDestination(isPresented: $flipping) {
+            GroupPagerView(model: model, store: store, groupId: group?.id)
         }
         .searchable(text: $searchText, prompt: group == nil ? "Search by name, set, or number" : "Search this divider")
         // The title carries the selection state — the count is the feedback that ticking worked,
@@ -182,6 +206,10 @@ struct GroupDetailView: View {
         }
     }
 
+    private var isDivider: Bool { group.map { !$0.isDeck } ?? false }
+    /// Ticking and searching are a list's jobs.
+    private var showsPiles: Bool { group?.isDeck == true && deckInPiles && !isSelecting && searchText.isEmpty }
+
     /// Grid only when there's a grid to show: selecting ticks rows in the list (a grid has no
     /// selection), and search results are a list in either mode.
     private var showsGrid: Bool { layout == .grid && !isSelecting && searchText.isEmpty && !scope.isEmpty }
@@ -192,6 +220,7 @@ struct GroupDetailView: View {
                 if let group, group.isDeck, !isSelecting {
                     Section { DeckSummaryRows(model: model, store: store, deck: group, screen: $deckScreen) }
                 }
+                if let group, isDivider, !isSelecting { Section { dividerTop(group) } }
                 if scope.isEmpty {
                     // A deck box is filled from the tin, by the rows above.
                     if group?.isDeck != true { emptyState }   // instead of a "$0.00 · Priced 0 of 0" ledger for nothing
@@ -203,7 +232,7 @@ struct GroupDetailView: View {
                 if !isSelecting { TipView(EditCardTip()) }
                 // While selecting, the cards ARE the screen: the plaque + performance chart push
                 // the first row below the fold, which reads as "there's nothing here to tick".
-                if !isSelecting { statsSection }
+                if !isSelecting, !isDivider { statsSection }
                 if filter.isActive { Section { filterSummary } }
                 if let group {
                     entriesSection(sortedAll(visible(model.entries(in: group.id))), header: nil, showDivider: false)
@@ -295,9 +324,7 @@ struct GroupDetailView: View {
                         }
                     }
                     filterMenu
-                    Picker("Layout", selection: $layout) {
-                        ForEach(Layout.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
-                    }
+                    layoutPicker
                     Picker("Tapping a card", selection: $rowTap) {
                         ForEach(RowTap.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -355,6 +382,19 @@ struct GroupDetailView: View {
         }
     }
 
+    @ViewBuilder private var layoutPicker: some View {
+        if group?.isDeck == true {
+            Picker("Layout", selection: deckLayout) {
+                Label("Show in piles", systemImage: "rectangle.stack").tag(Layout?.none)
+                ForEach(Layout.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag(Layout?.some($0)) }
+            }
+        } else {
+            Picker("Layout", selection: $layout) {
+                ForEach(Layout.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
+            }
+        }
+    }
+
     /// One submenu per facet, each offering only values present in this list. Built from `scope`,
     /// not the filtered list, so picking Psychic doesn't erase every other type from the menu.
     @ViewBuilder private var filterMenu: some View {
@@ -391,7 +431,7 @@ struct GroupDetailView: View {
     /// "1 card" / "3 cards". Spelled out rather than `^[…](inflect: true)`: that markup only
     /// resolves where SwiftUI takes a LocalizedStringKey, and dialog titles / navigationTitle
     /// take a plain String — they render the raw markup instead. Matches how the rest of the
-    /// app (TinRiffleRow, the delete dialogs) writes counts.
+    /// app (DividerSpeech, the delete dialogs) writes counts.
     private static func cardCount(_ n: Int) -> String { "\(n) \(n == 1 ? "card" : "cards")" }
 
     private var isSelecting: Bool { editMode == .active }
@@ -489,6 +529,79 @@ struct GroupDetailView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
         }
+    }
+
+    /// The top of an open divider: every divider's tab with this one in front, its own sheet with the
+    /// value, and one row for looking at it other ways.
+    @ViewBuilder private func dividerTop(_ group: CardGroup) -> some View {
+        let color = DividerPalette.color(for: group.id)
+        let value = model.groupValue(group.id)
+        DividerTabs(dividers: bringForward == nil ? [group] : model.dividers, current: group.id, isOpen: isOpen,
+                    bringForward: { bringForward?($0) })
+            .flushRow()
+        let sheet = DividerSheet(color: color, value: value, asOf: (try? store.priceAsOf()) ?? nil)
+        Group {
+            if tier != .casual, !hidesPrices, !scope.isEmpty {
+                NavigationLink(value: PortfolioRoute(groupId: group.id)) { sheet }
+                    .accessibilityHint("Shows value over time")
+            } else {
+                sheet
+            }
+        }
+        .padding(.trailing, 12)
+        .background(color)
+        .environment(\.colorScheme, .light)   // the paper stays the paper, so what's on it stays dark
+        .flushRow()
+        if !scope.isEmpty {
+            HStack(spacing: 8) {
+                if hasDeltas, !hidesPrices {
+                    Text("Change vs").font(.caption2).foregroundStyle(.secondary)
+                    DeltaPeriodPicker().fixedSize()
+                }
+                Spacer(minLength: 4)
+                Button { flipping = true } label: { Label("Flip through", systemImage: "rectangle.stack") }
+                    .buttonStyle(.borderless)
+                    .font(.footnote)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 8)
+            .flushRow()
+        }
+    }
+
+    /// The deck laid out in piles, with its box.
+    private func deckBody(_ group: CardGroup) -> some View {
+        let sold = model.soldEntries.filter { $0.groupId == group.id }.cardCount
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if filter.isActive { filterSummary }
+                DeckLayoutView(model: model, store: store, deck: group,
+                               entries: sortedAll(visible(model.entries(in: group.id))), isFiltered: filter.isActive,
+                               isOpen: isOpen, editsOnTap: rowTap == .edit, screen: $deckScreen,
+                               edit: { editingEntry = $0 }) { entry in
+                    entryMenu(entry)
+                    Button(role: .destructive) { Task { await model.deleteEntry(id: entry.id) } } label: {
+                        Label("Remove from your tin", systemImage: "trash")
+                    }
+                }
+                if sold > 0 {
+                    // What was sold out of the deck is history, and the list keeps it.
+                    Button("Gone: \(sold) \(sold == 1 ? "card" : "cards")") { showingGone = true; layout = .list; deckInPiles = false }
+                        .font(.footnote)
+                }
+            }
+            .frame(maxWidth: 700)
+            .padding(16)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// A deck box has a third way to look at its cards, and starts with it.
+    private var deckLayout: Binding<Layout?> {
+        Binding(get: { deckInPiles ? nil : layout },
+                set: { new in
+                    deckInPiles = new == nil
+                    if let new { layout = new }
+                })
     }
 
     /// The divider tab blown up into a title plaque (kept from the old pager summary). Shared by
@@ -656,8 +769,15 @@ struct GroupDetailView: View {
     @ViewBuilder
     private func entriesSection(_ entries: [CollectionEntry], header: String?, showDivider: Bool) -> some View {
         if !entries.isEmpty {
+            // An open divider shows the tops of its cards; search results and the whole tin are lists.
+            let tops = isDivider && searchText.isEmpty
+            let turns = tops ? Dictionary(entries.prefix(12).enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a }) : [:]
             Section {
-                ForEach(entries) { entry in row(entry, showDivider: showDivider) }
+                ForEach(entries) { entry in
+                    row(entry, showDivider: showDivider, tops: tops, turn: turns[entry.id])
+                        .listRowInsets(tops ? EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16) : nil)
+                }
+                if tops, !isSelecting { TinLip().padding(.horizontal, 12).flushRow() }
             } header: {
                 if let header { Text(header) }
             }
@@ -682,14 +802,8 @@ struct GroupDetailView: View {
     // to serve a verb used on a handful of them, and squeezed the card name to do it. Selection
     // mode still outranks both: there, the tap belongs to the tick.
     @ViewBuilder
-    private func row(_ entry: CollectionEntry, showDivider: Bool) -> some View {
-        let content = CollectionEntryRow(
-            card: try? store.card(id: entry.cardId),
-            entry: entry,
-            dividerName: showDivider
-                ? model.groups.first(where: { $0.id == entry.groupId })?.name : nil,
-            value: model.entryMoney(entry),
-            delta: deltaRecord(entry))
+    private func row(_ entry: CollectionEntry, showDivider: Bool, tops: Bool, turn: Int?) -> some View {
+        let content = rowContent(entry, showDivider: showDivider, tops: tops, turn: turn)
         // A NavigationLink row owns its own tap, so in selection mode it eats the tick instead of
         // toggling — the row has to be a plain, selectable row while selecting. `.tag` pins the
         // selection identity either way rather than leaving it to be inferred.
@@ -740,7 +854,22 @@ struct GroupDetailView: View {
         .contextMenu { entryMenu(entry) }
     }
 
-    /// The long-press menu, shared by list rows and grid tiles.
+    @ViewBuilder private func rowContent(_ entry: CollectionEntry, showDivider: Bool, tops: Bool, turn: Int?) -> some View {
+        if tops {
+            CardTopRow(card: card(entry.cardId), entry: entry, value: model.entryMoney(entry),
+                       delta: deltaRecord(entry), risen: isOpen, turn: turn)
+        } else {
+            CollectionEntryRow(
+                card: try? store.card(id: entry.cardId),
+                entry: entry,
+                dividerName: showDivider
+                    ? model.groups.first(where: { $0.id == entry.groupId })?.name : nil,
+                value: model.entryMoney(entry),
+                delta: deltaRecord(entry))
+        }
+    }
+
+    /// The long-press menu, shared by list rows, grid tiles and a deck's piles.
     @ViewBuilder private func entryMenu(_ entry: CollectionEntry) -> some View {
         Button { editingEntry = entry } label: { Label("Edit entry", systemImage: "pencil") }
         // The one edit common enough to deserve skipping the form entirely: pulling a second
@@ -761,8 +890,9 @@ struct GroupDetailView: View {
     /// they offer is on the long press, and Select switches back to the list to tick rows.
     private var gridBody: some View {
         ScrollView {
+            if let group, isDivider { VStack(spacing: 0) { dividerTop(group) } }
             LazyVStack(alignment: .leading, spacing: 16) {
-                plaque
+                if !isDivider { plaque }
                 if let group, group.isDeck {
                     DeckSummaryRows(model: model, store: store, deck: group, screen: $deckScreen)
                 }
@@ -845,6 +975,22 @@ struct GroupDetailView: View {
     /// the whole point: one label lands on the next free slot of a part-used sheet.
     private func printLabel(for entry: CollectionEntry) {
         app?.labelRequest = LabelPrintRequest(title: cardName(entry), entries: [entry])
+    }
+}
+
+private extension View {
+    /// A list row that is part of the drawing: edge to edge, with no line under it.
+    func flushRow() -> some View {
+        listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+    }
+}
+
+/// An open divider lies on the screen itself, edge to edge; every other list here keeps its groups.
+private struct DividerListStyle: ViewModifier {
+    let isDivider: Bool
+
+    func body(content: Content) -> some View {
+        if isDivider { content.listStyle(.plain) } else { content }
     }
 }
 
