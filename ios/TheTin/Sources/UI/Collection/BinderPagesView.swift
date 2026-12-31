@@ -334,22 +334,26 @@ struct BinderPager<Cover: View>: View {
 
     private func pageGrid(_ p: Int) -> some View {
         let per = shape.pocketsPerPage
-        return ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: shape.cols),
-                      spacing: 6) {
-                ForEach(pockets.filter { $0.index / per == p }) { pocket in
-                    let cell = BinderPocketCell(pocket: pocket, card: pocket.cardId.flatMap { cards[$0] })
-                        .sleeved()
-                    if let onTap {
-                        Button { onTap(pocket) } label: { cell }.buttonStyle(.plain)
-                    } else {
-                        cell
+        return GeometryReader { geo in
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: shape.cols),
+                          spacing: 6) {
+                    ForEach(pockets.filter { $0.index / per == p }) { pocket in
+                        let cell = BinderPocketCell(pocket: pocket, card: pocket.cardId.flatMap { cards[$0] })
+                            .sleeved()
+                        if let onTap {
+                            Button { onTap(pocket) } label: { cell }.buttonStyle(.plain)
+                        } else {
+                            cell
+                        }
                     }
                 }
+                .padding(EdgeInsets(top: 8, leading: BinderSheet.margin, bottom: 8, trailing: 7))
+                // In the middle of the sheet when they don't fill it, as pockets are cut.
+                .frame(minHeight: geo.size.height)
             }
-            .padding(EdgeInsets(top: 8, leading: BinderSheet.margin, bottom: 8, trailing: 7))
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var pageBar: some View {

@@ -21,8 +21,10 @@ enum ObjectColors {
     static let page = pair(0xFFFFFF, 0x2A2C31)
     static let pageEdge = pair(0xDCDFE4, 0x3A3D43)
     static let pocket = pair(0xE9ECF0, 0x1D1F23)
-    static let ringLight = fixed(0xE9ECF0)
     static let ringDark = fixed(0x8D939D)
+    /// The edges of a stack of cards. White card stock is white in the dark too.
+    static let cardEdge = fixed(0xFFFFFF)
+    static let cardEdgeShade = fixed(0xDFE2E7)
 
     private static func fixed(_ hex: UInt32) -> Color { Color(uiColor: ui(hex)) }
     private static func pair(_ light: UInt32, _ dark: UInt32) -> Color {

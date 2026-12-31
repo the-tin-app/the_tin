@@ -990,7 +990,12 @@ private struct DividerListStyle: ViewModifier {
     let isDivider: Bool
 
     func body(content: Content) -> some View {
-        if isDivider { content.listStyle(.plain) } else { content }
+        if isDivider {
+            // The system's least row height would leave a gap between the tabs and their sheet.
+            content.listStyle(.plain).environment(\.defaultMinListRowHeight, 1)
+        } else {
+            content
+        }
     }
 }
 

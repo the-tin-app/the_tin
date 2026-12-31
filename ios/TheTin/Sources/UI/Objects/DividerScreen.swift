@@ -178,6 +178,7 @@ struct CardTopRow: View {
             .frame(width: artWidth, height: artWidth / 0.717)
             .shadow(color: .black.opacity(0.3), radius: 2, y: -1)
             .padding(.top, 4)
+            .geometryGroup()   // art that finishes loading on the way up comes up with its card
             .offset(y: isUp || reduceMotion ? 0 : 70)
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .clipped()

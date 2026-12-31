@@ -194,25 +194,17 @@ struct BinderRings: View {
     var body: some View {
         GeometryReader { geo in
             ForEach(BinderSheet.rings, id: \.self) { y in
-                RingArc().stroke(ObjectColors.ringDark, style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
-                    .overlay { RingArc().stroke(ObjectColors.ringLight, style: StrokeStyle(lineWidth: 3.5, lineCap: .round)) }
-                    .frame(width: 28, height: 18)
-                    .position(x: 16, y: geo.size.height * y)
+                // From the spine, over the edge of the page and into its hole: the same ring the
+                // cover shows from the other side.
+                Capsule()
+                    .fill(LinearGradient(colors: [.white, ObjectColors.ringDark], startPoint: .top, endPoint: .bottom))
+                    .overlay { Capsule().strokeBorder(.black.opacity(0.18), lineWidth: 0.5) }
+                    .frame(width: 28, height: 8)
+                    .position(x: 4, y: geo.size.height * y)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-/// The part of a ring that shows: from under the cover, over, and down into the hole.
-private struct RingArc: Shape {
-    func path(in r: CGRect) -> Path {
-        Path { p in
-            p.move(to: CGPoint(x: r.minX, y: r.maxY - 4))
-            p.addCurve(to: CGPoint(x: r.minX + r.width * 0.56, y: r.midY),
-                       control1: CGPoint(x: r.minX + 2, y: r.minY - 3), control2: CGPoint(x: r.midX + 4, y: r.minY - 1))
-        }
     }
 }
 

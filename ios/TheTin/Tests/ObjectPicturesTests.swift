@@ -31,6 +31,47 @@ final class ObjectPicturesTests: XCTestCase {
         }
     }
 
+    /// The tiles alone, so a push can go through the system zoom the way a tap does.
+    private struct ZoomHost: View {
+        @Bindable var nav: Nav
+        let model: CollectionModel
+        let store: CatalogStore
+        let zoom: TinZoom
+        let divider: CardGroup
+        let deck: CardGroup
+        @Namespace private var space
+
+        var body: some View {
+            NavigationStack(path: $nav.path) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Color.clear.frame(height: 120)
+                        OpenTin {
+                            TinStrip(name: divider.name, color: DividerPalette.color(for: divider.id), behind: nil, index: 0,
+                                     cards: [], count: 22, value: model.groupValue(divider.id).total)
+                                .tinZoomSource(.divider(divider.id), cornerRadius: 8)
+                        }
+                        HStack(alignment: .bottom) {
+                            ForEach(model.places.filter { $0.id == "b1" || $0.id == "c1" }) { p in
+                                PlaceTile(place: p, model: model, store: store).tinZoomSource(.binder(p.id))
+                            }
+                        }
+                        DeckBoxFront(name: deck.name, deckId: deck.id, box: deck.deck, cover: nil, count: 27).frame(width: 108)
+                            .tinZoomSource(.divider(deck.id))
+                    }
+                    .padding()
+                }
+                .navigationDestination(for: String.self) {
+                    DividerScreen(model: model, store: store, startId: $0, onGetStarted: nil, zoom: zoom, zoomSpace: space)
+                }
+                .navigationDestination(for: BinderRoute.self) {
+                    PlaceScreen(model: model, store: store, placeId: $0.id).tinZoomDestination(.binder($0.id), zoom, in: space)
+                }
+            }
+            .environment(\.tinZoomNamespace, space)
+        }
+    }
+
     private var store: CatalogStore!
     private var model: CollectionModel!
     private var window: UIWindow!
@@ -192,9 +233,32 @@ final class ObjectPicturesTests: XCTestCase {
         }
     }
 
+    func testOpeningThroughTheZoom() async throws {
+        let divider = try XCTUnwrap(model.dividers.first { $0.id == ids["Eevee friends"] })
+        let deck = try XCTUnwrap(model.decks.first { $0.id == ids["deck"] })
+        for name in ["divider", "deck", "binder", "case"] {
+            let nav = Nav(), zoom = TinZoom()
+            try show(nav)
+            window.rootViewController = UIHostingController(rootView: ZoomHost(nav: nav, model: model, store: store, zoom: zoom,
+                                                                               divider: divider, deck: deck))
+            await pause(1.5)
+            await film("film-zoom-\(name)-open") {
+                switch name {
+                case "binder": zoom.route = .binder("b1"); nav.path.append(BinderRoute(id: "b1"))
+                case "case": zoom.route = .binder("c1"); nav.path.append(BinderRoute(id: "c1"))
+                case "deck": zoom.route = .divider(deck.id); nav.path.append(deck.id)
+                default: zoom.route = .divider(divider.id); nav.path.append(divider.id)
+                }
+            }
+            await pause(1.5)
+            await film("film-zoom-\(name)-back") { nav.path.removeLast() }
+            await pause(0.5)
+        }
+    }
+
     func testOpeningAndGoingBack() async throws {
         let eevee = try XCTUnwrap(ids["Eevee friends"]), deck = try XCTUnwrap(ids["deck"])
-        for (name, id) in [("divider", eevee), ("deck", deck), ("binder", ""), ("case", "")] {
+        for (name, id) in [("divider", eevee), ("deck", deck), ("binder", "")] {
             let nav = Nav()
             try show(nav)
             await pause(2.5)

@@ -59,7 +59,7 @@ struct DeckBoxFront: View {
         return ForEach(0..<n, id: \.self) { i in
             let t = (CGFloat(i) + 0.6) / 9.6
             UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3)
-                .fill(i.isMultiple(of: 2) ? Color.white : ObjectColors.steelLight)
+                .fill(i.isMultiple(of: 2) ? ObjectColors.cardEdge : ObjectColors.cardEdgeShade)
                 .overlay { UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3).stroke(.black.opacity(0.15), lineWidth: 0.5) }
                 .frame(width: 0.9 * w, height: 0.18 * w)
                 .offset(x: (0.2 * (1 - t) + 0.05) * w, y: (0.13 + 0.11 * t - 0.10) * w)

@@ -142,7 +142,9 @@ struct DeckLayoutView<Actions: View>: View {
                       alignment: .leading, spacing: 14) {
                 ForEach(Array(piles.enumerated()), id: \.element.id) { i, pile in
                     slot(pile, card: cards[pile.cardId])
-                        .outOfTheBox(isOpen: isOpen, index: i, space: Self.space, reduceMotion: reduceMotion)
+                        // A card you still need isn't in the box, so it only fades in.
+                        .outOfTheBox(isOpen: isOpen, moves: pile.here > 0 && !reduceMotion, index: i, space: Self.space,
+                                     reduceMotion: reduceMotion)
                 }
             }
         }
@@ -221,9 +223,10 @@ private struct DeckPileView: View {
 
 private extension View {
     /// Starts inside the box in the corner and slides out to its own place, one after another.
-    func outOfTheBox(isOpen: Bool, index: Int, space: String, reduceMotion: Bool) -> some View {
-        visualEffect { content, proxy in
-            let inBox = !isOpen && !reduceMotion
+    func outOfTheBox(isOpen: Bool, moves: Bool, index: Int, space: String, reduceMotion: Bool) -> some View {
+        geometryGroup()
+        .visualEffect { content, proxy in
+            let inBox = !isOpen && moves
             let frame = proxy.frame(in: .named(space))
             return content
                 .scaleEffect(inBox ? 0.7 : 1)
