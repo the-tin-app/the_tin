@@ -1,13 +1,14 @@
 import Foundation
 import Gzip
 
-/// A want list or trade list, encoded into a link you can paste into Discord or Facebook.
+/// A want list, trade list or deck list, encoded into a link you can paste into Discord or Facebook.
 ///
 /// ## The privacy contract
 ///
 /// The payload carries **the cards and nothing else**: id, name and set name (so the page is
 /// readable by someone who doesn't have the app), plus a target price or priority for wants, and
-/// a quantity and condition for trades. It carries **no** user id, device id, install id, account,
+/// a quantity and condition for trades, and a quantity and card number for a deck. A deck also
+/// carries the name its owner gave it, the only typed text a link holds. It carries **no** user id, device id, install id, account,
 /// handle, contact line, timestamp, location, or collection total. Two people hunting the same
 /// twenty cards produce byte-identical links. There is nothing in one that points at you.
 ///
@@ -32,6 +33,10 @@ enum ShareList {
         /// wouldn't fit in a URL. An app that predates this kind fails to decode it and hands the
         /// link to the browser, which is exactly where it should open.
         case collection
+        /// A deck list (DECKS.md): `q` copies of each card, and the deck's name in `Payload.t`.
+        /// Snapshot links only. An app that predates it fails to decode and does nothing with a
+        /// snapshot link, so the web page is where those owners read it.
+        case deck
     }
 
     /// Field names are single letters because they're repeated per card. Gzip would squeeze long
@@ -48,7 +53,7 @@ enum ShareList {
         var t: Double?
         /// Want: priority ("high"/"low"; normal is the default and not worth the bytes).
         var p: String?
-        /// Trade: how many you'll part with. Want: unused.
+        /// Trade: how many you'll part with. Deck: how many the deck runs. Want: unused.
         var q: Int?
         /// Trade, collection: condition ("NM"). Want: unused.
         var d: String?
@@ -56,8 +61,8 @@ enum ShareList {
         var g: String? = nil
         /// Collection: the divider's name, so the page can group by it. Otherwise unused.
         var b: String? = nil
-        /// Collection: the card's number in its set ("215"), so two printings of one name can be
-        /// told apart. Otherwise unused.
+        /// Collection, deck: the card's number in its set ("215"), so two printings of one name can
+        /// be told apart. Otherwise unused.
         var u: String? = nil
         /// Collection: the printing ("Reverse Holo", "1st Edition", a print run's name). Absent for
         /// a regular print, the default. Otherwise unused.
@@ -75,6 +80,10 @@ enum ShareList {
         var v: Int = 1
         var k: Kind
         var i: [Item]
+        /// Deck: the name its owner gave it. Absent from every other kind, whose links stay
+        /// byte-identical. The one piece of free text a link can carry, and only because naming
+        /// the deck is part of sharing it.
+        var t: String? = nil
     }
 
     /// Practical ceiling for a link that must survive Discord, iMessage and a Facebook post.
@@ -112,7 +121,7 @@ enum ShareList {
     ///
     /// `items` should arrive in the order that matters (value descending), because truncation
     /// keeps the front of the list.
-    static func link(kind: Kind, items: [Item], host: String = CardShareLink.host) throws
+    static func link(kind: Kind, items: [Item], title: String? = nil, host: String = CardShareLink.host) throws
         -> (url: URL, included: Int) {
         var lo = 0, hi = items.count
         var best: (url: URL, included: Int)?
@@ -120,7 +129,7 @@ enum ShareList {
         // count, so stepping down one at a time could take hundreds of encodes on a big list.
         while lo <= hi {
             let mid = (lo + hi) / 2
-            let url = try url(kind: kind, items: Array(items.prefix(mid)), host: host)
+            let url = try url(kind: kind, items: Array(items.prefix(mid)), title: title, host: host)
             if url.absoluteString.count <= maxURLLength {
                 best = (url, mid)
                 lo = mid + 1
@@ -130,16 +139,16 @@ enum ShareList {
         }
         // An empty list still produces a valid (empty) link rather than throwing — sharing an
         // empty want list is a strange thing to do, not an error.
-        guard let best else { return (try url(kind: kind, items: [], host: host), 0) }
+        guard let best else { return (try url(kind: kind, items: [], title: title, host: host), 0) }
         return best
     }
 
-    private static func url(kind: Kind, items: [Item], host: String) throws -> URL {
+    private static func url(kind: Kind, items: [Item], title: String?, host: String) throws -> URL {
         var components = URLComponents()
         components.scheme = "https"
         components.host = host
         components.path = "/l"
-        components.queryItems = [URLQueryItem(name: "d", value: try encode(Payload(k: kind, i: items)))]
+        components.queryItems = [URLQueryItem(name: "d", value: try encode(Payload(k: kind, i: items, t: title)))]
         guard let url = components.url else { throw ShareError.malformed }
         return url
     }

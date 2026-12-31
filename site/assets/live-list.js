@@ -11,7 +11,7 @@
 //
 // No library: WebCrypto and DecompressionStream are in every browser we care about, and in Node.
 
-import { renderItem, renderCollection, renderCardDetail, listTitle } from "./list-render.js?v=70000bec44db";
+import { renderItem, renderCollection, renderCardDetail, listTitle } from "./list-render.js?v=60581060fe24";
 
 const FORMAT_V1 = 0x01;
 const ID = /^[A-Za-z0-9_-]{22}$/;

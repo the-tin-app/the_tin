@@ -15,10 +15,15 @@ export function money(n) {
   return `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** One row. Wants show a target price; trades show quantity and condition; a collection shows
- *  quantity, condition and grade — and never a price (see renderCollection). */
+/** One row. Wants show a target price; trades show quantity and condition; a deck shows how many
+ *  copies it runs and which print; a collection shows quantity, condition and grade — and never a
+ *  price (see renderCollection). */
 export function renderItem(item, kind) {
   const name = esc(item.n || item.c);
+  if (kind === "deck") {
+    const print = setLine(item);
+    return `<li><span class="nm">${qtyOf(item)} ${name}</span>${print ? `<span class="set">${print}</span>` : ""}</li>`;
+  }
   const set = item.s ? `<span class="set">${esc(item.s)}</span>` : "";
   const meta = [];
   if (kind === "collection") {
@@ -35,8 +40,13 @@ export function renderItem(item, kind) {
   return `<li><span class="nm">${name}</span>${set}<span class="meta">${meta.join(" · ")}</span></li>`;
 }
 
-/** The headline both pages show: "3 cards wanted" / "1 card up for trade" / "A tin of 40 cards". */
+/** The headline both pages show: "3 cards wanted" / "1 card up for trade" / "A tin of 40 cards" /
+ *  a deck's own name. */
 export function listTitle(payload) {
+  if (payload.k === "deck") {
+    const name = typeof payload.t === "string" ? payload.t.trim().slice(0, 60) : "";
+    return name || "A deck list";
+  }
   if (payload.k === "collection") {
     const copies = payload.i.reduce((n, it) => n + (Number.isInteger(it.q) && it.q > 0 ? it.q : 1), 0);
     return `A tin of ${copies} ${copies === 1 ? "card" : "cards"}`;
@@ -71,7 +81,7 @@ export function artURL(item, size = "small") {
   return null;
 }
 
-const qtyOf = (item) => (Number.isInteger(item.q) && item.q > 0 ? item.q : 1);
+export const qtyOf = (item) => (Number.isInteger(item.q) && item.q > 0 ? item.q : 1);
 
 /** "Evolving Skies · #215". Older payloads have no number: just the set. */
 function setLine(item) {

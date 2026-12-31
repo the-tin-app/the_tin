@@ -1,9 +1,11 @@
 // Cloudflare Pages Function: GET /l?d=<payload>
-// Renders a shared want list or trade list from the URL alone.
+// Renders a shared want list, trade list or deck list from the URL alone.
 //
 // PRIVACY CONTRACT (mirrors ios/.../ShareList.swift — change both or neither):
 //   * The payload holds the CARDS only: id, name, set name, plus a target price / priority for a
-//     want list and a quantity / condition for a trade list.
+//     want list, a quantity / condition for a trade list, and a quantity / card number for a deck.
+//   * A deck list also carries the deck's name, the one piece of free text its owner typed. It is
+//     escaped like everything else here; nothing in the payload is ever trusted as markup.
 //   * It holds NO user id, device id, install id, account, handle, contact line, timestamp,
 //     location, or collection total. Two people sharing the same cards produce identical links.
 //   * NOTHING IS STORED. There is no database, no upload, no account — this function renders from
@@ -20,7 +22,7 @@
 // Encoding: JSON -> gzip -> base64url. `DecompressionStream` is available in Workers and in every
 // browser we care about, so no library is needed on either side.
 
-import { esc, renderItem, listTitle, LIST_CSS } from "../assets/list-render.js";
+import { esc, renderItem, listTitle, qtyOf, LIST_CSS } from "../assets/list-render.js";
 
 export function base64urlToBytes(s) {
   const padded = s.replaceAll("-", "+").replaceAll("_", "/");
@@ -42,12 +44,12 @@ export async function decodePayload(encoded) {
 }
 
 export function renderListHTML({ payload, origin }) {
-  const kind = payload.k === "trade" ? "trade" : "want";
+  const kind = payload.k === "trade" || payload.k === "deck" ? payload.k : "want";
   const title = listTitle(payload);
-  const description =
-    kind === "trade"
-      ? "A trade list shared from The Tin — a free, open-source Pokémon TCG collection tracker."
-      : "A want list shared from The Tin — a free, open-source Pokémon TCG collection tracker.";
+  const what = { trade: "A trade list", deck: "A deck list", want: "A want list" }[kind];
+  const description = `${what} shared from The Tin — a free, open-source Pokémon TCG collection tracker.`;
+  const copies = payload.i.reduce((n, it) => n + qtyOf(it), 0);
+  const sub = kind === "deck" ? `${copies} ${copies === 1 ? "card" : "cards"} · Shared from The Tin` : "Shared from The Tin";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -67,7 +69,7 @@ export function renderListHTML({ payload, origin }) {
 <body>
 <main>
   <h1>${esc(title)}</h1>
-  <p class="sub">Shared from The Tin</p>
+  <p class="sub">${sub}</p>
   <ul>${payload.i.map((item) => renderItem(item, kind)).join("")}</ul>
   <a class="cta" href="${esc(origin)}/">Get The Tin</a>
   <p class="foot">This list lives entirely in the link — nothing was uploaded, and it says nothing

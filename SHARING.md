@@ -156,6 +156,20 @@ printing, not per copy) and likely well over 10k; a larger tin gets "too large" 
 paginate. Whether market values should be an opt-in toggle is a product call (recommend: no).
 The privacy policy's sharing paragraph should mention that a whole tin can now be shared.
 
+## Deck lists — `feat/deck-boxes`, 2026-12-31
+
+A snapshot link of kind `deck` (DECKS.md): `/l?d=…`, nothing uploaded. Each item carries the card id,
+name, set name, number (`u`) and how many the deck runs (`q`). `Payload.t` is the deck's name, the
+only typed text any link holds; it is cut to 60 characters and escaped on the page, and every other
+kind leaves it out, so want and trade links are byte-identical to before.
+
+A deck is shared whole or not at all: if it doesn't fit in ~1,800 characters the set names go first,
+and then the app offers the text list instead.
+
+**Order of release:** the page has to know the kind before the app makes such links (merging deploys
+`site/`). **Older apps** claim `/l` links, fail to decode this kind and do nothing with it, so someone
+on 1.0.8 has to open the link in a browser until they update.
+
 ## Follow-ups (not built)
 
 - Rotate a link ("new link, old one stops working") as one action instead of stop + share.

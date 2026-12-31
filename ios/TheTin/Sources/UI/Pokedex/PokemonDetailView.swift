@@ -54,6 +54,15 @@ struct PokemonDetailView: View {
         let owned = owned
         let wanted = wanted
         ScrollView {
+            NavigationLink {
+                CardFlipView(title: model.mon.name, cards: model.displayed(owned: owned, wanted: wanted),
+                             store: store, collection: collection, wants: wants)
+            } label: {
+                Label("Flip through cards", systemImage: "rectangle.stack")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .padding(.top, 8)
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(model.displayed(owned: owned, wanted: wanted)) { card in
                     NavigationLink(value: CardID(raw: card.id)) {

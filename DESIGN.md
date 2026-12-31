@@ -234,6 +234,7 @@ fix that stops the fifth: **one concept, one word, everywhere it appears.**
 |---|---|---|
 | **Tin** | collection, library | Everything you own. The Tin tab, and the total on it. |
 | **Divider** | group, folder, binder, tab | A named tray inside the tin. `CardGroup` is the type; nobody sees that word. |
+| **Deck box** | deck folder, case | A divider that holds one deck: up to 60 cards you own, with a front. Always "deck box", since a bare "box" is sealed product. Its **deck list** is what the deck should have, owned or not. |
 | **Sealed** | box, product | Unopened product you own. Its own section, never a divider. |
 | **Wishlist** | Wanted, Want List, wants | The door: cards and sets you're after. One screen, three segments. |
 | **Sets** | set goals, collecting | Wishlist segment: sets you're completing, tracked as a gap. |
