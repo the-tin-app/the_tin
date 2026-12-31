@@ -85,6 +85,24 @@ final class CatalogUpdater {
             }
         }
 
+        // Tonight's changes instead of the whole catalog, when the installed copy is one the server
+        // can bridge from. Anything wrong with them costs only the attempt: the full file follows.
+        if let state = installedState(), state.tier == manifest.tier,
+           fm.fileExists(atPath: paths.databaseURL.path),
+           let chain = CatalogDelta.chain(manifest.deltas ?? [], from: state.version, to: manifest.version,
+                                          fullSize: manifest.sizeBytes) {
+            do {
+                try await installDeltas(chain, manifest: manifest, onProgress: onProgress)
+                return .installed(version: manifest.version)
+            } catch let e where e is CancellationError || e is URLError {
+                // This source stopped answering (or iOS stopped us). The full file from the same
+                // place is a worse bet than the backup, which has the same deltas.
+                throw e
+            } catch {
+                await CatalogActivity.record("changes only failed (\(String(String(describing: error).prefix(80)))), downloading everything")
+            }
+        }
+
         await onProgress?(0)
         let gz: Data
         if let onProgress {
@@ -106,6 +124,64 @@ final class CatalogUpdater {
         let incoming = paths.directory.appendingPathComponent("catalog-incoming.sqlite")
         try sqlite.write(to: incoming, options: .atomic)
 
+        try install(incoming, manifest: manifest)
+        return .installed(version: manifest.version)
+    }
+
+    /// Download every link of `chain`, apply them in order to a COPY of the installed catalog, and
+    /// swap the copy in. The live file is only read, so a kill at any point leaves it as it was.
+    private func installDeltas(_ chain: [CatalogDelta], manifest: CatalogManifest,
+                               onProgress: (@MainActor @Sendable (Double) -> Void)?) async throws {
+        await onProgress?(0)
+        let total = max(chain.reduce(0) { $0 + $1.sizeBytes }, 1)
+        let incoming = paths.directory.appendingPathComponent("catalog-incoming.sqlite")
+        let work = paths.directory.appendingPathComponent("deltas", isDirectory: true)
+        try? fm.removeItem(at: work) // left by a kill mid-update
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+
+        var files: [URL] = []
+        var before = 0
+        for link in chain {
+            let done = before
+            let gz: Data
+            if let onProgress {
+                gz = try await remote.fetchData(path: link.path) { received in
+                    let fraction = min(Double(done + received) / Double(total), 1)
+                    Task { @MainActor in onProgress(fraction) }
+                }
+            } else {
+                gz = try await remote.fetchData(path: link.path)
+            }
+            before += link.sizeBytes
+            let digest = SHA256.hash(data: gz).map { String(format: "%02x", $0) }.joined()
+            guard digest == link.sha256.lowercased() else { throw CatalogError.checksumMismatch }
+            let file = work.appendingPathComponent("\(link.from)-\(link.to).sqlite")
+            do { try gz.gunzipped().write(to: file) } catch { throw CatalogError.corruptArtifact }
+            files.append(file)
+        }
+
+        for suffix in ["", "-wal", "-shm"] {
+            try? fm.removeItem(at: URL(fileURLWithPath: incoming.path + suffix))
+        }
+        do {
+            // APFS clones, so no bytes move. The log goes along because the open pool always holds a
+            // non-empty one (GRDB writes to it on opening) and SQLite folds it in on first open.
+            try fm.copyItem(at: paths.databaseURL, to: incoming)
+            let wal = paths.databaseURL.path + "-wal"
+            if fm.fileExists(atPath: wal) { try fm.copyItem(atPath: wal, toPath: incoming.path + "-wal") }
+            try CatalogDelta.apply(files, to: incoming.path)
+        } catch {
+            for suffix in ["", "-wal", "-shm"] {
+                try? fm.removeItem(at: URL(fileURLWithPath: incoming.path + suffix))
+            }
+            throw error
+        }
+        try install(incoming, manifest: manifest)
+    }
+
+    /// Prove `incoming` opens and has cards, swap it in, and record what is now installed.
+    private func install(_ incoming: URL, manifest: CatalogManifest) throws {
         // Sanity probe: opens (WAL sidecars need this writable dir) and has cards.
         do {
             let probe = try CatalogStore(path: incoming.path)
@@ -130,6 +206,5 @@ final class CatalogUpdater {
                                    funding: manifest.funding ?? installedState()?.funding,
                                    supporters: manifest.supporters ?? installedState()?.supporters,
                                    tier: manifest.tier))
-        return .installed(version: manifest.version)
     }
 }
