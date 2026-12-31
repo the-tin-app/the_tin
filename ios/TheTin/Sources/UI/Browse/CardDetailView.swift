@@ -403,19 +403,21 @@ struct CardDetailView: View {
                                 }
                             }
                             LazyVGrid(columns: Self.priceColumns, spacing: 8) {
-                                if company == .psa {
-                                    ForEach(graded) { grade in
+                                // Whole PSA grades come from price_latest, with change arrows. The
+                                // rest is graded_price: every other grader, and PSA's half grades,
+                                // main printing only (price_delta is PSA-only). One list, so 7.5
+                                // stands between 7 and 8.
+                                ForEach(Self.gradedTiles(price, company)) { tile in
+                                    switch tile {
+                                    case .whole(let grade):
                                         let perPrinting = printingGraded.first { $0.grade == grade.rawValue }?.usd
                                         PriceTile(label: grade.label, value: perPrinting ?? price.gradedOnly(grade),
                                                   delta: model.delta(.psa, String(grade.numeric)),
                                                   footnote: model.salesCount(grade).map { "\($0) sale\($0 == 1 ? "" : "s")" })
+                                    case .slab(let slab):
+                                        PriceTile(label: slab.label, value: slab.price.usd,
+                                                  footnote: Self.slabFootnote(slab.price))
                                     }
-                                }
-                                // graded_price: every other grader, and PSA's half grades. Main
-                                // printing only, no change arrows (price_delta is PSA-only).
-                                ForEach(Self.slabTiles(price, company), id: \.key) { tile in
-                                    PriceTile(label: tile.label, value: tile.price.usd,
-                                              footnote: Self.slabFootnote(tile.price))
                                 }
                             }
                             if company == .psa, let p = currentPrinting, printingGraded.isEmpty, !graded.isEmpty {
@@ -1271,6 +1273,42 @@ extension CardDetailView {
             }
     }
 
+    /// A price under "Graded": a whole PSA grade, or a `graded_price` row.
+    enum GradedTile: Identifiable {
+        case whole(Grade), slab(SlabTile)
+
+        var id: String {
+            switch self {
+            case .whole(let grade): return grade.rawValue
+            case .slab(let slab): return slab.key
+            }
+        }
+        var label: String {
+            switch self {
+            case .whole(let grade): return grade.label
+            case .slab(let slab): return slab.label
+            }
+        }
+        fileprivate var grade: Double {
+            switch self {
+            case .whole(let grade): return Double(grade.numeric)
+            case .slab(let slab): return slab.price.grade ?? 0
+            }
+        }
+    }
+
+    /// Every graded price for `company`, lowest grade first, PSA's half grades among its whole ones.
+    static func gradedTiles(_ price: PriceRecord, _ company: GradingCompany) -> [GradedTile] {
+        let slabs = slabTiles(price, company).map(GradedTile.slab)
+        guard company == .psa else { return slabs }
+        var tiles = Grade.allCases.filter { price.gradedOnly($0) != nil }.map(GradedTile.whole)
+        // Both lists are in order already, so each row goes in before the first higher grade.
+        for slab in slabs {
+            tiles.insert(slab, at: tiles.firstIndex { $0.grade > slab.grade } ?? tiles.endIndex)
+        }
+        return tiles
+    }
+
     /// "12 sales", plus "last sale Mar 2025" when that is over 90 days ago.
     static func slabFootnote(_ p: SlabPrice, now: Date = Date()) -> String {
         let sales = "\(p.salesCount) sale\(p.salesCount == 1 ? "" : "s")"
@@ -1299,6 +1337,7 @@ private struct PriceTile: View {
             DeltaBadge(record: delta)
             if let footnote {
                 Text(footnote).font(.caption2).foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
             }
         }
         .frame(maxWidth: .infinity)

@@ -197,6 +197,16 @@ final class SlabPriceTests: XCTestCase {
         XCTAssertEqual(CardDetailView.slabTiles(tiers, .tag).map(\.label), ["Grade 9", "Grade 10", "Grade 10 Pristine"])
     }
 
+    func testPsaHalfGradesStandBetweenTheWholeOnes() {
+        var p = PriceRecord(cardId: "swsh7-215", rawUsd: 92.5, rawEur: 85, psa2: 100, psa3: 150,
+                            psa7: 300, psa8: 380, psa9: 400, psa10: 505, asOf: "2026-12-26")
+        p.slabs = [slab("psa9_5", 450), slab("psa7_5", 350), slab("tag9_5", 1), slab("psa2_5", 120)]
+        XCTAssertEqual(CardDetailView.gradedTiles(p, .psa).map(\.label),
+                       ["Grade 2", "Grade 2.5", "Grade 3", "Grade 7", "Grade 7.5", "Grade 8",
+                        "Grade 9", "Grade 9.5", "Grade 10"])
+        XCTAssertEqual(CardDetailView.gradedTiles(p, .tag).map(\.label), ["Grade 9.5"])
+    }
+
     // MARK: The catalog
 
     func testACatalogWithoutTheTableHasNoSlabPrices() throws {
