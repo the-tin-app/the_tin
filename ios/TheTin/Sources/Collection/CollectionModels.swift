@@ -17,6 +17,9 @@ struct CardGroup: Identifiable, Equatable, Codable {
     /// doesn't know only at the top level of a record (`SyncCodec.carryingUnknownFields`), so a tag
     /// inside `rule` would be erased on every device the first time 1.0.8 renamed the divider.
     var ruleTag: String? = nil
+    /// A deck box (`DeckBox`, DECKS.md). nil = not one. Top-level and Optional, so an older build
+    /// shows it as an ordinary divider and carries this through sync untouched.
+    var deck: DeckBox? = nil
 }
 
 enum CardCondition: String, CaseIterable, Identifiable, Codable {

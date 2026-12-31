@@ -21,8 +21,18 @@ struct FilingResult: Equatable {
     var minted: [String] = []
     /// The changed rows as they were before, for undo.
     var originals: [CollectionEntry] = []
+    /// Rows that joined an identical copy and are gone (deck boxes). Undo brings them back.
+    var deleted: [String] = []
 
-    var isEmpty: Bool { changed.isEmpty }
+    var isEmpty: Bool { changed.isEmpty && deleted.isEmpty }
+
+    /// Record a row as gone. One this change itself created simply never happened.
+    mutating func remove(_ id: String, was before: CollectionEntry?) {
+        changed.removeAll { $0.id == id }
+        if let i = minted.firstIndex(of: id) { minted.remove(at: i); return }
+        deleted.append(id)
+        if let before, !originals.contains(where: { $0.id == id }) { originals.append(before) }
+    }
 
     /// Record `row` as written, remembering what it was the first time it's touched.
     mutating func write(_ row: CollectionEntry, was before: CollectionEntry?) {

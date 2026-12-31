@@ -105,6 +105,8 @@ struct GroupDetailView: View {
     /// The "Gone" section starts closed: it's history, not inventory, and on a collection sold
     /// down over years it would otherwise be the biggest thing on the screen.
     @State private var showingGone = false
+    /// Deck boxes only: what the screen is presenting (`DeckSummaryRows`).
+    @State private var deckScreen = DeckScreen()
 
     var body: some View {
         Group {
@@ -147,6 +149,14 @@ struct GroupDetailView: View {
             }
         }
         .printSheetFlow($printRequest)
+        .modifier(DeckScreenSheets(model: model, store: store, deck: group, screen: $deckScreen))
+        // A deck reads by type and stage, not by when each card was added (#195: never force a
+        // custom order). Only until the owner picks another sort.
+        .onAppear {
+            guard group?.isDeck == true, !deckScreen.sorted else { return }
+            deckScreen.sorted = true
+            sort = .type
+        }
         .onChange(of: model.catalogGeneration) { searchIndex.clear() }
         .sheet(item: $editingEntry) { entry in
             if let card = try? store.card(id: entry.cardId) {
@@ -179,8 +189,12 @@ struct GroupDetailView: View {
     private var listBody: some View {
         List(selection: listSelection) {
             if searchText.isEmpty {
+                if let group, group.isDeck, !isSelecting {
+                    Section { DeckSummaryRows(model: model, store: store, deck: group, screen: $deckScreen) }
+                }
                 if scope.isEmpty {
-                    emptyState   // instead of a "$0.00 · Priced 0 of 0" ledger for nothing
+                    // A deck box is filled from the tin, by the rows above.
+                    if group?.isDeck != true { emptyState }   // instead of a "$0.00 · Priced 0 of 0" ledger for nothing
                 } else {
                 // `EditCardTip` can't anchor to the toolbar Menu it explains — `.popoverTip` on a
                 // `Menu` inside a `ToolbarItem` doesn't present (confirmed by direct test), and
@@ -749,6 +763,9 @@ struct GroupDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 plaque
+                if let group, group.isDeck {
+                    DeckSummaryRows(model: model, store: store, deck: group, screen: $deckScreen)
+                }
                 if filter.isActive { filterSummary }
                 if let group {
                     gridSection(sortedAll(visible(model.entries(in: group.id))), header: nil)

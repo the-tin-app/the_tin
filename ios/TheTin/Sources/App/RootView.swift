@@ -230,6 +230,7 @@ private struct MainTabView: View {
         .labelPrintFlow($model.labelRequest, store: store)
         // Someone else's label with a published record (`AppModel.openLabel`), over the card page.
         .sheet(item: $model.presentedCopyRecord) { OwnerRecordSheet(record: $0.record) }
+        .modifier(SharedDeckSheet(app: model, collection: collection, store: store))
         // …and the screens that ask for one are four layers down, so they reach the model through
         // the environment rather than having it threaded through every initialiser between here
         // and them. Read as an OPTIONAL (`AppModel?`) everywhere — the non-optional form traps

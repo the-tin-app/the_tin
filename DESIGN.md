@@ -248,6 +248,7 @@ fix that stops the fifth: **one concept, one word, everywhere it appears.**
 | **Divider** | group, folder, binder, tab | A named tray inside the tin. `CardGroup` is the type; nobody sees that word. |
 | **Binder** | album, layout | Pages of pockets, real or only in the app. A card can be in many; a divider is not one. |
 | **Pocket** | slot, sleeve | One card's spot on a binder page. |
+| **Deck box** | deck folder, case | A divider that holds one deck: up to 60 cards you own, with a front. Always "deck box", since a bare "box" is sealed product. Its **deck list** is what the deck should have, owned or not. |
 | **Sealed** | box, product | Unopened product you own. Its own section, never a divider. |
 | **Wishlist** | Wanted, Want List, wants | The door: cards and sets you're after. One screen, three segments. |
 | **Sets** | set goals, collecting | Wishlist segment: sets you're completing, tracked as a gap. |

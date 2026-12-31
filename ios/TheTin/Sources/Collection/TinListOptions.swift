@@ -12,6 +12,8 @@ enum TinSort: String, CaseIterable, Identifiable {
     case rarity = "Rarest first", hp = "Highest HP"
     /// National Pokédex number, then set order: every Pikachu together, oldest print first.
     case dex = "Pokédex number"
+    /// The two a player lays cards out by (#195). Trainers and Energy have neither and go last.
+    case type = "Type, then stage", stage = "Stage, then type"
     var id: String { rawValue }
 }
 
@@ -86,7 +88,7 @@ struct TinFilter: Equatable {
 
     /// Evolution order, then the mechanics, then the non-Pokémon — not alphabetical, which would
     /// put "Stage 2" after "BREAK" and "Basic" in the middle.
-    private static func stageOrder(_ s: String) -> (Int, String) {
+    static func stageOrder(_ s: String) -> (Int, String) {
         switch s {
         case "Basic": return (0, s)
         case "Stage 1": return (1, s)
@@ -162,6 +164,29 @@ enum TinSorting {
                 let (ha, hb) = (card($0.cardId)?.hp ?? -1, card($1.cardId)?.hp ?? -1)
                 return ha == hb ? byName($0, $1) : ha > hb
             }
+        case .type, .stage:
+            let keys = Dictionary(entries.map { ($0.id, playerOrder(card($0.cardId), stageFirst: sort == .stage)) },
+                                  uniquingKeysWith: { a, _ in a })
+            return entries.sorted {
+                let (a, b) = (keys[$0.id] ?? [], keys[$1.id] ?? [])
+                return a == b ? byName($0, $1) : a.lexicographicallyPrecedes(b)
+            }
+        }
+    }
+
+    /// Pokémon, then Trainers (Supporters, Items, Tools and Stadiums each together), then Energy.
+    /// Pokémon by type and evolution stage, in the order asked for.
+    private static func playerOrder(_ card: CardRecord?, stageFirst: Bool) -> [String] {
+        guard let card else { return ["9"] }
+        switch Deck.kind(card) {
+        case .pokemon:
+            let stage = CardFacts.humanStage(TinFilter.stage(of: card) ?? "")
+            let (rank, name) = TinFilter.stageOrder(stage)
+            // A card with no type in the catalog goes after the typed ones.
+            let type = card.types.first ?? "~"
+            return ["0"] + (stageFirst ? ["\(rank)\(name)", type] : [type, "\(rank)\(name)"])
+        case .trainer: return ["1", card.detail?.trainerType ?? "~"]
+        case .energy: return ["2", Deck.basicEnergyType(card.name) == nil ? "1" : "0"]
         }
     }
 

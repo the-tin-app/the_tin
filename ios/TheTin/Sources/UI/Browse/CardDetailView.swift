@@ -28,6 +28,9 @@ final class CardDetailModel {
     private(set) var deltas: [DeltaRecord] = []
     /// "Abra → Kadabra → Alakazam" around this card's species; nil when there is no line to draw.
     private(set) var evolution: EvolutionLine?
+    /// This card's Pokémon and its other cards with different moves (#197). nil for a Trainer, an
+    /// Energy or a card of two Pokémon.
+    private(set) var others: (pokemon: PokemonRecord, prints: [OtherPrint])?
     private(set) var historyState: HistoryState = .loading
     /// The active catalog tier — drives how much price history the chart shows and its empty copy.
     let tier: CatalogTier
@@ -69,6 +72,7 @@ final class CardDetailModel {
         var populationGroups: [GraderPopulation] = []
         var deltas: [DeltaRecord] = []
         var evolution: EvolutionLine?
+        var others: (pokemon: PokemonRecord, prints: [OtherPrint])?
         var availableConditions: [Condition] = []
         var availableGrades: [Grade] = []
     }
@@ -96,6 +100,7 @@ final class CardDetailModel {
         populationGroups = out.populationGroups
         deltas = out.deltas
         evolution = out.evolution
+        others = out.others
         availableConditions = out.availableConditions
         availableGrades = out.availableGrades
         overlayCondition = out.availableConditions.contains(.nearMint) ? .nearMint : nil
@@ -118,6 +123,10 @@ final class CardDetailModel {
         // One species only: a tag team ("Pikachu & Zekrom") is two species and has no single line.
         if let dex = (try? store.dexIds(forCards: [card.id]))?[card.id], dex.count == 1 {
             out.evolution = store.evolutionLine(forDex: dex[0])
+            if let name = (try? store.pokemonNames(dexIds: dex))?[dex[0]],
+               let prints = try? store.otherPrints(of: card, dexId: dex[0]), !prints.isEmpty {
+                out.others = (PokemonRecord(dexId: dex[0], name: name, repCardId: nil), prints)
+            }
         }
         if tier == .expert {
             out.availableConditions = (try? store.availableConditions(cardId: card.id)) ?? []
@@ -264,7 +273,7 @@ struct CardDetailView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     // What kind of card it is (#197): "Stage 1 · Psychic · HP 80". Each part only
                     // when the catalog has it — a Trainer has none of the three.
-                    let kind = [model.card.detail?.stage,
+                    let kind = [model.card.detail?.stage.map(CardFacts.humanStage),
                                 model.card.types.isEmpty ? nil : model.card.types.joined(separator: "/"),
                                 model.card.hp.map { "HP \($0)" }].compactMap { $0 }
                     if !kind.isEmpty {
@@ -273,6 +282,10 @@ struct CardDetailView: View {
                 }
 
                 ownedSection
+                if let collection {
+                    CardAddRow(card: model.card, store: store, collection: collection, wants: wants,
+                               owned: !ownedEntries.isEmpty, addToTin: { showingAddSheet = true })
+                }
 
                 if let price = model.price, !hidesPrices {
                     VStack(alignment: .leading, spacing: 10) {
@@ -450,7 +463,14 @@ struct CardDetailView: View {
 
                 priceHistorySection
 
+                CardPlaySection(card: model.card)
+
                 evolutionSection
+
+                if let others = model.others {
+                    OtherPrintsSection(pokemon: others.pokemon, prints: others.prints, store: store,
+                                       collection: collection, wants: wants)
+                }
 
                 // "Grade it?" — grading-ROI verdict beside the population section. Hidden when
                 // compute() returns nil (no PSA rows, no graded prices, or no baseline).
@@ -843,17 +863,21 @@ struct CardDetailView: View {
         if let app, linksDividers {
             Button { app.openPinned(.divider(entry.groupId)) } label: {
                 HStack(spacing: 3) {
-                    Image(systemName: "rectangle.stack").font(.caption2)
+                    Image(systemName: isDeck(entry) ? "rectangle.portrait.on.rectangle.portrait" : "rectangle.stack").font(.caption2)
                     name
                     Image(systemName: "chevron.right").font(.caption2)
                 }
             }
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
-            .accessibilityHint("Opens this divider in your tin")
+            .accessibilityHint(isDeck(entry) ? "Opens this deck box in your tin" : "Opens this divider in your tin")
         } else {
             name.foregroundStyle(.secondary)
         }
+    }
+
+    private func isDeck(_ entry: CollectionEntry) -> Bool {
+        collection?.decks.contains { $0.id == entry.groupId } == true
     }
 
     private func dividerName(_ entry: CollectionEntry) -> String {
@@ -1292,7 +1316,7 @@ private struct PriceTile: View {
 /// constructs its destination with the link, and `PokemonDetailModel.init` reads the catalog
 /// synchronously — so building it inline ran those reads for every evolution chip on every pass
 /// of the card screen's body, on the main thread.
-private struct SpeciesPage: View {
+struct SpeciesPage: View {
     let mon: PokemonRecord
     let store: CatalogStore
     let collection: CollectionModel?

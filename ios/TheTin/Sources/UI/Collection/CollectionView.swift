@@ -548,6 +548,22 @@ final class CollectionModel {
                 : "Deleted “\(group.name)” and \(n) \(n == 1 ? "card" : "cards")",
             groups: [group], entries: affected))
     }
+    /// Take a deck box apart: its cards go back to No divider, joining identical copies there, and
+    /// the box goes. Undo puts the box back with every card in it.
+    func disbandDeck(_ deck: CardGroup) async {
+        let out = DeckFiling.move(entries(in: deck.id).map { DeckStatus.Pick(entryId: $0.id, qty: $0.qty) },
+                                  to: "", entries: entries)
+        let inBox = allEntries.filter { $0.groupId == deck.id }   // sold copies too; read before the write refiles them
+        let ok = await write("disband the deck") {
+            if !out.isEmpty { try await repository.applyEntryEdits(updated: out.changed, deletedIds: out.deleted) }
+            // `keepingEntries`: sold copies recorded in this box stay on file too.
+            try await repository.deleteGroup(id: deck.id, keepingEntries: true)
+        }
+        guard ok else { return }
+        let restored = Set(out.originals.map(\.id))
+        offerUndo(UndoableDelete(message: "Disbanded “\(deck.name)”", groups: [deck],
+                                 entries: out.originals + inBox.filter { !restored.contains($0.id) }))
+    }
     func reorderGroups(ids: [String]) async {
         await write("reorder the dividers") { try await repository.reorderGroups(orderedIds: ids) }
     }
@@ -746,7 +762,7 @@ final class CollectionModel {
     @discardableResult
     func applyFiling(_ r: FilingResult, message: String, groupsBefore: [CardGroup] = []) async -> Bool {
         guard !r.isEmpty else { return true }
-        let ok = await write("file the cards") { try await repository.applyEntryEdits(updated: r.changed, deletedIds: []) }
+        let ok = await write("file the cards") { try await repository.applyEntryEdits(updated: r.changed, deletedIds: r.deleted) }
         guard ok else { return false }
         offerUndo(UndoableDelete(message: message, groups: groupsBefore, entries: r.originals, mintedIds: r.minted))
         return true
@@ -822,6 +838,7 @@ final class CollectionModel {
 
     func moveEntry(_ entry: CollectionEntry, toGroup groupId: String) async {
         guard !isSmart(groupId) else { return }
+        if let full = deckFullMessage(adding: entry.qty, to: groupId) { writeError = WriteError(message: full); return }
         var moved = entry
         moved.groupId = groupId
         await saveEntry(moved)
@@ -835,6 +852,7 @@ final class CollectionModel {
         guard !isSmart(groupId) else { return }
         let moving = entries.filter { ids.contains($0.id) && $0.groupId != groupId }
         guard !moving.isEmpty else { return }
+        if let full = deckFullMessage(adding: moving.cardCount, to: groupId) { writeError = WriteError(message: full); return }
         // Rows already behind the destination divider, plus each arrival as it lands — so two
         // moved copies of the same card fold into each other, not just into a pre-existing row.
         var pool = entries.filter { $0.groupId == groupId && !ids.contains($0.id) }
@@ -1294,6 +1312,7 @@ struct CollectionView: View {
     @State private var dividerSettings: DividerSettingsRequest?
     @State private var binderFill: BinderFillRequest?
     @State private var showingGrading = false
+    @State private var showingNewDeck = false
     @State private var deletingGroup: CardGroup?
     /// Second-stage confirmation for the one action that destroys cards rather than just a
     /// divider. Set only from the first alert's destructive button.
@@ -1335,9 +1354,10 @@ struct CollectionView: View {
                     // show if any exist (deleting the last card mustn't strand them), and the
                     // wishlist only when it has something in it.
                     emptyTin.tinRow()
-                    ForEach(model.groups) { group in
+                    ForEach(model.dividers) { group in
                         groupRow(group).tinRow()
                     }
+                    deckSection
                     // Also on the empty branch: a tin holding only sealed products owns no CARDS,
                     // which is what this branch is about — but it isn't empty, and hiding what
                     // you do own behind a "your tin is empty" screen would read as data loss.
@@ -1354,15 +1374,16 @@ struct CollectionView: View {
                 } else {
                     header.tinRow()
                     everythingRow.tinRow()
-                    ForEach(model.groups) { group in
+                    ForEach(model.dividers) { group in
                         groupRow(group).tinRow()
                     }
                     .onMove { from, to in
-                        var ids = model.groups.map(\.id)
+                        var ids = model.dividers.map(\.id)
                         ids.move(fromOffsets: from, toOffset: to)
                         Task { await model.reorderGroups(ids: ids) }
                     }
                     newDividerRow.tinRow()
+                    deckSection
                     sealedSection
                     bindersLink.tinRow()
                     if let wants { wishlistLink(wants).tinRow() }
@@ -1394,7 +1415,7 @@ struct CollectionView: View {
         // separate `.toolbar` modifiers — these, plus a gear applied by `RootView` — and on
         // iPadOS 18 the gear was dropped rather than collapsed, stranding Settings.
         .toolbar {
-            if model.groups.count > 1 {
+            if model.dividers.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         let next: EditMode = editMode == .active ? .inactive : .active
@@ -1425,6 +1446,8 @@ struct CollectionView: View {
                         label: { Label("Places", systemImage: "books.vertical") }
                     Button { dividerSettings = DividerSettingsRequest(group: nil) }
                         label: { Label("New smart divider", systemImage: "wand.and.stars") }
+                    Button { showingNewDeck = true }
+                        label: { Label("New deck box", systemImage: "rectangle.portrait.on.rectangle.portrait") }
                     Button { showingGrading = true }
                         label: { Label("Grading tracker", systemImage: "shippingbox") }
                     Button { showingStories = true }
@@ -1579,6 +1602,10 @@ struct CollectionView: View {
         }
         .sheet(item: $dividerSettings) { req in
             NavigationStack { DividerSettingsSheet(model: model, store: store, group: req.group) }
+        }
+        .sheet(isPresented: $showingNewDeck) { DeckEditSheet(model: model, store: store, deck: nil) }
+        .navigationDestination(for: DeckListRoute.self) { route in
+            DeckListView(model: model, store: store, wants: wants, deckId: route.deckId)
         }
         .navigationDestination(isPresented: $showingGrading) { GradingTrackerView(model: model, store: store) }
         .navigationDestination(for: TinAllCardsRoute.self) { _ in
@@ -1886,6 +1913,15 @@ struct CollectionView: View {
                 }
         }
         .buttonStyle(.plain)
+    }
+
+    /// Deck boxes, as a row of boxes beside the dividers. Hidden until there is one, for the reason
+    /// the sealed section below gives; the first is made from the More menu or a card's own screen.
+    @ViewBuilder private var deckSection: some View {
+        if !model.decks.isEmpty {
+            DeckBoxRow(model: model, store: store, open: { app?.openPinned(.divider($0)) },
+                       new: { showingNewDeck = true }).tinRow()
+        }
     }
 
     /// Sealed products you own, as a section beside the dividers. Rendered straight into the List

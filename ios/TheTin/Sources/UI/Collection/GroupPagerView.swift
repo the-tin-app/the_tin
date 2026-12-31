@@ -11,6 +11,7 @@ struct GroupPagerView: View {
     let groupId: String?   // nil = the whole tin ("Everything")
     @State private var editingEntry: CollectionEntry?
     @State private var pageId: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var group: CardGroup? { groupId.flatMap { id in model.groups.first { $0.id == id } } }
     private var title: String { group?.name ?? "Everything" }
@@ -21,10 +22,11 @@ struct GroupPagerView: View {
     var body: some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
-                ForEach(entries) { entry in
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     EntryCardPage(model: model, store: store, entry: entry, accent: color,
                                   onEdit: { editingEntry = $0 })
                         .containerRelativeFrame(.horizontal)
+                        .stackedPage(index: index, reduceMotion: reduceMotion)
                         .id(entry.id)
                 }
             }

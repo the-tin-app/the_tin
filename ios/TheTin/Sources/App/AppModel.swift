@@ -255,6 +255,8 @@ final class AppModel {
     /// you own and what's on your trade list — the "can I help them?" read. Same token pattern.
     private(set) var wantListRouteToken = 0
     private(set) var pendingWantList: ShareList.Payload?
+    /// A deck someone shared, opened from its link: RootView offers to keep it as a deck box.
+    var sharedDeck: SharedDeck?
 
     func openWantList(_ payload: ShareList.Payload) {
         pendingWantList = payload
@@ -271,6 +273,7 @@ final class AppModel {
         // is handed back to the browser in `openLiveLink`; a snapshot of one is never made.
         case .collection: break
         case .binder: openSharedBinder(payload)
+        case .deck: sharedDeck = SharedDeck(payload: payload)
         }
     }
 

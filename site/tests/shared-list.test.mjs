@@ -55,6 +55,33 @@ const bareHTML = renderListHTML({ payload: { v: 1, k: "want", i: [{ c: "sv1-25" 
 assert.ok(bareHTML.includes("sv1-25"), "falls back to the card id");
 assert.ok(!bareHTML.includes("undefined"), "no undefined leaks into the page");
 
+// --- a deck list (DECKS.md) ---
+
+const deckHTML = renderListHTML({
+  payload: {
+    v: 1, k: "deck", t: "Mew box",
+    i: [
+      { c: "sv03.5-063", n: "Abra", s: "151", q: 4, u: "063" },
+      { c: "sve-005", n: "Basic Psychic Energy", q: 8, u: "005" },
+    ],
+  },
+  origin,
+});
+assert.ok(deckHTML.includes("<h1>Mew box</h1>"), "a deck is headed by its own name");
+assert.ok(deckHTML.includes("12 cards · Shared from The Tin"), "copies counted, not lines");
+assert.ok(deckHTML.includes("4 Abra") && deckHTML.includes("151 · #063"), "quantity and print shown");
+assert.ok(deckHTML.includes("A deck list shared from The Tin"), "unfurl text says it's a deck");
+
+const oddDeckHTML = renderListHTML({
+  payload: { v: 1, k: "deck", t: `<img src=x onerror=1>${"y".repeat(200)}`, i: [{ c: "x", q: "<b>" }, { c: "y", q: -4 }] },
+  origin,
+});
+assert.ok(!oddDeckHTML.includes("<img") && !oddDeckHTML.includes("<b>"), "a deck's name and quantities are escaped or dropped");
+assert.ok(!oddDeckHTML.includes("y".repeat(61)), "a deck's name is cut to length");
+assert.ok(oddDeckHTML.includes("2 cards ·"), "a quantity that isn't one counts as one");
+const unnamedDeckHTML = renderListHTML({ payload: { v: 1, k: "deck", t: 7, i: [] }, origin });
+assert.ok(unnamedDeckHTML.includes("<h1>A deck list</h1>"), "a missing name has a fallback");
+
 // --- privacy --------------------------------------------------------------
 
 // The page must never index, and must not be cached by an intermediary.
