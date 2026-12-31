@@ -67,6 +67,9 @@ final class CollectionModel {
     /// Copies you've marked as available to trade, most valuable first — your spares are the
     /// currency of this hobby, and the app had no notion of them.
     private(set) var tradeEntries: [CollectionEntry] = []
+    /// What the last week did to the tin, for News first on the Tin tab. Always the week, whatever
+    /// window Movers is on. Cached with the totals for the reason they are: the tin's body reads it.
+    private(set) var weekMoves = Movers.Summary()
     /// What the trade list is worth, in the same best-effort terms as the tin total.
     private(set) var tradeValue: (total: Money, pricedCards: Int, totalCards: Int) = (.zero, 0, 0)
     /// Whether the entries stream has delivered at least once. `entries` starts empty and is
@@ -231,6 +234,10 @@ final class CollectionModel {
             variantsByCard: variantsByCard, conditionsByCard: conditionsByCard,
             matrixByCard: matrixByCard, gradedByPrintingByCard: gradedByPrintingByCard)
         tradeValue = totalValue(forTrade)
+        weekMoves = Movers.summary(entries: entries, prices: prices, deltasByCard: deltasByCard,
+                                   variantsByCard: variantsByCard, conditionsByCard: conditionsByCard,
+                                   matrixByCard: matrixByCard, gradedByPrintingByCard: gradedByPrintingByCard,
+                                   period: .d7)
     }
 
     /// `GroupStats.totalValue` with this model's price tables already threaded in.
@@ -1258,9 +1265,10 @@ enum DividerPalette {
 }
 
 
-/// The Collection tab: your tin as a vertical list of riffle rows — one full-width tray per
-/// divider, its cards spread newest-first behind a colored index tab. Tap a row to flip through
-/// it; long-press for rename/delete/list; the reorder toolbar button turns on drag handles.
+/// The Collection tab: your newest cards, what the tin is worth, the screens beside it, then the
+/// dividers two by two (`TinLayout.cards`), or the week's news before the dividers (`.news`).
+/// What isn't used isn't shown: see `TinDoors`. Long-press a divider for rename, delete and the
+/// rest; the reorder button opens `ArrangeDividersSheet`, which does the same without a long press.
 struct CollectionView: View {
     /// Where the empty-tin call-to-action routes; the host (MainTabView) switches tabs.
     /// `importCSV` is not a tab — it opens Settings with the file picker already up. It rides on
@@ -1288,6 +1296,8 @@ struct CollectionView: View {
     /// mirror of the context menu's "Flip through cards" — actions can't tap the invisible
     /// NavigationLinks. (Row activation itself opens the list-first landing.)
     var openPager: ((String?) -> Void)? = nil
+    /// Goes to a screen from a tile, a divider or a card on this one. See `TinRoute`.
+    var open: (TinRoute) -> Void = { _ in }
     /// The scan tray a trade's incoming cards land in. nil disables executing a trade rather
     /// than silently dropping the cards.
     var staging: ScanStagingStore? = nil
@@ -1310,9 +1320,10 @@ struct CollectionView: View {
     var onOpenSettings: (() -> Void)? = nil
     @State private var newGroupName = ""
     @State private var showingNewGroup = false
-    @State private var renamingGroupId: String?
-    @State private var renameGroupName = ""
-    @State private var editMode: EditMode = .inactive
+    @State private var renamingGroup: CardGroup?
+    @AppStorage(TinLayout.storageKey) private var layout = TinLayout.cards
+    /// This week's cheaper wishlist cards, loaded only while News first is on.
+    @State private var drops: [TinDropItem] = []
     @State private var printRequest: PrintSheetRequest?
     /// Label printing is owned by the app, not this screen — see `AppModel.labelRequest`.
     @Environment(AppModel.self) private var app: AppModel?
@@ -1326,11 +1337,8 @@ struct CollectionView: View {
     @State private var dividerSettings: DividerSettingsRequest?
     @State private var binderFill: BinderFillRequest?
     @State private var showingGrading = false
-    @State private var showingNewDeck = false
+    @State private var tinSheet: TinSheet?
     @State private var deletingGroup: CardGroup?
-    /// Second-stage confirmation for the one action that destroys cards rather than just a
-    /// divider. Set only from the first alert's destructive button.
-    @State private var destroyingGroup: CardGroup?
     @State private var searchText = ""
     /// The price date last seen on Watching, driving that row's dot.
     ///
@@ -1342,76 +1350,32 @@ struct CollectionView: View {
     @AppStorage("watchingLastSeenAsOf") private var watchingLastSeenAsOf: String?
     @State private var editingEntry: CollectionEntry?
     @State private var editingSealed: SealedEntry?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.hidesPrices) private var hidesPrices
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var widthClass
     @State private var searchIndex = CardSearchIndex()
 
-    /// How many cards a riffle row spreads before collapsing into "+N".
+    /// How many cards a full-width riffle row spreads before collapsing into "+N".
     private static let riffleLimit = 7
+
+    /// Sheets that make something new or arrange what's there. One at a time, so one `.sheet`.
+    private enum TinSheet: String, Identifiable {
+        case deck, binder, displayCase, arrange
+        var id: String { rawValue }
+    }
 
     var body: some View {
         List {
             if searchText.isEmpty {
                 if model.catalogUnavailable { catalogNotice.tinRow() }
                 if model.isAwaitingFirstLoad {
-                    // NOT `emptyTin`: until the stream delivers we don't know the tin is empty,
-                    // and telling someone who owns cards that they own none reads as data loss —
-                    // the same objection the sealed comment below makes about a different cause.
-                    // A redacted `header` is exactly what lands here, so nothing jumps.
-                    header.tinRow()
-                        .redacted(reason: .placeholder)
-                        .disabled(true) // it's a placeholder figure — don't let it open Portfolio
-                        .accessibilityHidden(true)
+                    loadingRows
                 } else if model.entries.isEmpty {
-                    // A first-run tin has nothing to total, riffle, or file — so the screen's job
-                    // is to say what a tin is and offer the two ways to fill it. Dividers still
-                    // show if any exist (deleting the last card mustn't strand them), and the
-                    // wishlist only when it has something in it.
-                    emptyTin.tinRow()
-                    ForEach(model.dividers) { group in
-                        groupRow(group).tinRow()
-                    }
-                    deckSection
-                    // Also on the empty branch: a tin holding only sealed products owns no CARDS,
-                    // which is what this branch is about — but it isn't empty, and hiding what
-                    // you do own behind a "your tin is empty" screen would read as data loss.
-                    sealedSection
-                    // A binder can be planned before the first card is in the tin.
-                    if !model.places.binders.isEmpty { bindersLink.tinRow() }
-                    if let wants, !wants.wanted.isEmpty {
-                        wishlistLink(wants).tinRow()
-                        if !hidesPrices {
-                            TipView(WatchingTip()).tinRow()
-                            watchingLink(wants).tinRow()
-                        }
-                    }
+                    emptyRows
+                } else if layout == .news {
+                    newsRows
                 } else {
-                    header.tinRow()
-                    everythingRow.tinRow()
-                    ForEach(model.dividers) { group in
-                        groupRow(group).tinRow()
-                    }
-                    .onMove { from, to in
-                        var ids = model.dividers.map(\.id)
-                        ids.move(fromOffsets: from, toOffset: to)
-                        Task { await model.reorderGroups(ids: ids) }
-                    }
-                    newDividerRow.tinRow()
-                    deckSection
-                    sealedSection
-                    bindersLink.tinRow()
-                    if let wants { wishlistLink(wants).tinRow() }
-                    // Gated on having something hearted, unlike the always-shown Wishlist row
-                    // above: with nothing hearted the screen has nothing to say, and a row that
-                    // opens an empty screen is the same broken promise the trade row avoids below.
-                    // Not in collecting mode: Watching is price drops and trends, nothing else.
-                    if let wants, !wants.wanted.isEmpty, !hidesPrices {
-                        TipView(WatchingTip()).tinRow()
-                        watchingLink(wants).tinRow()
-                    }
-                    // Not on the empty branch: with no entries there is nothing to trade, so the
-                    // row would only be a promise the tin can't keep — same rule as the wishlist.
-                    tradeLink.tinRow()
+                    cardsRows
                 }
             } else {
                 searchResults
@@ -1419,7 +1383,6 @@ struct CollectionView: View {
         }
         .listStyle(.plain)
         .searchable(text: $searchText, prompt: "Search by name, set, or number")
-        .environment(\.editMode, $editMode)
         .printSheetFlow($printRequest)
         .collectionReportFlow(isActive: $showingReport, collection: model, store: store)
         .fullScreenCover(isPresented: $showingLabelScanner) { labelScannerCover }
@@ -1431,13 +1394,8 @@ struct CollectionView: View {
         .toolbar {
             if model.dividers.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        let next: EditMode = editMode == .active ? .inactive : .active
-                        if reduceMotion { editMode = next } else { withAnimation { editMode = next } }
-                    } label: {
-                        Image(systemName: editMode == .active ? "checkmark" : "arrow.up.arrow.down")
-                    }
-                    .accessibilityLabel(editMode == .active ? "Done reordering" : "Reorder dividers")
+                    Button { tinSheet = .arrange } label: { Image(systemName: "arrow.up.arrow.down") }
+                        .accessibilityLabel("Arrange dividers")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -1456,12 +1414,14 @@ struct CollectionView: View {
                             Label("Settings", systemImage: "gearshape")
                         }
                     }
+                    layoutPicker
+                    Menu { newMenuItems } label: { Label("New", systemImage: "plus") }
+                    // The screens whose tile is hidden because nothing is in them yet.
+                    ForEach(doors.hidden) { door in
+                        Button { open(.door(door)) } label: { Label(door.title, systemImage: door.systemImage) }
+                    }
                     Button { showingPlaces = true }
                         label: { Label("Places", systemImage: "books.vertical") }
-                    Button { dividerSettings = DividerSettingsRequest(group: nil) }
-                        label: { Label("New smart divider", systemImage: "wand.and.stars") }
-                    Button { showingNewDeck = true }
-                        label: { Label("New deck box", systemImage: "rectangle.portrait.on.rectangle.portrait") }
                     Button { showingGrading = true }
                         label: { Label("Grading tracker", systemImage: "shippingbox") }
                     Button { showingStories = true }
@@ -1502,66 +1462,7 @@ struct CollectionView: View {
             }
             Button("Cancel", role: .cancel) { newGroupName = "" }
         }
-        .alert("Rename divider", isPresented: Binding(
-            get: { renamingGroupId != nil },
-            set: { if !$0 { renamingGroupId = nil } }
-        )) {
-            TextField("Name", text: $renameGroupName)
-            Button("Save") {
-                let id = renamingGroupId
-                let name = renameGroupName.trimmingCharacters(in: .whitespaces)
-                renamingGroupId = nil
-                renameGroupName = ""
-                guard let id, !name.isEmpty else { return }
-                Task { await model.renameGroup(id: id, name: name) }
-            }
-            Button("Cancel", role: .cancel) {
-                renamingGroupId = nil
-                renameGroupName = ""
-            }
-        }
-        // An ALERT, not a confirmationDialog. On iPad the dialog renders as a popover with no
-        // anchor, so it appeared at the top of the screen — nowhere near the row you swiped —
-        // and the choice you hadn't noticed was the one you didn't take (reported 2026-07-27).
-        // Alerts are centred and identical on both platforms.
-        .alert("Delete “\(deletingGroup?.name ?? "")”?",
-               isPresented: Binding(get: { deletingGroup != nil },
-                                    set: { if !$0 { deletingGroup = nil } }),
-               presenting: deletingGroup) { group in
-            let n = model.entries(in: group.id).cardCount
-            if n > 0 {
-                Button("Keep \(n == 1 ? "the card" : "the \(n) cards")") {
-                    Task { await model.deleteGroup(id: group.id, keepingEntries: true) }
-                }
-                // Hands off to a second alert rather than deleting here. Losing cards is not the
-                // same kind of act as losing a divider, and it shouldn't cost the same one tap.
-                Button("Delete \(n == 1 ? "card" : "cards") too", role: .destructive) {
-                    destroyingGroup = group
-                }
-            } else {
-                Button("Delete divider", role: .destructive) {
-                    Task { await model.deleteGroup(id: group.id) }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { group in
-            let n = model.entries(in: group.id).cardCount
-            Text(n == 0 ? "This divider is empty."
-                        : "\(n == 1 ? "1 card is" : "\(n) cards are") filed here. Keeping \(n == 1 ? "it moves it" : "them moves them") to No divider.")
-        }
-        // Step two, and the only place cards are actually destroyed. Named counts on purpose: the
-        // number is the thing you're about to lose, so it belongs in the title, not the body.
-        .alert("Delete \(model.entries(in: destroyingGroup?.id ?? "").cardCount) \(model.entries(in: destroyingGroup?.id ?? "").cardCount == 1 ? "card" : "cards") permanently?",
-               isPresented: Binding(get: { destroyingGroup != nil },
-                                    set: { if !$0 { destroyingGroup = nil } }),
-               presenting: destroyingGroup) { group in
-            Button("Delete", role: .destructive) {
-                Task { await model.deleteGroup(id: group.id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("This removes the cards from your tin, not just the divider. You'll get a moment to undo it.")
-        }
+        .dividerAlerts(model: model, renaming: $renamingGroup, deleting: $deletingGroup)
         .navigationDestination(for: TinPagerRoute.self) { route in
             GroupPagerView(model: model, store: store, groupId: route.groupId)
         }
@@ -1603,7 +1504,9 @@ struct CollectionView: View {
                 .keepsPrices()
         }
         .navigationDestination(isPresented: $showingPlaces) { PlacesView(model: model, store: store, wants: wants) }
-        .navigationDestination(for: BindersRoute.self) { _ in BindersView(model: model, store: store) }
+        .navigationDestination(for: BindersRoute.self) { route in
+            BindersView(model: model, store: store, casesOnly: route.casesOnly)
+        }
         .navigationDestination(for: BinderRoute.self) { route in
             BinderPagesView(model: model, store: store, wants: wants, binderId: route.id)
         }
@@ -1617,7 +1520,11 @@ struct CollectionView: View {
         .sheet(item: $dividerSettings) { req in
             NavigationStack { DividerSettingsSheet(model: model, store: store, group: req.group) }
         }
-        .sheet(isPresented: $showingNewDeck) { DeckEditSheet(model: model, store: store, deck: nil) }
+        .sheet(item: $tinSheet) { sheetContent($0) }
+        .task(id: dropsKey) {
+            if let key = dropsKey { drops = await TinDropItem.load(wishlist: key.wishlist, store: store) }
+            else { drops = [] }
+        }
         .navigationDestination(for: DeckListRoute.self) { route in
             DeckListView(model: model, store: store, wants: wants, deckId: route.deckId)
         }
@@ -1694,63 +1601,297 @@ struct CollectionView: View {
         return true
     }
 
-    /// Only rendered once there's a card to total — `emptyTin` owns the first-run screen.
-    @ViewBuilder private var header: some View {
-        if hidesPrices { countHeader } else { valueHeader }
+    // MARK: The two layouts
+
+    private var doors: TinDoors {
+        TinDoors(binders: model.places.binders.count,
+                 displayCases: model.places.displayCases.count,
+                 // One number for both kinds of wanting: sets you're completing and single cards.
+                 wishlist: (wants?.wanted.count ?? 0) + (goals?.setIds.count ?? 0),
+                 wishlistCards: wants?.wanted.count ?? 0,
+                 forTrade: model.tradeEntries.count,
+                 hidesPrices: hidesPrices)
     }
 
-    /// Collecting mode's header: what you have, not what it's worth — and no Portfolio link,
-    /// which is a value chart.
-    private var countHeader: some View {
+    /// Cards first: what you own leads, its worth is the line under it, and the four or so screens
+    /// beside it come before the dividers so none of them is ever below a long list.
+    @ViewBuilder private var cardsRows: some View {
+        spreadRow(model.allOwnedEntries, slots: 5, fraction: 0.27)
+        totalHeader(showsEverything: true).tinRow()
+        doorRows
+        dividersTitle.tinRow()
+        dividerRows
+        deckSection
+        sealedSection
+    }
+
+    /// News first: what changed this week, then the same tin. With nothing to report, or prices
+    /// hidden, the week's sections are simply absent: the newest cards and the dividers take their
+    /// place, so a quiet week is a short screen and never an empty one.
+    @ViewBuilder private var newsRows: some View {
+        let moves = hidesPrices ? [] : TinNews.moves(model.weekMoves)
+        let drops = hidesPrices ? [] : self.drops
+        let added = TinNews.added(model.entries)
+        totalHeader(showsEverything: false, addedThisWeek: added.cardCount).tinRow()
+        if !moves.isEmpty {
+            TinSectionTitle(title: "Moved this week") { Button("Movers") { open(.movers) }.buttonStyle(.borderless) }
+                .tinRow()
+            TinMovesRow(rows: moves, card: { searchIndex.card(id: $0, store: store) }, open: { open(.card($0)) })
+                .tinRow()
+        }
+        if !drops.isEmpty {
+            TinSectionTitle(title: "Wishlist drops") {
+                Button("Watching") { open(.door(.watching)) }.buttonStyle(.borderless)
+            }
+            .tinRow()
+            TinDropsRow(items: drops, open: { open(.card($0)) }).tinRow()
+        }
+        TinSectionTitle(title: added.isEmpty ? "Newest cards" : "Added this week") { everythingButton }.tinRow()
+        spreadRow(added.isEmpty ? model.allOwnedEntries : added, slots: 6, fraction: 0.18)
+        dividersTitle.tinRow()
+        if moves.isEmpty && drops.isEmpty { dividerRows } else { dividerShelf }
+        doorRows
+        deckSection
+        sealedSection
+    }
+
+    /// NOT `emptyTin`: until the stream delivers we don't know the tin is empty, and telling
+    /// someone who owns cards that they own none reads as data loss. These are the shapes of what
+    /// lands here, so little jumps.
+    @ViewBuilder private var loadingRows: some View {
+        if layout == .cards {
+            CardSpread(slots: 5) {
+                ForEach(0..<5, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 8).fill(.quaternary).zIndex(Double(-i))
+                }
+            }
+            .accessibilityHidden(true)
+            .tinRow()
+        }
+        totalHeader(showsEverything: false).tinRow()
+            .redacted(reason: .placeholder)
+            .disabled(true) // it's a placeholder figure — don't let it open Portfolio
+            .accessibilityHidden(true)
+    }
+
+    /// A first-run tin has nothing to total, spread, or file — so the screen's job is to say what a
+    /// tin is and offer the two ways to fill it. Dividers still show if any exist (deleting the
+    /// last card mustn't strand them), and so do decks, sealed and doors with something in them: a
+    /// tin holding only sealed products owns no CARDS, but it isn't empty, and a binder can be
+    /// planned before the first card is in the tin.
+    @ViewBuilder private var emptyRows: some View {
+        emptyTin.tinRow()
+        ForEach(model.dividers) { group in
+            wideDivider(group).tinRow()
+        }
+        deckSection
+        sealedSection
+        doorRows
+    }
+
+    // MARK: Pieces
+
+    /// The newest cards, as wide as the screen. Opens Everything, which it is the front of.
+    private func spreadRow(_ entries: [CollectionEntry], slots: Int, fraction: CGFloat) -> some View {
+        Button { open(.everything) } label: {
+            CardSpreadView(cards: riffleCards(entries, limit: slots), slots: slots, fraction: fraction)
+                .contentShape(Rectangle())
+        }
+        .pressableTile()
+        .contextMenu {
+            Button { openPager?(nil) } label: { Label("Flip through cards", systemImage: "rectangle.stack") }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your newest cards")
+        .accessibilityHint("Shows every card in your tin")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Flip through cards") { openPager?(nil) }
+        .tinRow()
+    }
+
+    private var everythingButton: some View {
+        Button { open(.everything) } label: {
+            HStack(spacing: 4) {
+                Text("Everything")
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+            }
+        }
+        .buttonStyle(.borderless)
+        .font(.subheadline)
+        .accessibilityHint("Shows every card in your tin")
+    }
+
+    /// The tin's one headline number: its value, or how many cards in collecting mode.
+    private func totalHeader(showsEverything: Bool, addedThisWeek: Int = 0) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            // Side by side when it fits; a converted or two-currency total can be long, and so can
+            // any total at a large type size.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    headline.fixedSize()
+                    Spacer(minLength: 12)
+                    if showsEverything { everythingButton.fixedSize() }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    headline
+                    if showsEverything { everythingButton }
+                }
+            }
+            if !hidesPrices && layout == .news { weekLine }
+            Text(countLine).font(.footnote).foregroundStyle(.secondary)
+            if hidesPrices {
+                if addedThisWeek > 0 {
+                    Text("\(addedThisWeek) added this week").font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                ConversionNote(money: model.tinValue.total + model.sealedValue.total)
+                if let asOf = model.priceAsOf { AsOfLabel(date: asOf) }
+            }
+        }
+    }
+
+    @ViewBuilder private var headline: some View {
         let v = model.tinValue
-        return VStack(alignment: .leading, spacing: 2) {
+        if hidesPrices {
+            // Collecting mode: what you have, not what it's worth — and no Portfolio link, which
+            // is a value chart.
             Text("^[\(v.totalCards) card](inflect: true)")
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
                 .monospacedDigit()
                 .animatedNumber(Double(v.totalCards))
-            Text("in your tin").font(.footnote).foregroundStyle(.secondary)
-            if model.sealedValue.boxes > 0 {
-                Text("plus ^[\(model.sealedValue.boxes) sealed box](inflect: true)")
-                    .font(.footnote).foregroundStyle(.secondary)
+        } else {
+            // Sealed is added to the DISPLAYED total but deliberately not folded into `tinValue`
+            // itself: forty-odd consumers of that number (GroupStats, the widget, per-divider totals,
+            // set completion) all mean "cards", and quietly redefining it would change all of them.
+            // This is the one place the two are shown as one figure — and it has to be, because
+            // tapping it opens the Portfolio, which totals them together.
+            let total = v.total + model.sealedValue.total
+            let ctx = MoneyContext.current
+            let fraction = MoneyFormat.compactFraction(total)
+            Button { open(.portfolio) } label: {
+                HStack(spacing: 4) {
+                    Text(ctx.text(total, fraction: fraction))
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                        .monospacedDigit()
+                        .animatedNumber(total.single?.value ?? 0)
+                    Image(systemName: "chevron.right")
+                        .font(.body.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
             }
-        }
-        .padding(.bottom, 6)
-    }
-
-    private var valueHeader: some View {
-        let v = model.tinValue
-        // Sealed is added to the DISPLAYED total but deliberately not folded into `tinValue`
-        // itself: forty-odd consumers of that number (GroupStats, the widget, per-divider totals,
-        // set completion) all mean "cards", and quietly redefining it would change all of them.
-        // This is the one place the two are shown as one figure — and it has to be, because
-        // tapping it opens the Portfolio, which totals them together.
-        let total = v.total + model.sealedValue.total
-        let ctx = MoneyContext.current
-        let fraction = MoneyFormat.compactFraction(total)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(ctx.text(total, fraction: fraction))
-                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                    .monospacedDigit()
-                    .animatedNumber(total.single?.value ?? 0)
-                Image(systemName: "chevron.right")
-                    .font(.body.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .background { navLink(PortfolioRoute()) }
+            .buttonStyle(.plain)
             .accessibilityLabel("Tin value, \(ctx.spoken(total, fraction: 0))")
             .accessibilityHint("Shows portfolio value history")
-            Text("\(v.totalCards) cards in your tin · \(v.pricedCards) of \(v.totalCards) priced")
-                .font(.footnote).foregroundStyle(.secondary)
-            if model.sealedValue.boxes > 0 {
-                Text("plus ^[\(model.sealedValue.boxes) sealed box](inflect: true)")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            ConversionNote(money: total)
-            if let asOf = model.priceAsOf {
-                AsOfLabel(date: asOf)
+        }
+    }
+
+    /// "317 cards · 311 priced · 3 sealed boxes". Coverage is always stated: a total that silently
+    /// covers less than it seems to is worse than a gap.
+    private var countLine: String {
+        let v = model.tinValue, boxes = model.sealedValue.boxes
+        var parts = hidesPrices ? ["in your tin"]
+            : ["\(v.totalCards) \(v.totalCards == 1 ? "card" : "cards")", "\(v.pricedCards) priced"]
+        if boxes > 0 { parts.append("\(boxes) sealed \(boxes == 1 ? "box" : "boxes")") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// What the week did to the total, or nothing when the catalog carries no change for it: no
+    /// data is not the same as no change (Movers makes the same distinction).
+    @ViewBuilder private var weekLine: some View {
+        let week = model.weekMoves
+        if week.cardsWithData > 0 {
+            if abs(week.totalImpact) < TinNews.minimumMove {
+                Text("No change this week").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                let up = week.totalImpact > 0
+                let amount = MoneyContext.current.usd(abs(week.totalImpact)) ?? .zero
+                Label("\(MoneyContext.current.text(amount, fraction: 0)) this week",
+                      systemImage: up ? "arrow.up" : "arrow.down")
+                    .labelStyle(.titleAndIcon)
+                    .font(.footnote.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(up ? Color.statusPositive : Color.statusNegative)
+                    .accessibilityLabel("\(up ? "Up" : "Down") \(MoneyContext.current.spoken(amount, fraction: 0)) this week")
             }
         }
-        .padding(.bottom, 6)
+    }
+
+    // Watching sits among the doors because it is about the same cards as Wishlist — the wishlist
+    // is the list, this is the news. No count on it, deliberately: the screen behind it shows hunts,
+    // wishlist drops and grail trends, three subsets that change on their own. Any single number is
+    // either wrong or just repeats Wishlist's. It shipped briefly with `wants.wanted.count`, which
+    // read as 72 beside Wishlist's 74 (Wishlist also counts set goals) and meant nothing to anyone.
+    // The dot carries "there's something new here", the only thing it needs to say.
+    @ViewBuilder private var doorRows: some View {
+        let doors = self.doors
+        let rows = TinDoors.rows(doors.shown, largeType: dynamicTypeSize.isAccessibilitySize)
+        ForEach(rows, id: \.first) { row in
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(row) { door in
+                    Button { open(.door(door)) } label: {
+                        TinDoorTile(door: door, count: doors.count(door),
+                                    dot: door == .watching && WatchingModel.hasUnseen(
+                                        asOf: model.priceAsOf, lastSeen: watchingLastSeenAsOf))
+                    }
+                    .pressableTile()
+                }
+            }
+            .tinRow()
+        }
+        if doors.shown.contains(.watching) { TipView(WatchingTip()).tinRow() }
+    }
+
+    /// Always there, with or without a divider: its "New" is where the first of everything is made.
+    private var dividersTitle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TinSectionTitle(title: "Dividers") {
+                Menu { newMenuItems } label: { Label("New", systemImage: "plus").labelStyle(.titleAndIcon) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("New divider, deck box, binder or display case")
+            }
+            if model.dividers.isEmpty {
+                Text("File your cards behind dividers, or start a deck box, a binder or a display case.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var newMenuItems: some View {
+        Button { showingNewGroup = true } label: { Label("New divider", systemImage: "folder.badge.plus") }
+        Button { dividerSettings = DividerSettingsRequest(group: nil) }
+            label: { Label("New smart divider", systemImage: "wand.and.stars") }
+        Button { tinSheet = .deck }
+            label: { Label("New deck box", systemImage: "rectangle.portrait.on.rectangle.portrait") }
+        Button { tinSheet = .binder } label: { Label("New binder", systemImage: "book.closed") }
+        Button { tinSheet = .displayCase } label: { Label("New display case", systemImage: icon(.display)) }
+    }
+
+    /// Cards first or news first. The same choice is in Settings.
+    private var layoutPicker: some View {
+        Picker(selection: $layout) {
+            ForEach(TinLayout.allCases) { Text($0.label).tag($0) }
+        } label: {
+            Label("Layout", systemImage: "rectangle.3.group")
+        }
+        .pickerStyle(.menu)
+    }
+
+    @ViewBuilder private func sheetContent(_ sheet: TinSheet) -> some View {
+        switch sheet {
+        case .deck: DeckEditSheet(model: model, store: store, deck: nil)
+        case .binder: BinderEditSheet(model: model, store: store, binder: nil)
+        case .displayCase: NavigationStack { PlaceEditor(model: model, place: nil, newKind: .display) }
+        case .arrange: ArrangeDividersSheet(model: model)
+        }
+    }
+
+    /// What the drops were worked out from; nil while nothing shows them.
+    private struct DropsKey: Equatable {
+        let wishlist: [String: WantEntry]
+        let catalog: Int
+    }
+    private var dropsKey: DropsKey? {
+        guard layout == .news, !hidesPrices, let wants else { return nil }
+        return DropsKey(wishlist: wants.entries, catalog: model.catalogGeneration)
     }
 
     /// First run: say what a tin is, then the two ways to put a card in one. The scanner option
@@ -1814,46 +1955,88 @@ struct CollectionView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var everythingRow: some View {
-        let entries = model.allOwnedEntries
-        return TinRiffleRow(name: "Everything", color: DividerPalette.steel,
-                            cards: riffleCards(entries), count: entries.cardCount,
-                            value: model.tinValue.total)
-            .background(navLink(TinAllCardsRoute()))
-            .contextMenu {
-                NavigationLink(value: TinPagerRoute(groupId: nil)) {
-                    Label("Flip through cards", systemImage: "rectangle.stack")
+    /// Two dividers to a row on an iPhone, three on an iPad. A lone divider keeps the full width,
+    /// and at accessibility type sizes they all do.
+    @ViewBuilder private var dividerRows: some View {
+        let groups = model.dividers
+        if groups.count == 1 || dynamicTypeSize.isAccessibilitySize {
+            ForEach(groups) { wideDivider($0).tinRow() }
+        } else {
+            let columns = widthClass == .regular ? 3 : 2
+            ForEach(groups.chunked(into: columns), id: \.first?.id) { row in
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(row) { dividerCell($0).frame(maxWidth: .infinity) }
+                    ForEach(row.count..<columns, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                 }
+                .tinRow()
             }
-            .accessibilityAction(named: "Flip through cards") { openPager?(nil) }
+        }
     }
 
-    private func groupRow(_ group: CardGroup) -> some View {
-        let entries = model.entries(in: group.id).sorted { $0.addedAt > $1.addedAt }
+    /// The dividers on one line, when the week's news has taken the room above them.
+    private var dividerShelf: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 10) {
+                ForEach(model.dividers) { dividerCell($0).frame(width: 160) }
+            }
+        }
+        .tinRow()
+    }
+
+    private func dividerCell(_ group: CardGroup) -> some View {
+        let entries = newestFirst(group)
+        return Button { open(.divider(group.id)) } label: {
+            DividerCell(name: group.name, color: DividerPalette.color(for: group.id),
+                        cards: riffleCards(entries, limit: 5), count: entries.cardCount,
+                        value: model.groupValue(group.id).total)
+        }
+        .pressableTile()
+        .contextMenu { dividerMenu(group, entries) }
+        .modifier(DividerAccessibility(actions: spokenActions(group, entries)))
+    }
+
+    private func newestFirst(_ group: CardGroup) -> [CollectionEntry] {
+        model.entries(in: group.id).sorted { $0.addedAt > $1.addedAt }
+    }
+
+    @ViewBuilder private func dividerMenu(_ group: CardGroup, _ entries: [CollectionEntry]) -> some View {
+        Button { renamingGroup = group } label: { Label("Rename", systemImage: "pencil") }
+        Button { dividerSettings = DividerSettingsRequest(group: group) }
+            label: { Label(group.isSmart ? "Edit rule…" : "Divider settings…", systemImage: "slider.horizontal.3") }
+        Button { binderFill = BinderFillRequest(group: group) }
+            label: { Label("Put these cards in a binder…", systemImage: "book.closed") }
+            .disabled(entries.isEmpty)
+        Button { openPager?(group.id) } label: { Label("Flip through cards", systemImage: "rectangle.stack") }
+        Button { printRequest = PrintSheet.tradeRequest(group: group, model: model, store: store) }
+            label: { Label("Trade sheet…", systemImage: "printer") }
+            .disabled(entries.isEmpty)
+        Button { app?.labelRequest = LabelPrintRequest(title: group.name, entries: entries) }
+            label: { Label("Print labels…", systemImage: "qrcode") }
+            .disabled(entries.isEmpty)
+        Button(role: .destructive) { deletingGroup = group }
+            label: { Label("Delete divider", systemImage: "trash") }
+    }
+
+    /// A divider is one flattened VoiceOver element, so the menu and swipe actions need explicit
+    /// mirrors (activate = open, as sighted tap).
+    private func spokenActions(_ group: CardGroup, _ entries: [CollectionEntry]) -> DividerAccessibility.Actions {
+        .init(rename: { renamingGroup = group },
+              flip: { openPager?(group.id) },
+              tradeSheet: {
+                  if !entries.isEmpty { printRequest = PrintSheet.tradeRequest(group: group, model: model, store: store) }
+              },
+              delete: { deletingGroup = group })
+    }
+
+    /// One divider across the whole width, the way every divider looked before 1.0.9. It is
+    /// a List row of its own, so it keeps its swipe actions.
+    private func wideDivider(_ group: CardGroup) -> some View {
+        let entries = newestFirst(group)
         return TinRiffleRow(name: group.name, color: DividerPalette.color(for: group.id),
-                            cards: riffleCards(entries), count: entries.cardCount,
+                            cards: riffleCards(entries, limit: Self.riffleLimit), count: entries.cardCount,
                             value: model.groupValue(group.id).total)
             .background(navLink(group.id))
-            .contextMenu {
-                Button { renameGroupName = group.name; renamingGroupId = group.id }
-                    label: { Label("Rename", systemImage: "pencil") }
-                Button { dividerSettings = DividerSettingsRequest(group: group) }
-                    label: { Label(group.isSmart ? "Edit rule…" : "Divider settings…", systemImage: "slider.horizontal.3") }
-                Button { binderFill = BinderFillRequest(group: group) }
-                    label: { Label("Put these cards in a binder…", systemImage: "book.closed") }
-                    .disabled(model.entries(in: group.id).isEmpty)
-                NavigationLink(value: TinPagerRoute(groupId: group.id)) {
-                    Label("Flip through cards", systemImage: "rectangle.stack")
-                }
-                Button { printRequest = PrintSheet.tradeRequest(group: group, model: model, store: store) }
-                    label: { Label("Trade sheet…", systemImage: "printer") }
-                    .disabled(model.entries(in: group.id).isEmpty)
-                Button { app?.labelRequest = LabelPrintRequest(title: group.name, entries: entries) }
-                    label: { Label("Print labels…", systemImage: "qrcode") }
-                    .disabled(entries.isEmpty)
-                Button(role: .destructive) { deletingGroup = group }
-                    label: { Label("Delete divider", systemImage: "trash") }
-            }
+            .contextMenu { dividerMenu(group, entries) }
             // The context menu is invisible until long-pressed; swipe actions are the
             // discoverable path to the same Rename/Delete (delete still confirms).
             .swipeActions(edge: .trailing) {
@@ -1864,21 +2047,9 @@ struct CollectionView: View {
                 Button { deletingGroup = group }
                     label: { Label("Delete", systemImage: "trash") }
                     .tint(.red)
-                Button { renameGroupName = group.name; renamingGroupId = group.id }
-                    label: { Label("Rename", systemImage: "pencil") }
+                Button { renamingGroup = group } label: { Label("Rename", systemImage: "pencil") }
             }
-            // The riffle row is one flattened VoiceOver element, so the context-menu/swipe
-            // actions need explicit mirrors (activate = open, as sighted tap).
-            .accessibilityAction(named: "Rename") {
-                renameGroupName = group.name; renamingGroupId = group.id
-            }
-            .accessibilityAction(named: "Flip through cards") { openPager?(group.id) }
-            .accessibilityAction(named: "Trade sheet") {
-                if !entries.isEmpty {
-                    printRequest = PrintSheet.tradeRequest(group: group, model: model, store: store)
-                }
-            }
-            .accessibilityAction(named: "Delete divider") { deletingGroup = group }
+            .modifier(DividerAccessibility(actions: spokenActions(group, entries)))
     }
 
     /// Invisible NavigationLink behind a custom row — keeps the tap-to-push without List's
@@ -1890,12 +2061,12 @@ struct CollectionView: View {
     /// The distinct cards a row spreads, newest first. Reads through `searchIndex`'s card cache —
     /// this runs for every divider on every body pass, so uncached it was the single biggest
     /// source of SQLite traffic on the tin's landing screen.
-    private func riffleCards(_ entries: [CollectionEntry]) -> [CardRecord] {
+    private func riffleCards(_ entries: [CollectionEntry], limit: Int) -> [CardRecord] {
         var seen = Set<String>()
         var out: [CardRecord] = []
         for e in entries where seen.insert(e.cardId).inserted {
             if let c = searchIndex.card(id: e.cardId, store: store) { out.append(c) }
-            if out.count == Self.riffleLimit { break }
+            if out.count == limit { break }
         }
         return out
     }
@@ -1915,26 +2086,12 @@ struct CollectionView: View {
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private var newDividerRow: some View {
-        Button { showingNewGroup = true } label: {
-            Label("New divider", systemImage: "plus")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                }
-        }
-        .buttonStyle(.plain)
-    }
-
     /// Deck boxes, as a row of boxes beside the dividers. Hidden until there is one, for the reason
     /// the sealed section below gives; the first is made from the More menu or a card's own screen.
     @ViewBuilder private var deckSection: some View {
         if !model.decks.isEmpty {
             DeckBoxRow(model: model, store: store, open: { app?.openPinned(.divider($0)) },
-                       new: { showingNewDeck = true }).tinRow()
+                       new: { tinSheet = .deck }).tinRow()
         }
     }
 
@@ -2029,62 +2186,6 @@ struct CollectionView: View {
     private func cardName(_ entry: CollectionEntry) -> String {
         searchIndex.name(for: entry, store: store)
     }
-
-    private var bindersLink: some View {
-        pinnedLink(title: "Binders", systemImage: "book.closed", tint: .indigo,
-                   count: model.places.binders.count, route: BindersRoute())
-    }
-
-    private func wishlistLink(_ wants: WantsModel) -> some View {
-        // One row for both kinds of wanting: sets you're collecting and singles you're hunting.
-        pinnedLink(title: "Wishlist", systemImage: "heart", tint: .pink,
-                   count: wants.wanted.count + (goals?.setIds.count ?? 0), route: WantedRoute())
-    }
-
-    /// What the cards you care about have been doing. Sits under Wishlist because it is about the
-    /// same cards — the wishlist is the list, this is the news.
-    /// ⚠️ **No count, deliberately.** This row is not a container of N things — the screen behind
-    /// it shows hunts, wishlist drops and grail trends, three different subsets that change on
-    /// their own. Any single number is either wrong or just repeats Wishlist's. It shipped briefly
-    /// with `wants.wanted.count`, which read as 72 beside Wishlist's 74 (Wishlist also counts set
-    /// goals) and meant nothing to anyone. The dot carries "there's something new here", which
-    /// is the only thing this row needs to say.
-    private func watchingLink(_ wants: WantsModel) -> some View {
-        pinnedLink(title: "Watching", systemImage: "binoculars", tint: .teal,
-                   count: nil, route: WatchingRoute(),
-                   dot: WatchingModel.hasUnseen(asOf: model.priceAsOf,
-                                                lastSeen: watchingLastSeenAsOf))
-    }
-
-    /// The other half of the wishlist: what you'll give up. Sits beside it because "hunting" and
-    /// "trading" are the same conversation at a meetup.
-    private var tradeLink: some View {
-        pinnedLink(title: "For Trade", systemImage: "arrow.left.arrow.right", tint: .orange,
-                   count: model.tradeEntries.count, route: TradeRoute())
-    }
-
-    /// The pinned rows under the dividers — same shape, so they read as a pair.
-    /// `count` is optional: a row that isn't a container of countable things omits it rather
-    /// than showing a number that means nothing (see `watchingLink`).
-    private func pinnedLink<V: Hashable>(title: String, systemImage: String, tint: Color,
-                                         count: Int?, route: V, dot: Bool = false) -> some View {
-        HStack {
-            Image(systemName: systemImage).foregroundStyle(tint)
-            Text(title)
-            if dot {
-                Circle().fill(.tint).frame(width: 7, height: 7)
-                    .accessibilityLabel("New since you last looked")
-            }
-            Spacer()
-            if let count {
-                Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
-            }
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-        .background(navLink(route))
-    }
 }
 
 private extension View {
@@ -2122,25 +2223,18 @@ struct TinRiffleRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: -8) {
-            tab
+            DividerTab(name: name, color: color)
             tray
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), \(count) \(count == 1 ? "card" : "cards")"
-                            + (hidesPrices ? "" : ", \(MoneyContext.current.spoken(value, fraction: 0))"))
+        .accessibilityLabel(Self.spoken(name: name, count: count, value: hidesPrices ? nil : value))
         .accessibilityAddTraits(.isButton)
     }
 
-    private var tab: some View {
-        Text(name)
-            .font(.system(.caption, design: .serif).italic().weight(.semibold))
-            .foregroundStyle(.black.opacity(0.65))
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.top, 4).padding(.bottom, 12)
-            .background(color.gradient)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
-            .padding(.leading, 12)
+    /// What VoiceOver says for a divider, at either width.
+    @MainActor static func spoken(name: String, count: Int, value: Money?) -> String {
+        "\(name), \(count) \(count == 1 ? "card" : "cards")"
+            + (value.map { ", \(MoneyContext.current.spoken($0, fraction: 0))" } ?? "")
     }
 
     private var tray: some View {

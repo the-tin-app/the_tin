@@ -1,6 +1,9 @@
 import SwiftUI
 
-struct BindersRoute: Hashable {}
+struct BindersRoute: Hashable {
+    /// Just the display cases, from their own tile on the Tin tab.
+    var casesOnly = false
+}
 struct BinderRoute: Hashable { let id: String }
 /// Someone else's binder, opened from a link.
 struct SharedBinderRoute: Hashable { let list: BinderList }
@@ -10,6 +13,8 @@ struct SharedBinderRoute: Hashable { let list: BinderList }
 struct BindersView: View {
     let model: CollectionModel
     let store: CatalogStore
+    /// Opened from the tin's Display cases tile: cases without the binders, under their own name.
+    var casesOnly = false
     @State private var creating = false
     @State private var creatingCase = false
     @State private var importing = false
@@ -17,7 +22,7 @@ struct BindersView: View {
     @State private var deleting: Place?
 
     var body: some View {
-        let binders = model.places.binders
+        let binders = casesOnly ? [] : model.places.binders
         let cases = model.places.displayCases
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16, alignment: .top)], spacing: 20) {
@@ -26,8 +31,10 @@ struct BindersView: View {
                     Section {
                         ForEach(cases) { shelved($0) }
                     } header: {
-                        Text("Display cases").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityAddTraits(.isHeader)
+                        if !casesOnly {
+                            Text("Display cases").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                     }
                 }
             }
@@ -36,7 +43,15 @@ struct BindersView: View {
             .frame(maxWidth: .infinity)
         }
         .overlay {
-            if binders.isEmpty && cases.isEmpty {
+            if casesOnly && cases.isEmpty {
+                ContentUnavailableView {
+                    Label("No display cases yet", systemImage: icon(.display))
+                } description: {
+                    Text("Set one up with the rows and columns of your real case, then choose what stands in each spot.")
+                } actions: {
+                    Button("New display case") { creatingCase = true }.buttonStyle(.borderedProminent)
+                }
+            } else if binders.isEmpty && cases.isEmpty {
                 ContentUnavailableView {
                     Label("No binders yet", systemImage: "book.closed")
                 } description: {
@@ -48,13 +63,17 @@ struct BindersView: View {
                 }
             }
         }
-        .navigationTitle("Binders")
+        .navigationTitle(casesOnly ? "Display cases" : "Binders")
         .toolbar {
             Menu {
-                Button { creating = true } label: { Label("New binder", systemImage: "book.closed") }
+                if !casesOnly {
+                    Button { creating = true } label: { Label("New binder", systemImage: "book.closed") }
+                }
                 Button { creatingCase = true } label: { Label("New display case", systemImage: icon(.display)) }
-                Button { importing = true } label: { Label("Import a list", systemImage: "square.and.arrow.down") }
-            } label: { Label("Add a binder", systemImage: "plus") }
+                if !casesOnly {
+                    Button { importing = true } label: { Label("Import a list", systemImage: "square.and.arrow.down") }
+                }
+            } label: { Label(casesOnly ? "Add a display case" : "Add a binder", systemImage: "plus") }
         }
         .sheet(isPresented: $creating) { BinderEditSheet(model: model, store: store, binder: nil) }
         .sheet(isPresented: $creatingCase) {
