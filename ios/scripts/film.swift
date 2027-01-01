@@ -25,7 +25,9 @@ for line in marks.split(separator: "\n") {
     guard let first = frame(t - 0.1) ?? frame(t) else { print("no frame", line); continue }
     let base = small(first)
     var from = t
-    for i in 0..<70 { if let f = frame(t + Double(i) * 0.04), differs(small(f), base) > 2 { from = t + Double(i) * 0.04 - 0.05; break } }
+    // XCTest can take a minute to find what it presses, so a long one is looked for further on.
+    let scan = long ? 0.15 : 0.04
+    for i in 0..<(long ? 600 : 70) { if let f = frame(t + Double(i) * scan), differs(small(f), base) > 2 { from = t + Double(i) * scan - 0.15; break } }
     let step = long ? 0.22 : 0.045, count = long ? 24 : 16, rows = count / 8
     let shots = (0..<count).compactMap { frame(from + Double($0) * step) }
     guard let w = shots.first?.width, let h = shots.first?.height else { continue }
