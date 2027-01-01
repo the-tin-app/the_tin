@@ -107,22 +107,24 @@ struct WatchingView: View {
             Section("Wishlist — biggest drops") {
                 ForEach(model.drops) { drop in
                     HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(drop.card.name).font(.headline).lineLimit(1)
-                            Text(MoneyContext.current.typed(drop.targetUsd, drop.targetCurrency).map {
-                                "You're watching for \(MoneyContext.current.text($0, fraction: 0))"
-                            } ?? "No target set")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            if let market = MoneyContext.current.market(usd: drop.marketUsd, eur: drop.marketEur) {
-                                MoneyText(money: market)
+                        RowWithTrailing {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(drop.card.name).font(.headline).rowName(lines: 1)
+                                Text(MoneyContext.current.typed(drop.targetUsd, drop.targetCurrency).map {
+                                    "You're watching for \(MoneyContext.current.text($0, fraction: 0))"
+                                } ?? "No target set")
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
-                            // Always a real drop here (past DiscoverConstants.dealsMaxPct7d),
-                            // so this can never be the flat case.
-                            Text(HuntRow.delta(drop.pct7d).text)
-                                .font(.caption).foregroundStyle(Color.statusPositive)
+                        } trailing: {
+                            TrailingColumn {
+                                if let market = MoneyContext.current.market(usd: drop.marketUsd, eur: drop.marketEur) {
+                                    MoneyText(money: market)
+                                }
+                                // Always a real drop here (past DiscoverConstants.dealsMaxPct7d),
+                                // so this can never be the flat case.
+                                Text(HuntRow.delta(drop.pct7d).text)
+                                    .font(.caption).foregroundStyle(Color.statusPositive)
+                            }
                         }
                     }
                 }
@@ -135,14 +137,16 @@ struct WatchingView: View {
             Section {
                 ForEach(model.grails) { grail in
                     HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(grail.card.name).font(.headline).lineLimit(1)
-                            Text("Up \(grail.trend.upWeeks) of the last \(grail.trend.totalWeeks) weeks")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if let market = MoneyContext.current.market(usd: grail.marketUsd, eur: grail.marketEur) {
-                            MoneyText(money: market)
+                        RowWithTrailing {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(grail.card.name).font(.headline).rowName(lines: 1)
+                                Text("Up \(grail.trend.upWeeks) of the last \(grail.trend.totalWeeks) weeks")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } trailing: {
+                            if let market = MoneyContext.current.market(usd: grail.marketUsd, eur: grail.marketEur) {
+                                MoneyText(money: market)
+                            }
                         }
                     }
                 }

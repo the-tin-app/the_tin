@@ -31,22 +31,24 @@ struct CollectionEntryRow: View {
         HStack(spacing: 12) {
             if let card {
                 CardImageView(card: card, quality: "low").frame(width: 44)
-                VStack(alignment: .leading) {
-                    Text(card.name).lineLimit(2)
-                    if let printing { Text(printing).font(.caption).foregroundStyle(.secondary) }
-                    Text(Self.details(entry))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if let dividerName {
-                        Text(dividerName).font(.caption2).foregroundStyle(.tertiary)
-                    } else if let from = entry.acquiredFrom, !from.isEmpty {
-                        Text("from \(from)").font(.caption2).foregroundStyle(.tertiary)
+                RowWithTrailing {
+                    VStack(alignment: .leading) {
+                        Text(card.name).rowName(lines: 2)
+                        if let printing { Text(printing).font(.caption).foregroundStyle(.secondary) }
+                        Text(Self.details(entry))
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let dividerName {
+                            Text(dividerName).font(.caption2).foregroundStyle(.tertiary)
+                        } else if let from = entry.acquiredFrom, !from.isEmpty {
+                            Text("from \(from)").font(.caption2).foregroundStyle(.tertiary)
+                        }
+                        TagLine(tags: entry.tagNames)
                     }
-                    TagLine(tags: entry.tagNames)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    CopyPriceLabel(language: entry.languageValue, value: value, hidesNoData: hidesNoData)
-                    DeltaBadge(record: delta)
+                } trailing: {
+                    TrailingColumn {
+                        CopyPriceLabel(language: entry.languageValue, value: value, hidesNoData: hidesNoData)
+                        DeltaBadge(record: delta)
+                    }
                 }
             } else {
                 Text(entry.cardId).font(.caption.monospaced())

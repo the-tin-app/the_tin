@@ -167,6 +167,26 @@ struct TradeCatalogPicker: View {
         .task { if model == nil { model = SearchModel(store: store) } }
     }
 
+    private func words(_ card: CardRecord, in model: SearchModel) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Text(card.name).rowName(lines: 1)
+                // The whole reason to receive someone's list in the app: which of it
+                // you're actually hunting, without reading every name.
+                if wants?.isWanted(card.id) == true {
+                    Image(systemName: "heart.fill")
+                        .font(.caption2).foregroundStyle(.pink) // contrast-ok: glyph, not text
+                        .accessibilityLabel("On your wishlist")
+                }
+            }
+            if let translated = model.translatedNames[card.id] {
+                Text(translated).font(.caption).rowName(lines: 1)
+            }
+            Text(model.caption(for: card))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
     @ViewBuilder private func list(_ model: SearchModel) -> some View {
         @Bindable var model = model
         List(model.results) { card in
@@ -176,29 +196,15 @@ struct TradeCatalogPicker: View {
             } label: {
                 HStack(spacing: 12) {
                     CardImageView(card: card, quality: "low").frame(width: 44)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(card.name).lineLimit(1)
-                            // The whole reason to receive someone's list in the app: which of it
-                            // you're actually hunting, without reading every name.
-                            if wants?.isWanted(card.id) == true {
-                                Image(systemName: "heart.fill")
-                                    .font(.caption2).foregroundStyle(.pink) // contrast-ok: glyph, not text
-                                    .accessibilityLabel("On your wishlist")
-                            }
+                    RowWithTrailing {
+                        words(card, in: model)
+                    } trailing: {
+                        OnTableBadge(copies: onTable[card.id])
+                        if let market = MoneyContext.current.market(usd: model.prices[card.id],
+                                                                     eur: model.eurPrices[card.id]) {
+                            MoneyText(money: market, fraction: MoneyFormat.compactFraction(market))
+                                .font(.callout).foregroundStyle(.secondary)
                         }
-                        if let translated = model.translatedNames[card.id] {
-                            Text(translated).font(.caption).lineLimit(1)
-                        }
-                        Text(model.caption(for: card))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                    OnTableBadge(copies: onTable[card.id])
-                    if let market = MoneyContext.current.market(usd: model.prices[card.id],
-                                                                 eur: model.eurPrices[card.id]) {
-                        MoneyText(money: market, fraction: MoneyFormat.compactFraction(market))
-                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
             }

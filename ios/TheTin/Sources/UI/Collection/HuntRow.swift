@@ -21,6 +21,13 @@ struct HuntRow: View {
     var marketEur: Double? = nil
     /// 7-day change. `nil` on the casual tier, where `price_delta` ships with zero rows.
     var delta7d: Double? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The price, with the budget after it, or under it when the type is too large for both.
+    private var priceLayout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                     : AnyLayout(HStackLayout(spacing: 4))
+    }
 
     var body: some View {
         let target = entry?.targetUsd
@@ -32,14 +39,16 @@ struct HuntRow: View {
         HStack(alignment: .top, spacing: 12) {
             CardImageView(card: card, quality: "low").frame(width: 52)
             VStack(alignment: .leading, spacing: 4) {
-                Text(card.name).font(.headline).lineLimit(2)
+                Text(card.name).font(.headline).rowName(lines: 2)
                 if let market, let target, let budget = ctx.typed(target, entry?.currencyValue ?? .usd) {
-                    HStack(spacing: 4) {
+                    priceLayout {
                         Text(ctx.text(market))
                             .foregroundStyle((comparable ?? .infinity) <= target ? Color.statusPositive : .primary)
+                            .wholeAmount()
                             .accessibilityLabel(ctx.spoken(market))
-                        Text("· budget \(ctx.text(budget))")
+                        Text(Self.budget(ctx.text(budget), largeType: typeSize.isAccessibilitySize))
                             .foregroundStyle(.secondary)
+                            .wholeAmount()
                             .accessibilityLabel("budget \(ctx.spoken(budget))")
                     }
                     .font(.subheadline)
@@ -70,6 +79,11 @@ struct HuntRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// The dot joins the budget to the price before it. On a line of its own there is nothing to join.
+    static func budget(_ amount: String, largeType: Bool) -> String {
+        largeType ? "Budget \(amount)" : "· budget \(amount)"
     }
 
     /// A weekly move, and whether it rounds to nothing.

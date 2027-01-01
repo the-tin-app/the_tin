@@ -155,7 +155,7 @@ struct SearchView: View {
             HStack(spacing: 12) {
                 CardImageView(card: set.repCardId.flatMap { try? store.card(id: $0) }, quality: "low").frame(width: 44)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(set.name).lineLimit(2)
+                    Text(set.name).rowName(lines: 2)
                     Text([set.releaseDate.map { String($0.prefix(4)) }, "\(set.total) cards"]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
@@ -186,19 +186,21 @@ struct SearchView: View {
                                 .scaleEffect(0.85)
                         }
                     }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(card.name).lineLimit(1)
-                    if let translated {
-                        Text(translated).font(.caption).lineLimit(1)
+                RowWithTrailing {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(card.name).rowName(lines: 1)
+                        if let translated {
+                            Text(translated).font(.caption).rowName(lines: 1)
+                        }
+                        Text(model.caption(for: card))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if let hp = card.hp {
+                            Text("HP \(hp)").font(.caption2).foregroundStyle(.tertiary)
+                        }
                     }
-                    Text(model.caption(for: card))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    if let hp = card.hp {
-                        Text("HP \(hp)").font(.caption2).foregroundStyle(.tertiary)
-                    }
+                } trailing: {
+                    PriceLabel(money: MoneyContext.current.market(usd: price, eur: eur))
                 }
-                Spacer()
-                PriceLabel(money: MoneyContext.current.market(usd: price, eur: eur))
             }
         }
     }

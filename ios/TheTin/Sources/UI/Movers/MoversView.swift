@@ -292,24 +292,26 @@ private struct MarketMoverRow: View {
                 .overlay(alignment: .topTrailing) {
                     if owned || wanted { CardBadges(owned: owned, wanted: wanted).scaleEffect(0.85) }
                 }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(card?.name ?? row.cardId).lineLimit(1)
-                HStack(spacing: 4) {
-                    Text(MoneyContext.current.usdText(row.usd)).monospacedDigit()
-                    // Which printing moved: "+40%" means different things for Unlimited and
-                    // 1st Edition, and quoting one while pricing the other is what produced
-                    // the impossible percentages.
-                    if let printing = row.printing {
-                        Text("· \(printing)").lineLimit(1)
+            RowWithTrailing {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(card?.name ?? row.cardId).rowName(lines: 1)
+                    HStack(spacing: 4) {
+                        Text(MoneyContext.current.usdText(row.usd)).monospacedDigit().wholeAmount()
+                        // Which printing moved: "+40%" means different things for Unlimited and
+                        // 1st Edition, and quoting one while pricing the other is what produced
+                        // the impossible percentages.
+                        if let printing = row.printing {
+                            Text("· \(printing)").lineLimit(1)
+                        }
                     }
+                    .font(.caption).foregroundStyle(.secondary)
                 }
-                .font(.caption).foregroundStyle(.secondary)
+            } trailing: {
+                Text((row.pct > 0 ? "+" : "−") + abs(row.pct).formatted(.percent.precision(.fractionLength(1))))
+                    .font(.system(.subheadline, design: .rounded).weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(row.pct > 0 ? Color.statusPositive : Color.statusNegative)
             }
-            Spacer()
-            Text((row.pct > 0 ? "+" : "−") + abs(row.pct).formatted(.percent.precision(.fractionLength(1))))
-                .font(.system(.subheadline, design: .rounded).weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(row.pct > 0 ? Color.statusPositive : Color.statusNegative)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(card?.name ?? row.cardId), \(MoneyContext.current.spoken(MoneyContext.current.usd(row.usd))), \(row.pct >= 0 ? "up" : "down") \(abs(row.pct).formatted(.percent.precision(.fractionLength(1))))\(wanted ? ", on your wishlist" : "")\(owned ? ", in your tin" : "")")
@@ -324,20 +326,22 @@ private struct MoverRow: View {
     var body: some View {
         HStack(spacing: 12) {
             CardImageView(card: card, quality: "low").frame(width: 44)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(card?.name ?? row.cardId).lineLimit(1)
-                Text("×\(row.qty) · \(MoneyContext.current.usdText(row.value))")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(signed(row.impact))
-                    .font(.system(.subheadline, design: .rounded).weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(row.impact > 0 ? Color.statusPositive : Color.statusNegative)
-                if let pct = row.pct {
-                    Text(pct, format: .percent.precision(.fractionLength(1)))
-                        .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+            RowWithTrailing {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(card?.name ?? row.cardId).rowName(lines: 1)
+                    Text("×\(row.qty) · \(MoneyContext.current.usdText(row.value))")
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+            } trailing: {
+                TrailingColumn(spacing: 1) {
+                    Text(signed(row.impact))
+                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(row.impact > 0 ? Color.statusPositive : Color.statusNegative)
+                    if let pct = row.pct {
+                        Text(pct, format: .percent.precision(.fractionLength(1)))
+                            .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                    }
                 }
             }
         }

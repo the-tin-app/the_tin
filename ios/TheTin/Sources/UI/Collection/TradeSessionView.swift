@@ -214,15 +214,17 @@ struct TradeSessionView: View {
                         session.apply(s, from: model.tradeEntries)
                     } label: {
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Offer \(s.percent)%").font(.body.weight(.medium))
-                                Text(offerCaption(s))
-                                    .font(.caption)
-                                    .foregroundStyle(reached(s) == s.percent ? Color.secondary
-                                                                             : Color.statusCaution)
+                            RowWithTrailing {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Offer \(s.percent)%").font(.body.weight(.medium))
+                                    Text(offerCaption(s))
+                                        .font(.caption)
+                                        .foregroundStyle(reached(s) == s.percent ? Color.secondary
+                                                                                 : Color.statusCaution)
+                                }
+                            } trailing: {
+                                Text(currency(s.total)).monospacedDigit().foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Text(currency(s.total)).monospacedDigit().foregroundStyle(.secondary)
                         }
                     }
                     .disabled(s.entryIds.isEmpty)
@@ -312,37 +314,11 @@ struct TradeSessionView: View {
         // by a fixed offset, so "DMG" and "×1" landed on top of each other as `DMG⊗1`.
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(card?.name ?? line.entry.cardId).font(.body)
-                        // What makes a shared list worth opening in the app: which of these you're
-                        // actually hunting, answered without reading fourteen names.
-                        if !mine, wants?.isWanted(line.entry.cardId) == true {
-                            Image(systemName: "heart.fill")
-                                .font(.caption2).foregroundStyle(.pink) // contrast-ok: glyph, not text
-                                .accessibilityLabel("On your wishlist")
-                        }
-                    }
-                    if let card { Text(store.setAndNumber(card)).font(.caption).foregroundStyle(.secondary) }
-                    if mine || line.entry.gradeValue != nil {
-                        Text(subtitle(line)).font(.caption).foregroundStyle(.secondary)
-                    }
+                RowWithTrailing(minGap: 8) {
+                    lineWords(line, card: card, mine: mine)
+                } trailing: {
+                    lineAmount(session, line: line, mine: mine)
                 }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 3) {
-                    if let v = session.pricing.lineValue(line) {
-                        Text(currency(v)).monospacedDigit()
-                    } else {
-                        Text("No price").font(.caption).foregroundStyle(Color.statusCaution)
-                    }
-                    HStack(spacing: 4) {
-                        Text("×\(line.copies)").font(.caption).monospacedDigit()
-                        Stepper("Copies", value: copiesBinding(session, line: line, mine: mine),
-                                in: 1...(mine ? line.entry.qty : 99))
-                            .labelsHidden()
-                    }
-                }
-                .fixedSize(horizontal: true, vertical: false)
             }
             if !mine {
                 // A slab from their shared list: its grade is its condition.
@@ -362,6 +338,42 @@ struct TradeSessionView: View {
                 .font(.caption)
             }
         }
+    }
+
+    private func lineWords(_ line: TradeLine, card: CardRecord?, mine: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(card?.name ?? line.entry.cardId).font(.body)
+                // What makes a shared list worth opening in the app: which of these you're
+                // actually hunting, answered without reading fourteen names.
+                if !mine, wants?.isWanted(line.entry.cardId) == true {
+                    Image(systemName: "heart.fill")
+                        .font(.caption2).foregroundStyle(.pink) // contrast-ok: glyph, not text
+                        .accessibilityLabel("On your wishlist")
+                }
+            }
+            if let card { Text(store.setAndNumber(card)).font(.caption).foregroundStyle(.secondary) }
+            if mine || line.entry.gradeValue != nil {
+                Text(subtitle(line)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func lineAmount(_ session: TradeSession, line: TradeLine, mine: Bool) -> some View {
+        TrailingColumn(spacing: 3) {
+            if let v = session.pricing.lineValue(line) {
+                Text(currency(v)).monospacedDigit()
+            } else {
+                Text("No price").font(.caption).foregroundStyle(Color.statusCaution)
+            }
+            HStack(spacing: 4) {
+                Text("×\(line.copies)").font(.caption).monospacedDigit()
+                Stepper("Copies", value: copiesBinding(session, line: line, mine: mine),
+                        in: 1...(mine ? line.entry.qty : 99))
+                    .labelsHidden()
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func subtitle(_ line: TradeLine) -> String {

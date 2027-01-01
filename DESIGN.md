@@ -375,6 +375,9 @@ where nothing reads it.
   broad color to the eight group covers. Material colors stay inside the four objects.
 - **Do** honor Dynamic Type, VoiceOver labels, and Reduce Motion in every new view —
   the tin loading view is the reference implementation.
+- **Do** build a card row's end with `RowWithTrailing`, and its name with `rowName(lines:)`: beside
+  each other as designed, and at the accessibility text sizes the whole name with the price under it
+  on one line. An amount is never broken over two lines.
 - **Do** design Dark Mode and Light Mode together; semantic colors make this free —
   keep it that way.
 

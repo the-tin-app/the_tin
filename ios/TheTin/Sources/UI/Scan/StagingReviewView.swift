@@ -393,15 +393,17 @@ private struct DraftRow: View {
                 }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(title).font(.headline)
-                    Spacer()
-                    if hidesPrices {
-                        EmptyView()
-                    } else if draft.languageValue != .en {
-                        CopyPriceLabel(language: draft.languageValue, value: value)
-                    } else if let value {
-                        MoneyText(money: value).foregroundStyle(.secondary)
-                    } else { Text("—").foregroundStyle(.secondary) }
+                    RowWithTrailing {
+                        Text(title).font(.headline)
+                    } trailing: {
+                        if hidesPrices {
+                            EmptyView()
+                        } else if draft.languageValue != .en {
+                            CopyPriceLabel(language: draft.languageValue, value: value)
+                        } else if let value {
+                            MoneyText(money: value).foregroundStyle(.secondary)
+                        } else { Text("—").foregroundStyle(.secondary) }
+                    }
                 }
                 if let caption = knowledge.caption {
                     Text(caption)

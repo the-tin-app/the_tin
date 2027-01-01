@@ -56,21 +56,23 @@ struct SealedRow: View {
             RemoteImage(url: product?.imageURL)
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(product?.name ?? "Sealed product \(entry.productId)")
-                    .font(.subheadline).lineLimit(2)
-                if entry.qty > 1 {
-                    Text("×\(entry.qty)").font(.caption2).foregroundStyle(.secondary)
+            RowWithTrailing(minGap: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(product?.name ?? "Sealed product \(entry.productId)")
+                        .font(.subheadline).rowName(lines: 2)
+                    if entry.qty > 1 {
+                        Text("×\(entry.qty)").font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
-            }
-            Spacer(minLength: 8)
-            // "—", never $0: a box this catalog can't price is unknown, not worthless.
-            if !hidesPrices {
-                Text(MoneyContext.current.usdText(value, fraction: 0))
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(value == nil ? .secondary : .primary)
-                    .accessibilityLabel(value == nil ? "no price" : MoneyContext.current.spoken(MoneyContext.current.usd(value), fraction: 0))
+            } trailing: {
+                // "—", never $0: a box this catalog can't price is unknown, not worthless.
+                if !hidesPrices {
+                    Text(MoneyContext.current.usdText(value, fraction: 0))
+                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(value == nil ? .secondary : .primary)
+                        .accessibilityLabel(value == nil ? "no price" : MoneyContext.current.spoken(MoneyContext.current.usd(value), fraction: 0))
+                }
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)

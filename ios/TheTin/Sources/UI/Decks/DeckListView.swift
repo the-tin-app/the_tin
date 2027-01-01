@@ -118,7 +118,7 @@ struct DeckListView: View {
                         // Not in the box yet: faded, the way an empty slot reads.
                         .opacity(line.here > 0 ? 1 : 0.45)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(line.line.qty) × \(card?.name ?? line.id)").lineLimit(2)
+                        Text("\(line.line.qty) × \(card?.name ?? line.id)").rowName(lines: 2)
                         Text(caption(line)).font(.caption).foregroundStyle(.secondary)
                     }
                 }

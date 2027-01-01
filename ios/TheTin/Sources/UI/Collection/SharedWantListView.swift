@@ -77,25 +77,27 @@ struct SharedWantListView: View {
         HStack(spacing: 12) {
             CardImageView(card: row.card, quality: "low")
                 .frame(width: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.item.n ?? row.card?.name ?? row.item.c).font(.body.weight(.semibold))
-                if let set = row.item.s {
-                    Text(set).font(.caption).foregroundStyle(.secondary)
-                }
-                HStack(spacing: 6) {
-                    if let p = row.item.p { Text(p.capitalized).font(.caption.weight(.semibold)) }
-                    if let t = row.item.t {
-                        // A shared target is dollars by the link's contract (`ShareItems.want`),
-                        // shown in the display currency like any other dollar amount.
-                        Text("Target \(MoneyContext.current.usdText(t))")
-                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Spacer(minLength: 8)
-            ownership(row)
+            RowWithTrailing(minGap: 8) { words(row) } trailing: { ownership(row) }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func words(_ row: Row) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.item.n ?? row.card?.name ?? row.item.c).font(.body.weight(.semibold))
+            if let set = row.item.s {
+                Text(set).font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                if let p = row.item.p { Text(p.capitalized).font(.caption.weight(.semibold)) }
+                if let t = row.item.t {
+                    // A shared target is dollars by the link's contract (`ShareItems.want`),
+                    // shown in the display currency like any other dollar amount.
+                    Text("Target \(MoneyContext.current.usdText(t))")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     @ViewBuilder private func ownership(_ row: Row) -> some View {
