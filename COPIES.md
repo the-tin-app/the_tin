@@ -245,6 +245,12 @@ ordinary card page.
   set/rarity), evaluated live. Never moves a card; a card can be in a smart divider and a real one.
 - **Show mode** — scan a stack at a table; pick 70/80/90% of market; running total against a cash
   budget. Nothing is written until "Bought these", which files them with that price paid.
+- **Scan tray** — Edit on a row (`TrayCardEditor`) changes a wrong card, sets a count, or records a
+  slab (grade, grader, the grader's label, cert). `ScanDraft.entry()` is the copy it will be filed
+  as, and the tray and Show mode price that copy. A slab, or a card whose centering was measured, is
+  one card, so its count is 1. In Show mode and on the trade table a slab with no price for its grade
+  has no price and isn't counted; the tray and the tin estimate it at raw Near Mint (§3). The four
+  slab fields are in the tray's own file on this phone, absent for a raw card.
 - **Opening log** — "Open this box" on a sealed product: scan the pulls; each becomes a copy with
   `acquiredVia: pulled`, `openedFrom` the box, and cost = box price ÷ pulls (**[Tomas 4]**: or
   zero-cost pulls with the cost kept on the opening). Shows cost vs. pulled value.

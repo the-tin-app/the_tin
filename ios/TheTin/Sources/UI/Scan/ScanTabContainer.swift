@@ -151,7 +151,7 @@ struct ScanTabContainer: View {
         HStack(spacing: 12) {
             Image(systemName: "tray.full").imageScale(.large).foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 2) {
-                Text("^[\(staging.drafts.count) card](inflect: true) waiting")
+                Text("^[\(staging.cardCount) card](inflect: true) waiting")
                     .font(.subheadline.bold())
                 Text("Cards you traded for. File them into your tin.")
                     .font(.caption).foregroundStyle(.secondary)

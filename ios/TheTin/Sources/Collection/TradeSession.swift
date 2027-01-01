@@ -107,6 +107,7 @@ struct TradePrices {
         let conditions = conditionsByCard[e.cardId] ?? []
         let matrix = matrixByCard[e.cardId] ?? []
         let graded = gradedByPrintingByCard[e.cardId] ?? []
+        guard e.languageValue != .en || hasSlabPrice(e) else { return nil }
         guard e.languageValue != .en
               || GroupStats.isPricedExactly(e, price: prices[e.cardId], variants: variants,
                                             conditions: conditions, matrix: matrix,
@@ -116,18 +117,50 @@ struct TradePrices {
                                      ctx: ctx)
     }
 
-    /// One scanned card's price for the condition and printing set on it, in `ctx`'s currency: what
-    /// Show mode offers a share of. nil for an LP card the catalog prices only as Near Mint. The
-    /// price the scan itself read stands in only for a Near Mint card the tables don't have.
+    /// False only for a slab with no sale of its own grade behind it. The tin values such a slab as
+    /// a raw Near Mint copy, as an estimate; said across a table that is another card's price.
+    private func hasSlabPrice(_ e: CollectionEntry) -> Bool {
+        guard let grade = e.gradeValue else { return true }
+        let price = prices[e.cardId]
+        if e.slabPrice(in: price) != nil { return true }
+        guard e.graderValue == .psa else { return false }
+        if price?.gradedOnly(grade) != nil { return true }
+        return (gradedByPrintingByCard[e.cardId] ?? []).contains {
+            $0.grade == grade.rawValue && e.variantValue?.matches(printing: $0.printing) == true
+        }
+    }
+
+    /// The price of ONE of a scanned card, for the condition or grade and the printing set on it, in
+    /// `ctx`'s currency: what Show mode offers a share of. nil for an LP card the catalog prices only
+    /// as Near Mint, and for a slab with no price for its grade. The price the scan itself read
+    /// stands in only for a raw Near Mint card the tables don't have.
     func market(_ draft: ScanDraft) -> Money? {
-        var copy = CollectionEntry(id: draft.id, cardId: draft.cardId, groupId: "", qty: 1,
-                                   condition: draft.condition.rawValue, grade: nil, pricePaid: nil,
-                                   acquiredAt: nil, acquiredFrom: nil, addedAt: draft.addedAt,
-                                   variant: draft.variant.rawValue)
-        copy.language = draft.languageValue.stored
+        var copy = draft.entry()
+        copy.qty = 1
         if let exact = exactMoney(copy) { return exact }
-        guard draft.languageValue == .en, draft.condition == .nm else { return nil }
+        guard copy.languageValue == .en, copy.conditionValue == .nm else { return nil }
         return ctx.usd(draft.priceUsdSnapshot)
+    }
+
+    /// What a row of the scan tray is worth, all its copies together: the tin's own estimate for the
+    /// copy it will be filed as, so the figure doesn't change when it is.
+    func trayValue(_ draft: ScanDraft) -> Money? {
+        let e = draft.entry()
+        return GroupStats.entryMoney(e, price: prices[e.cardId], variants: variantsByCard[e.cardId] ?? [],
+                                     conditions: conditionsByCard[e.cardId] ?? [],
+                                     matrix: matrixByCard[e.cardId] ?? [],
+                                     gradedByPrinting: gradedByPrintingByCard[e.cardId] ?? [], ctx: ctx)
+    }
+
+    /// The same estimate for one copy, in dollars: a draft's `priceUsdSnapshot`. nil for a card in
+    /// another language, which has no dollar price.
+    func unitUsd(_ draft: ScanDraft) -> Double? {
+        var e = draft.entry()
+        e.qty = 1
+        return GroupStats.entryValue(e, price: prices[e.cardId], variants: variantsByCard[e.cardId] ?? [],
+                                     conditions: conditionsByCard[e.cardId] ?? [],
+                                     matrix: matrixByCard[e.cardId] ?? [],
+                                     gradedByPrinting: gradedByPrintingByCard[e.cardId] ?? [])
     }
 
     /// Batch-read every table for both columns at once. Mirrors `CollectionModel.reloadPrices`;
@@ -469,17 +502,25 @@ final class TradeSession {
                 plan.updatedEntries.append(contentsOf: [kept, gone])
             }
         }
+        // The tray's snapshots are dollars, whatever currency the table is in.
+        var dollars = pricing
+        dollars.ctx = .dollars
         for line in theirs.lines {
             let e = line.entry
-            plan.incomingDrafts.append(
-                ScanDraft(id: UUID().uuidString, cardId: e.cardId,
-                          variant: e.variantValue ?? .regular,
-                          condition: e.conditionValue ?? .nm,
-                          qty: line.copies, addedAt: now,
-                          priceUsdSnapshot: pricing.lineValue(TradeLine(entry: e, copies: 1)),
-                          acquiredVia: .traded,
-                          // The card you receive is the one they had: same language.
-                          language: e.languageValue.stored))
+            // A slab is one card, so two of them are two rows in the tray.
+            let rows = e.gradeValue == nil ? [line.copies] : Array(repeating: 1, count: max(line.copies, 1))
+            for qty in rows {
+                plan.incomingDrafts.append(
+                    ScanDraft(id: UUID().uuidString, cardId: e.cardId,
+                              variant: e.variantValue ?? .regular,
+                              condition: e.conditionValue ?? .nm,
+                              qty: qty, addedAt: now,
+                              priceUsdSnapshot: dollars.lineValue(TradeLine(entry: e, copies: 1)),
+                              acquiredVia: .traded,
+                              // The card you receive is the one they had: same language, same slab.
+                              language: e.languageValue.stored,
+                              grade: e.grade, grader: e.grader, gradeLabel: e.gradeLabel).settled)
+            }
         }
         return plan
     }

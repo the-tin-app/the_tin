@@ -3,7 +3,7 @@ import SwiftUI
 import TipKit
 
 /// Reviews staged drafts before they become owned: per-card price, variant, condition,
-/// remove, and routing to a group / new group / the Tin. Editing here defers all per-scan
+/// card, count, grade, remove, and routing to a group / new group / the Tin. Editing here defers all per-scan
 /// taps out of the rapid capture loop (spec D5).
 struct StagingReviewView: View {
     @Bindable var staging: ScanStagingStore
@@ -14,7 +14,7 @@ struct StagingReviewView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.hidesPrices) private var hidesPrices
     @State private var routing: ScanDraft?     // draft being routed
-    @State private var measuring: ScanDraft?   // draft whose centring is being placed
+    @State private var sheet: TraySheet?       // the one sheet over this screen
     /// Where this tray's scan plates live. Injectable so tests and previews can point elsewhere.
     var platesDir: URL = ScanStagingPaths.default().platesDir
     @State private var newGroupName = ""
@@ -35,11 +35,7 @@ struct StagingReviewView: View {
     @Environment(RatingPromptModel.self) private var rating: RatingPromptModel?
     @Environment(\.requestReview) private var requestReview
     // Batch-fetched once on open (same tables the collection UI uses); drive draft repricing.
-    @State private var prices: [String: PriceRecord] = [:]
-    @State private var variantsByCard: [String: [VariantPrice]] = [:]
-    @State private var conditionsByCard: [String: [ConditionPrice]] = [:]
-    @State private var matrixByCard: [String: [MatrixPrice]] = [:]
-    @State private var gradedByPrintingByCard: [String: [GradedPrintingPrice]] = [:]
+    @State private var tables = TradePrices()
     // Gate: only a load where all three fetches actually succeeded may drive a reprice —
     // an empty-but-successful dict still counts as loaded (see loadPricesAndReprice doc).
     @State private var pricesLoaded = false
@@ -58,19 +54,21 @@ struct StagingReviewView: View {
                              knowledge: ScanKnowledge.of(cardId: draft.cardId,
                                                          entries: collection.entries,
                                                          wanted: wants?.wanted ?? []),
-                             variantPrices: variantsByCard[draft.cardId] ?? [],
+                             variantPrices: tables.variantsByCard[draft.cardId] ?? [],
                              value: draftMoney(draft),
                              onLanguage: { staging.updateLanguage(id: draft.id, $0); repriceAll() },
                              onVariant: { staging.updateVariant(id: draft.id, $0); repriceAll() },
                              onCondition: { staging.updateCondition(id: draft.id, $0); repriceAll() },
                              onRemove: { staging.remove(id: draft.id) },
                              onRoute: { routing = draft },
-                             onMeasure: { measuring = draft })
+                             onMeasure: { sheet = .measure(draft) },
+                             onEdit: { sheet = .edit(draft) },
+                             onChangeCard: { sheet = .changeCard(draft) })
                 }
             } header: {
                 if !staging.drafts.isEmpty {
                     HStack {
-                        Text("^[\(staging.drafts.count) card](inflect: true)")
+                        Text("^[\(staging.cardCount) card](inflect: true)")
                         Spacer()
                         // The rows' own figures summed, in the display currency — copies in other
                         // languages included at Cardmarket's price.
@@ -120,9 +118,9 @@ struct StagingReviewView: View {
             // the keyboard, and this bottom-bar button showed through the keyboard's glass.
             ToolbarItem(placement: .bottomBar) {
                 if staging.drafts.count > 1, showingNewGroup == nil {
-                    Button("File all \(staging.drafts.count) cards in…") { routingAll = true }
+                    Button("File all \(staging.cardCount) cards in…") { routingAll = true }
                         .buttonStyle(.borderedProminent)
-                        .confirmationDialog("File all \(staging.drafts.count) cards in…",
+                        .confirmationDialog("File all \(staging.cardCount) cards in…",
                                             isPresented: $routingAll, titleVisibility: .visible) {
                             routeAllDialogActions
                         }
@@ -136,7 +134,7 @@ struct StagingReviewView: View {
                     .disabled(staging.drafts.isEmpty)
                     .confirmationDialog("Clear all staged cards?", isPresented: $showingClearConfirm,
                                         titleVisibility: .visible) {
-                        Button("Clear ^[\(staging.drafts.count) card](inflect: true)",
+                        Button("Clear ^[\(staging.cardCount) card](inflect: true)",
                                role: .destructive) { staging.clear() }
                         Button("Cancel", role: .cancel) {}
                     } message: { Text("This removes every scan from the review list. It can't be undone.") }
@@ -149,21 +147,7 @@ struct StagingReviewView: View {
         .alert("New divider", isPresented: newGroupIsPresented) {
             newGroupAlertActions
         }
-        .sheet(item: $measuring) { draft in
-            NavigationStack {
-                if let name = draft.plateFile,
-                   let image = UIImage(contentsOfFile: platesDir.appendingPathComponent(name).path) {
-                    CenteringEditorView(plate: image, initial: draft.centering) { measured in
-                        staging.updateCentering(id: draft.id, measured)
-                    }
-                } else {
-                    // The plate went missing under us — a purge, or a write that failed after the
-                    // draft was saved. Say so; an empty editor would read as a broken screen.
-                    ContentUnavailableView("Scan image missing", systemImage: "photo",
-                                           description: Text("Re-scan this card to measure it."))
-                }
-            }
-        }
+        .sheet(item: $sheet) { sheetContent($0) }
         .alert(failedToFile > 1 ? "Couldn't file \(failedToFile) cards" : "Couldn't file that card",
                isPresented: commitErrorIsPresented) {
             commitErrorAlertActions
@@ -172,6 +156,48 @@ struct StagingReviewView: View {
                  ?? (failedToFile > 1 ? "They're still in your staging tray — try again."
                                   : "It's still in your staging tray — try again."))
         }
+    }
+
+    @ViewBuilder private func sheetContent(_ sheet: TraySheet) -> some View {
+        switch sheet {
+        case .measure(let draft):
+            NavigationStack { centeringEditor(draft) }
+        case .edit(let draft):
+            NavigationStack {
+                TrayCardEditor(draft: draft, store: store, wants: wants) { save($0) }
+            }
+        case .changeCard(let draft):
+            NavigationStack {
+                TradeCatalogPicker(store: store, wants: wants, title: "Which card is it?",
+                                   startingText: (try? store.card(id: draft.cardId))?.name ?? "") { card in
+                    var changed = draft
+                    changed.changeCard(to: card, in: store)
+                    save(changed)
+                    self.sheet = nil
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func centeringEditor(_ draft: ScanDraft) -> some View {
+        if let name = draft.plateFile,
+           let image = UIImage(contentsOfFile: platesDir.appendingPathComponent(name).path) {
+            CenteringEditorView(plate: image, initial: draft.centering) { measured in
+                staging.updateCentering(id: draft.id, measured)
+            }
+        } else {
+            // The plate went missing under us — a purge, or a write that failed after the
+            // draft was saved. Say so; an empty editor would read as a broken screen.
+            ContentUnavailableView("Scan image missing", systemImage: "photo",
+                                   description: Text("Re-scan this card to measure it."))
+        }
+    }
+
+    /// An edited draft goes back in the tray and is priced again. The price tables are read again
+    /// too: a changed card is one they may not hold.
+    private func save(_ draft: ScanDraft) {
+        staging.update(draft)
+        loadPricesAndReprice()
     }
 
     /// Bridges the optional `routing` draft to the `Bool` the confirmation dialog needs.
@@ -239,7 +265,7 @@ struct StagingReviewView: View {
     private func commit(_ draft: ScanDraft, to destination: RouteDestination) async {
         if let full = deckFullMessage(adding: draft.qty, to: destination) {
             deckFull = full
-            failedToFile = 1
+            failedToFile = draft.qty
             return
         }
         if await collection.commitScan(draft, to: destination) {
@@ -247,7 +273,7 @@ struct StagingReviewView: View {
             filedSomething = true
             filedThisReview += 1
         } else {
-            failedToFile = 1               // keep the draft; let the user retry
+            failedToFile = draft.qty       // keep the draft; let the user retry
             hadFilingError = true
         }
         considerRating()
@@ -256,15 +282,16 @@ struct StagingReviewView: View {
     /// Same rule as `commit`, for the whole tray: only drafts with a confirmed write leave it.
     private func commitAll(to destination: RouteDestination) async {
         let drafts = staging.drafts
-        if let full = deckFullMessage(adding: drafts.reduce(0) { $0 + $1.qty }, to: destination) {
+        let cards = drafts.reduce(0) { $0 + $1.qty }
+        if let full = deckFullMessage(adding: cards, to: destination) {
             deckFull = full
-            failedToFile = drafts.count
+            failedToFile = cards
             return
         }
         let filed = await collection.commitScans(drafts, to: destination)
         for id in filed { staging.remove(id: id) }
         if !filed.isEmpty { filedSomething = true }
-        failedToFile = drafts.count - filed.count
+        failedToFile = drafts.reduce(0) { $0 + (filed.contains($1.id) ? 0 : $1.qty) }
         filedThisReview += filed.count
         if failedToFile > 0 { hadFilingError = true }
         considerRating()
@@ -296,12 +323,10 @@ struct StagingReviewView: View {
               let p = try? store.prices(cardIds: ids),
               let v = try? store.variantPrices(cardIds: ids),
               let c = try? store.conditionPrices(cardIds: ids) else { return }
-        prices = p
-        variantsByCard = v
-        conditionsByCard = c
         // Old-artifact fallback per store convention (matrix/graded reads throw pre-migration).
-        matrixByCard = (try? store.matrixPrices(cardIds: ids)) ?? [:]
-        gradedByPrintingByCard = (try? store.gradedPrintingPrices(cardIds: ids)) ?? [:]
+        tables = TradePrices(prices: p, variantsByCard: v, conditionsByCard: c,
+                             matrixByCard: (try? store.matrixPrices(cardIds: ids)) ?? [:],
+                             gradedByPrintingByCard: (try? store.gradedPrintingPrices(cardIds: ids)) ?? [:])
         // The scan-time variant is a blind defaultFor(rarity:) guess and can name a finish the
         // card isn't actually printed in (Tomas, 2026-07-21: Tyranitar δ defaulted to Regular but
         // only comes in Holo/Reverse Holo). Now that the real printings are loaded, snap any such
@@ -316,42 +341,25 @@ struct StagingReviewView: View {
         repriceAll()
     }
 
-    /// Drafts have no grade; unpriced selections fall back raw/NM inside unitPrice —
-    /// the same silent fallback the collection UI uses (spec: no caveat text). No-op until
-    /// loadPricesAndReprice has completed a fully-successful load (see its doc) — guards the
-    /// per-edit onVariant/onCondition callers too, so a failed open can't get nil-ed by an edit.
-    /// One draft's price in the display currency. English: the snapshot `repriceAll` keeps (a
-    /// dollar price), except that in euros the raw market rung is Cardmarket's own figure. Another
-    /// language: Cardmarket's all-languages euro price × qty.
+    /// One row's value in the display currency, all its copies together: what the tin will say once
+    /// it is filed (`TradePrices.trayValue`). Until the tables are in, the price the scan read.
     private func draftMoney(_ d: ScanDraft) -> Money? {
         let ctx = MoneyContext.current
-        let price = prices[d.cardId]
-        guard d.languageValue == .en else {
-            return price?.rawEur.map { ctx.money($0 * Double(d.qty), .eur) }
+        guard pricesLoaded else {
+            return d.languageValue == .en ? ctx.usd(d.priceUsdSnapshot.map { $0 * Double(d.qty) }) : nil
         }
-        if ctx.display == .eur, let eur = price?.rawEur,
-           GroupStats.usesRawRung(condition: d.condition, variant: d.variant, price: price,
-                                  variants: variantsByCard[d.cardId] ?? [],
-                                  conditions: conditionsByCard[d.cardId] ?? [],
-                                  matrix: matrixByCard[d.cardId] ?? []) {
-            return Money(eur * Double(d.qty), .eur)
-        }
-        return ctx.usd(d.priceUsdSnapshot)
+        var tables = tables
+        tables.ctx = ctx
+        return tables.trayValue(d)
     }
 
+    /// Unpriced selections fall back to raw Near Mint inside `GroupStats` — the same silent fallback
+    /// the collection UI uses (spec: no caveat text). No-op until loadPricesAndReprice has completed
+    /// a fully-successful load (see its doc) — guards the per-edit callers too, so a failed open
+    /// can't get nil-ed by an edit.
     private func repriceAll() {
         guard pricesLoaded else { return }
-        staging.reprice { d in
-            // A dollar price is an English card's; any other language has none (its euro price
-            // shows on the row instead and stays out of the total).
-            guard d.languageValue == .en else { return nil }
-            return GroupStats.unitPrice(condition: d.condition, variant: d.variant,
-                                 price: prices[d.cardId],
-                                 variants: variantsByCard[d.cardId] ?? [],
-                                 conditions: conditionsByCard[d.cardId] ?? [],
-                                 matrix: matrixByCard[d.cardId] ?? [],
-                                 gradedByPrinting: gradedByPrintingByCard[d.cardId] ?? [])
-        }
+        staging.reprice { tables.unitUsd($0) }
     }
 }
 
@@ -359,6 +367,22 @@ struct StagingReviewView: View {
 private enum FilingTarget: Equatable {
     case one(ScanDraft)
     case all
+}
+
+/// What the review screen shows over itself. One value and one `.sheet`, because SwiftUI silently
+/// drops a second `.sheet` on the same view.
+private enum TraySheet: Identifiable {
+    case measure(ScanDraft)
+    case edit(ScanDraft)
+    case changeCard(ScanDraft)
+
+    var id: String {
+        switch self {
+        case .measure(let d): return "measure-\(d.id)"
+        case .edit(let d): return "edit-\(d.id)"
+        case .changeCard(let d): return "change-\(d.id)"
+        }
+    }
 }
 
 private struct DraftRow: View {
@@ -377,6 +401,8 @@ private struct DraftRow: View {
     let onRemove: () -> Void
     let onRoute: () -> Void
     let onMeasure: () -> Void
+    let onEdit: () -> Void
+    let onChangeCard: () -> Void
 
     private var card: CardRecord? { try? store.card(id: draft.cardId) }
     private var title: String { card?.name ?? draft.cardId }
@@ -384,16 +410,27 @@ private struct DraftRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             // Card art = at-a-glance confirmation the scan found the right card.
-            CardImageView(card: card, quality: "low").frame(width: 58)
-                .overlay(alignment: .topTrailing) {
-                    if knowledge.isNotable {
-                        CardBadges(owned: knowledge.ownedCount > 0, wanted: knowledge.wanted)
-                            .scaleEffect(0.85)
+            // Tapping it opens the editor: it is what a wrong scan gets wrong. Hidden from
+            // VoiceOver, which has the Edit button beside it.
+            Button(action: onEdit) {
+                CardImageView(card: card, quality: "low").frame(width: 58)
+                    .overlay(alignment: .topTrailing) {
+                        if knowledge.isNotable {
+                            CardBadges(owned: knowledge.ownedCount > 0, wanted: knowledge.wanted)
+                                .scaleEffect(0.85)
+                        }
                     }
-                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(title).font(.headline)
+                    if draft.qty > 1 {
+                        Text("×\(draft.qty)").font(.subheadline).monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("\(draft.qty) copies")
+                    }
                     Spacer()
                     if hidesPrices {
                         EmptyView()
@@ -403,6 +440,17 @@ private struct DraftRow: View {
                         MoneyText(money: value).foregroundStyle(.secondary)
                     } else { Text("—").foregroundStyle(.secondary) }
                 }
+                // Which printing of the name this is, so a wrong one can be spotted without the art.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if let card { Text(store.setAndNumber(card)).foregroundStyle(.secondary) }
+                    Button("Edit", action: onEdit)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                        .fixedSize()
+                        .accessibilityLabel("Edit \(title)")
+                        .accessibilityHint("Change the card, the count or the grade")
+                }
+                .font(.caption)
                 if let caption = knowledge.caption {
                     Text(caption)
                         .font(.caption.weight(.medium))
@@ -412,7 +460,8 @@ private struct DraftRow: View {
                 // Only ever shows a number a person has placed — see `Centering`. Without a plate
                 // there is nothing to drag lines on, so the row says nothing rather than offering
                 // a control that opens an empty screen.
-                if draft.plateFile != nil {
+                // Nor on a row of several: the measurement belongs to the one that was scanned.
+                if draft.plateFile != nil, draft.qty == 1 {
                     Button(action: onMeasure) {
                         Label(draft.centering.map { "Centering \($0.summary)" } ?? "Measure centering",
                               systemImage: "square.dashed")
@@ -443,9 +492,7 @@ private struct DraftRow: View {
                             v in Button(v.label) { onVariant(v) }
                         }
                     } label: { menuLabel(draft.variant.label) }
-                    Menu {
-                        ForEach(CardCondition.allCases) { c in Button(c.rawValue) { onCondition(c) } }
-                    } label: { menuLabel(draft.condition.rawValue) }
+                    gradeOrCondition
                     Spacer()
                     Button("File in…", action: onRoute).buttonStyle(.borderedProminent)
                 }
@@ -453,7 +500,26 @@ private struct DraftRow: View {
             }
         }
         .padding(.vertical, 4)
-        .swipeActions { Button("Remove", role: .destructive, action: onRemove) }
+        .swipeActions {
+            Button("Remove", role: .destructive, action: onRemove)
+            Button("Change card", action: onChangeCard).tint(.accentColor)
+        }
+    }
+
+    /// A raw card's condition, set here. A slab's grade takes its place, set in the editor.
+    @ViewBuilder private var gradeOrCondition: some View {
+        if let grade = ShareItems.gradeText(draft.entry()) {
+            Button(action: onEdit) { Text(grade).font(.subheadline) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHint("Opens this scan, where you can change the grade")
+        } else {
+            Menu {
+                ForEach(CardCondition.allCases) { c in Button(c.rawValue) { onCondition(c) } }
+                Divider()
+                Button("Graded…", action: onEdit)
+            } label: { menuLabel(draft.condition.rawValue) }
+        }
     }
 
     /// Menu label as tinted text + a small picker chevron (affordance without a border).
