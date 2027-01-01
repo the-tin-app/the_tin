@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// What the four objects are made of. The only raw colours outside the tin glyph and the eight
-/// covers (DESIGN.md §2): wood, steel, paper and glass have no system colour to stand in for them.
+/// What the four objects are made of. The only raw colours outside the tin glyph and the twelve
+/// paper tones (DESIGN.md §2): wood, steel, paper and glass have no system colour to stand in for them.
 /// The parts that sit on the screen's own background have a darker self for Dark Mode.
 enum ObjectColors {
     static let steel = pair(0xB9BEC6, 0x5A6069)

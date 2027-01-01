@@ -118,7 +118,7 @@ struct DisplayCaseTile: View {
                     .opacity(pocket.isMissing ? 0.3 : 1)
             } else {
                 RoundedRectangle(cornerRadius: corner)
-                    .fill(DividerPalette.color(for: place.id).opacity(pocket.isMissing ? 0.3 : 1))
+                    .fill(place.paper.opacity(pocket.isMissing ? 0.3 : 1))
             }
         } else {
             RoundedRectangle(cornerRadius: corner)

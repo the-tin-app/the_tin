@@ -58,7 +58,7 @@ struct DeckEditSheet: View {
                 populated = true
                 name = deck?.name ?? shared?.name ?? ""
                 box = deck?.deck ?? DeckBox()
-                if deck == nil { box.color = model.decks.count % DividerPalette.colors.count }
+                if deck == nil { box.color = TinColors.choose(beside: model.decks.compactMap(\.tint)) }
             }
         }
     }
@@ -84,22 +84,7 @@ struct DeckEditSheet: View {
 
     @ViewBuilder private var frontSection: some View {
         Section("Front") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(DividerPalette.colors.indices, id: \.self) { i in
-                        Button { box.color = i } label: {
-                            Circle().fill(DividerPalette.colors[i])
-                                .frame(width: 32, height: 32)
-                                .overlay { if box.color == i { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.black.opacity(0.7)) } }
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Self.colorNames[i])
-                        .accessibilityAddTraits(box.color == i ? .isSelected : [])
-                    }
-                }
-            }
+            ColorSwatches(chosen: box.color) { box.color = $0 }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(DeckBox.symbols, id: \.self) { symbol in
@@ -149,8 +134,6 @@ struct DeckEditSheet: View {
         let known = distinct.compactMap { cards[$0] }
         return known.filter { Deck.kind($0) == .pokemon } + known.filter { Deck.kind($0) != .pokemon }
     }
-
-    private static let colorNames = ["Manila", "Sky", "Sage", "Clay", "Plum", "Sand", "Teal", "Rose"]
 
     // MARK: Saving
 

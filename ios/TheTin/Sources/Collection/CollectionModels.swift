@@ -20,6 +20,10 @@ struct CardGroup: Identifiable, Equatable, Codable {
     /// A deck box (`DeckBox`, DECKS.md). nil = not one. Top-level and Optional, so an older build
     /// shows it as an ordinary divider and carries this through sync untouched.
     var deck: DeckBox? = nil
+    /// The color picked for it: an index into `TinColors.names`. nil = nobody picked one, and it gets
+    /// one no other divider has. Top-level and Optional for the same reason as the two above. A deck
+    /// box keeps its color in `deck`.
+    var color: Int? = nil
 }
 
 enum CardCondition: String, CaseIterable, Identifiable, Codable {

@@ -54,27 +54,46 @@ final class TinHomeTests: XCTestCase {
 
     // MARK: Dragging a divider
 
-    private func place(_ x: Double, _ y: Double, count: Int, columns: Int) -> Int {
-        DividerOrder.index(x: x, y: y, width: 300, height: 300, count: count, columns: columns)
+    private func slot(_ y: Double, now: Int, count: Int = 5) -> Int {
+        DividerOrder.slot(at: y, height: Double(count) * 100, count: count, now: now)
     }
 
-    func testAPointInTheGridIsAPlaceInTheOrder() {
-        // Five dividers, two to a row: rows are 100 high and columns 150 wide.
-        XCTAssertEqual(place(10, 10, count: 5, columns: 2), 0)
-        XCTAssertEqual(place(290, 10, count: 5, columns: 2), 1)
-        XCTAssertEqual(place(10, 150, count: 5, columns: 2), 2)
-        XCTAssertEqual(place(10, 290, count: 5, columns: 2), 4)
-        XCTAssertEqual(place(290, 290, count: 5, columns: 2), 4, "the empty corner is the end")
-        // One shelf, and one column.
-        XCTAssertEqual(place(299, 40, count: 3, columns: 3), 2)
-        XCTAssertEqual(place(150, 299, count: 3, columns: 1), 2)
+    func testAPointDownTheTinIsAPlaceInTheOrder() {
+        XCTAssertEqual(slot(50, now: 4), 0)
+        XCTAssertEqual(slot(250, now: 0), 2)
+        XCTAssertEqual(slot(499, now: 0), 4)
+        XCTAssertEqual(slot(-80, now: 3), 0, "above the tin is the first place")
+        XCTAssertEqual(slot(900, now: 3), 4, "below it is the last")
+        XCTAssertEqual(DividerOrder.slot(at: 5, height: 0, count: 5, now: 2), 2, "nothing laid out yet")
     }
 
-    func testAPointOutsideTheGridStaysInTheOrder() {
-        XCTAssertEqual(place(-20, -20, count: 5, columns: 2), 0)
-        XCTAssertEqual(place(900, 900, count: 5, columns: 2), 4)
-        XCTAssertEqual(DividerOrder.index(x: 5, y: 5, width: 0, height: 0, count: 5, columns: 2), 0)
-        XCTAssertEqual(place(5, 5, count: 0, columns: 2), 0)
+    func testAFingerRestingOnTheLineDoesNotSendThemBackAndForth() {
+        var now = 1
+        var changes = 0
+        for y in [195.0, 203, 198, 206, 199, 210, 194, 208] {
+            let next = slot(y, now: now)
+            if next != now { changes += 1; now = next }
+        }
+        XCTAssertEqual(changes, 0)
+        XCTAssertEqual(slot(216, now: 1), 2, "clearly past it does move")
+        XCTAssertEqual(slot(190, now: 2), 2)
+        XCTAssertEqual(slot(184, now: 2), 1)
+    }
+
+    /// The strips are only drawn out of the way while one is held. What you see then has to be the
+    /// order that is saved, for every strip and every place.
+    func testWhatIsDrawnDuringAMoveIsTheOrderThatIsSaved() {
+        for count in [2, 3, 6, 15] {
+            let ids = (0..<count).map(String.init)
+            for from in 0..<count {
+                for to in 0..<count {
+                    let drawn = ids.indices.map { $0 + DividerOrder.shift(at: $0, from: from, to: to) }
+                    XCTAssertEqual(Set(drawn), Set(0..<count), "two strips in one place")
+                    let seen = ids.indices.sorted { drawn[$0] < drawn[$1] }.map { ids[$0] }
+                    XCTAssertEqual(seen, DividerOrder.moving(ids[from], to: to, in: ids))
+                }
+            }
+        }
     }
 
     func testMovingADividerKeepsTheOthersInOrder() {
@@ -103,13 +122,10 @@ final class TinHomeTests: XCTestCase {
 
     /// The finger stays put while the others make room; the order must settle, not flicker.
     func testHoldingStillSettles() {
-        let ids = ["a", "b", "c", "d", "e"]
-        for x in stride(from: 5.0, to: 300, by: 45) {
-            for y in stride(from: 5.0, to: 300, by: 45) {
-                let index = place(x, y, count: ids.count, columns: 2)
-                let once = DividerOrder.moving("c", to: index, in: ids)
-                XCTAssertEqual(DividerOrder.moving("c", to: index, in: once), once)
-                XCTAssertEqual(once.firstIndex(of: "c"), index)
+        for now in 0..<5 {
+            for y in stride(from: 5.0, to: 500, by: 15) {
+                let there = slot(y, now: now)
+                XCTAssertEqual(slot(y, now: there), there)
             }
         }
     }

@@ -13,7 +13,7 @@ struct DeckBox: Codable, Equatable {
     /// Both nil = the box shows just its name.
     var cover: String? = nil
     var symbol: String? = nil
-    /// Index into the eight divider covers; nil = the colour the divider's id picks.
+    /// Index into `TinColors.names`; nil = one no other deck box has.
     var color: Int? = nil
     /// The deck list: what the finished deck should hold, owned or not. A box with a list and no
     /// cards in it is the issue's "imaginary deck box". nil = no list, just the cards in the box.

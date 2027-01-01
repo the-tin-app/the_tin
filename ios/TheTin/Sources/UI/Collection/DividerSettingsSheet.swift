@@ -6,7 +6,7 @@ struct DividerSettingsRequest: Identifiable {
     var id: String { group?.id ?? "new-smart" }
 }
 
-/// A divider's settings: a smart divider's rule, or an ordinary divider's default place.
+/// A divider's settings: its color, and a smart divider's rule or an ordinary divider's default place.
 struct DividerSettingsSheet: View {
     let model: CollectionModel
     let store: CatalogStore
@@ -17,6 +17,8 @@ struct DividerSettingsSheet: View {
     @State private var minValueText = ""
     @State private var defaultPlaceId = ""
     @State private var tag: String?
+    /// nil = nobody has picked one: a new divider gets one no other has.
+    @State private var color: Int?
     @State private var populated = false
 
     private var isSmart: Bool { group?.isSmart ?? true }
@@ -24,6 +26,11 @@ struct DividerSettingsSheet: View {
     var body: some View {
         Form {
             TextField("Name", text: $name)
+            Section {
+                ColorSwatches(chosen: color) { color = $0 }
+            } header: { Text("Color") } footer: {
+                if group == nil { Text("Pick one, or it gets a color no other divider has.") }
+            }
             if isSmart {
                 Section {
                     TextField("Worth at least (USD)", text: $minValueText).keyboardType(.decimalPad)
@@ -69,6 +76,7 @@ struct DividerSettingsSheet: View {
             guard !populated else { return }
             populated = true
             name = group?.name ?? ""
+            color = group?.tint
             rule = group?.rule ?? DividerRule()
             minValueText = AmountText.field(rule.minValueUsd)
             defaultPlaceId = group?.defaultPlaceId ?? ""
@@ -111,10 +119,11 @@ struct DividerSettingsSheet: View {
         Task {
             if var g = group {
                 g.name = trimmed
+                g.tint = color
                 if g.isSmart { g.rule = built; g.ruleTag = tag } else { g.defaultPlaceId = defaultPlaceId.isEmpty ? nil : defaultPlaceId }
                 await model.saveGroup(g)
             } else {
-                _ = await model.createSmartGroup(name: trimmed, rule: built, tag: tag)
+                _ = await model.createSmartGroup(name: trimmed, rule: built, tag: tag, color: color)
             }
             dismiss()
         }
