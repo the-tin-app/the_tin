@@ -60,7 +60,7 @@ struct CardImageView: View {
     }
 
     @ViewBuilder private func loaded(_ card: CardRecord) -> some View {
-        if let image {
+        if let image = image ?? inMemory(card) {
             image.resizable().aspectRatio(contentMode: .fit)
                 .transition(.opacity) // cross-fades in over the placeholder instead of popping
         } else if isLoading {
@@ -75,6 +75,14 @@ struct CardImageView: View {
         } else {
             placeholder(for: card)
         }
+    }
+
+    /// What can be drawn on the first frame, before `load` has run: this art if it's decoded, or the
+    /// list's small copy of it until the large one is here. Without it a card that grows out of a list
+    /// (`CardZoom`) turns into a grey box on the way.
+    private func inMemory(_ card: CardRecord) -> Image? {
+        let urls = [card.imageURL(quality: quality), quality == "high" ? card.imageURL(quality: "low") : nil]
+        return urls.lazy.compactMap { $0.flatMap { Self.decoded.object(forKey: $0 as NSURL) } }.first.map(Image.init(uiImage:))
     }
 
     private func load(_ card: CardRecord) async {

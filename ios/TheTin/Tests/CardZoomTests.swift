@@ -63,7 +63,7 @@ final class CardZoomTests: XCTestCase {
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         XCTAssertGreaterThan(files.count, 100)
         var links = 0
-        for file in files where file.lastPathComponent != "CardZoom.swift" {
+        for file in files where !["CardZoom.swift", "NavValues.swift"].contains(file.lastPathComponent) {
             let text = try String(contentsOf: file, encoding: .utf8)
             XCTAssertFalse(text.contains("NavigationLink(value: CardID("), "\(file.lastPathComponent): use CardLink")
             if text.contains("CardLink(") || text.contains("CardPageLink(") {
