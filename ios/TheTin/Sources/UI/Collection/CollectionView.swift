@@ -430,6 +430,14 @@ final class CollectionModel {
         let entries: [CollectionEntry]
         /// Rows the change CREATED (a stack split into pocket-sized copies), removed on undo.
         var mintedIds: [String] = []
+        /// The changed rows as the change left them, so undo takes back only what it did
+        /// (`UndoRestore`). Empty = `entries` simply go back as they were.
+        var written: [CollectionEntry] = []
+        /// Sealed products removed or changed, as they were; `writtenSealed` as the change left
+        /// them, and `sealedOrder` the ids in the order they stood.
+        var sealed: [SealedEntry] = []
+        var writtenSealed: [SealedEntry] = []
+        var sealedOrder: [String] = []
         /// When this offer lapses. Stamped by `offerUndo`, and carried on the offer rather than
         /// left to the toast so the countdown bar stays HONEST: SwiftUI can tear the toast down
         /// and rebuild it mid-window (the entries stream re-evaluates that subtree right after a
@@ -498,25 +506,17 @@ final class CollectionModel {
         // `allEntries`, NOT `entries`: this hands `replaceAll` the complete file. Built from the
         // sold-filtered list it would rewrite the collection without a single sold row in it —
         // pressing Undo would silently delete your entire sale history.
-        let minted = Set(undone.mintedIds)
-        var restoredEntries = allEntries.filter { !minted.contains($0.id) }
-        for entry in undone.entries {
-            // Overwrite rather than append when the row still exists: deleting a divider "keeping
-            // its cards" leaves them behind with groupId "", and this is what files them back.
-            if let i = restoredEntries.firstIndex(where: { $0.id == entry.id }) {
-                restoredEntries[i] = entry
-            } else {
-                restoredEntries.append(entry)
-            }
-        }
-        // Sealed is passed through UNCHANGED. Undo only ever restores cards and dividers, but
+        let restoredEntries = UndoRestore.entries(allEntries, before: undone.entries, written: undone.written,
+                                                  minted: Set(undone.mintedIds))
         // `replaceAll` rewrites the whole file — omitting sealed here would make pressing Undo on
         // a deleted divider silently destroy every sealed product in the tin. `allSealed`, NOT
         // `sealed`, for the same reason as `allEntries` above: the owned list leaves out opened
-        // and sold boxes, and passing it erased them.
+        // and sold boxes, and passing it erased them. Unchanged unless the undo is of a box.
+        let restoredSealed = UndoRestore.sealed(allSealed, before: undone.sealed, written: undone.writtenSealed,
+                                                order: undone.sealedOrder)
         await write("undo that") {
             try await repository.replaceAll(groups: restoredGroups, entries: restoredEntries,
-                                            sealed: allSealed)
+                                            sealed: restoredSealed)
         }
     }
 
@@ -890,9 +890,18 @@ final class CollectionModel {
         }
         // Write back arrivals (no prior quantity) and absorbers that grew; leave the rest alone.
         let updated = pool.filter { quantityBefore[$0.id] != $0.qty }
-        await write("move the cards") {
+        // As they were: every arrival, and each row already there that took one in.
+        let absorbers = Set(updated.map(\.id)).intersection(quantityBefore.keys)
+        let originals = moving + entries.filter { absorbers.contains($0.id) }
+        let ok = await write("move the cards") {
             try await repository.applyEntryEdits(updated: updated, deletedIds: deletedIds)
         }
+        guard ok else { return }
+        // No name while a divider made for this move is still on its way from the stream.
+        let to = groupId.isEmpty ? " to No divider" : groups.first { $0.id == groupId }.map { " to \($0.name)" } ?? ""
+        let n = moving.cardCount
+        offerUndo(UndoableDelete(message: "Moved \(n) \(n == 1 ? "card" : "cards")\(to)",
+                                 groups: [], entries: originals, written: updated))
     }
 
     /// Set the same facts on many cards in one write — the bulk sibling of `saveEntry`.
@@ -901,11 +910,17 @@ final class CollectionModel {
     /// this is only the write. One `applyEntryEdits` for the whole selection, so forty cards cost
     /// one round trip and one stream notification rather than forty of each.
     func bulkEdit(ids: Set<String>, _ edit: BulkEdit) async {
-        let (updated, deletedIds) = edit.apply(to: entries.filter { ids.contains($0.id) })
+        let originals = entries.filter { ids.contains($0.id) }
+        let (updated, deletedIds) = edit.apply(to: originals)
         guard !updated.isEmpty else { return }
-        await write("edit the cards") {
+        let ok = await write("edit the cards") {
             try await repository.applyEntryEdits(updated: updated, deletedIds: deletedIds)
         }
+        // Nothing to take back when every card already said what the edit says.
+        guard ok, updated != originals else { return }
+        let n = originals.cardCount
+        offerUndo(UndoableDelete(message: "Edited \(n) \(n == 1 ? "card" : "cards")",
+                                 groups: [], entries: originals, written: updated))
     }
 
     // MARK: Sold / traded away
@@ -943,7 +958,8 @@ final class CollectionModel {
         let some = split.rest == nil ? "" : "\(sold.qty) of \(entry.qty) "
         offerUndo(UndoableDelete(message: "Marked \(some)\(cardName(entry.cardId)) as gone",
                                  groups: [], entries: [entry],
-                                 mintedIds: split.rest == nil ? [] : [sold.id]))
+                                 mintedIds: split.rest == nil ? [] : [sold.id],
+                                 written: [split.rest ?? sold]))
     }
 
     /// Put a sold copy back among the cards you own — the sale fell through, or it was a mis-tap.
@@ -1033,9 +1049,28 @@ final class CollectionModel {
         return await write("save the sealed product") { try await repository.addSealed(entry) }
     }
 
-    func deleteSealed(id: String) async {
-        await write("remove the sealed product") { try await repository.deleteSealed(id: id) }
+    /// A save from the edit form. Turning three boxes into one is how a box leaves without being
+    /// sold or opened, so fewer than before can be undone, like a delete.
+    func editSealed(_ entry: SealedEntry) async -> Bool {
+        let before = allSealed.first { $0.id == entry.id }
+        guard await saveSealed(entry) else { return false }
+        if let before, !before.isSold, entry.qty < before.qty {
+            offerUndo(UndoableDelete(message: "Changed \(sealedName(entry)) from \(before.qty) to \(entry.qty)",
+                                     groups: [], entries: [], sealed: [before], writtenSealed: [entry]))
+        }
+        return true
     }
+
+    func deleteSealed(id: String) async {
+        let order = allSealed.map(\.id)
+        let removed = allSealed.first { $0.id == id }
+        let ok = await write("remove the sealed product") { try await repository.deleteSealed(id: id) }
+        guard ok, let removed else { return }
+        offerUndo(UndoableDelete(message: "Removed \(sealedName(removed))",
+                                 groups: [], entries: [], sealed: [removed], sealedOrder: order))
+    }
+
+    private func sealedName(_ entry: SealedEntry) -> String { sealedProduct(entry)?.name ?? "sealed product" }
 
     /// The catalog row behind a sealed entry, or nil when this catalog doesn't carry it (an older
     /// artifact, or a product that has since left the feed). Callers show the raw id rather than
@@ -1570,7 +1605,7 @@ struct CollectionView: View {
             if let product = model.sealedProduct(entry) {
                 NavigationStack {
                     SealedEntryFormView(product: product, existing: entry) {
-                        await model.saveSealed($0)
+                        await model.editSealed($0)
                     }
                 }
             }
