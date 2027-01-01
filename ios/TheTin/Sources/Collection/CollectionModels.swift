@@ -429,6 +429,14 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
         gradingFeeUsd != nil || soldFor != nil || (events ?? []).contains { $0.feeUsd != nil }
     }
 
+    /// What this copy cost in all: the price typed in, plus what it cost to grade. In the copy's own
+    /// currency, which both amounts share. nil with no price (or 0, which every screen reads as
+    /// none): with nothing to compare against, a card's whole value would read as profit.
+    var paidWithGrading: Double? {
+        guard let pricePaid, pricePaid > 0 else { return nil }
+        return pricePaid + (gradingFeeUsd ?? 0)
+    }
+
     /// The currency a new amount on this copy is typed in: the copy's own once it has one (a
     /// record holds one currency for all its amounts), else the display currency.
     func typingCurrency(display: Currency) -> Currency { hasTypedAmount ? currencyValue : display }

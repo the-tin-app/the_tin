@@ -275,4 +275,60 @@ extension PortfolioHistoryTests {
         XCTAssertEqual(last.realised, 0)
         XCTAssertEqual(last.costBasis, 100)
     }
+
+    // MARK: Change vs. paid
+
+    private func today(_ entries: [CollectionEntry], prices usd: [String: Double], rate: Double? = nil) -> PortfolioSeries {
+        let prices = usd.mapValues { PriceRecord(cardId: "", rawUsd: $0, rawEur: nil, psa3: nil, psa7: nil,
+                                                 psa9: $0, psa10: nil, asOf: "2026-07-14") }
+        return PortfolioHistory.series(entries: entries, histories: [:], prices: prices, variantsByCard: [:],
+                                       conditionsByCard: [:], usdPerEur: rate, now: day(14))
+    }
+
+    /// The bug: a $500 card with no price typed in read as $500 of profit.
+    func testACardWithNoPriceTypedIsNotProfit() {
+        let s = today([entry("a", card: "A", qty: 2, paid: 30, added: day(0)), entry("b", card: "B", qty: 3, added: day(0)),
+                       entry("zero", card: "B", paid: 0, added: day(0))], prices: ["A": 20, "B": 500])
+        XCTAssertEqual(s.paid, PaidComparison(cost: 30, worth: 40, owned: 2, ownedTotal: 6))
+        XCTAssertEqual(s.paid.change, 10)
+        XCTAssertEqual(s.paid.coverage?.hasPrefix("Change vs. paid covers 2 of 6 cards. "), true)
+        XCTAssertEqual(s.points.last?.value, 2040, "the chart still counts every card")
+        XCTAssertEqual(s.points.last?.costBasis, 30)
+    }
+
+    func testGradingFeesCountAsPaidAndTheChartIsUnchanged() {
+        var slab = entry("a", card: "A", paid: 100, added: day(0))
+        slab.grade = "psa9"; slab.gradingFeeUsd = 25
+        let s = today([slab], prices: ["A": 120])
+        XCTAssertEqual(s.paid, PaidComparison(cost: 125, fees: 25, worth: 120, owned: 1, ownedTotal: 1))
+        XCTAssertEqual(s.paid.change, -5, "up 20 on the card, down 25 on the grading")
+        XCTAssertNil(s.paid.coverage, "every card is covered, so there is nothing to say")
+        XCTAssertEqual(s.points.last?.costBasis, 100)
+    }
+
+    /// A sale counts at what it brought in. A copy traded away brought in no amount, and one the
+    /// catalog can't price has no value: neither may read as a loss of everything it cost.
+    func testSalesCountAndTradesAndUnpricedCardsAreLeftOut() {
+        let s = today([entry("keep", card: "A", paid: 10, added: day(0)), entry("unpriced", card: "Z", paid: 70, added: day(0)),
+                       sold("sold", card: "A", paid: 50, soldFor: 45, soldAt: day(7), added: day(0)),
+                       sold("traded", card: "A", paid: 90, soldFor: nil, soldAt: day(7), added: day(0))], prices: ["A": 20])
+        XCTAssertEqual(s.paid, PaidComparison(cost: 60, worth: 65, owned: 1, ownedTotal: 2, gone: 1, goneTotal: 2))
+        XCTAssertEqual(s.paid.coverage?.hasPrefix("Change vs. paid covers 1 of 2 cards and 1 of 2 sold or traded. "), true)
+    }
+
+    func testEurosAreConvertedOrLeftOutNeverAddedAsDollars() {
+        var euro = entry("e", card: "A", paid: 40, added: day(0))
+        euro.currency = "EUR"; euro.grade = "psa9"; euro.gradingFeeUsd = 20
+        let dollar = entry("d", card: "A", paid: 10, added: day(0))
+        let without = today([euro, dollar], prices: ["A": 100]).paid
+        XCTAssertEqual(without, PaidComparison(cost: 10, worth: 100, owned: 1, ownedTotal: 2))
+        let with = today([euro, dollar], prices: ["A": 100], rate: 1.25).paid
+        XCTAssertEqual(with, PaidComparison(cost: 85, fees: 25, worth: 200, owned: 2, ownedTotal: 2))
+    }
+
+    func testNothingTypedMeansNothingToCompare() {
+        let s = today([entry("a", card: "A", added: day(0))], prices: ["A": 20])
+        XCTAssertTrue(s.paid.isEmpty)
+        XCTAssertNil(s.paid.coverage)
+    }
 }

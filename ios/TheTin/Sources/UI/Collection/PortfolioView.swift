@@ -96,6 +96,7 @@ struct PortfolioView: View {
                                   currency: display(series).currency,
                                   converted: display(series).converted)
                 statCardRow(series)
+                paidNotes(series)
                 if let note = display(series).note {
                     Text(note).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -190,7 +191,8 @@ struct PortfolioView: View {
     /// Variant B's card row below the chart: what you paid, change vs. paid, coverage — plus what
     /// you've realised once anything has been sold.
     ///
-    /// "Change vs. paid" is `(what you hold + what you got for what you sold) − what you paid`.
+    /// "Change vs. paid" is `(what you hold + what you got for what you sold) − what you paid`,
+    /// over the cards where you typed a price (`PaidComparison`), grading fees included.
     /// All three terms are needed. Comparing only held value against total basis reports a phantom
     /// loss the size of everything you've ever sold; dropping sold cards from both sides instead —
     /// which is what happened when the entries list became sold-filtered — makes a losing sale
@@ -200,15 +202,17 @@ struct PortfolioView: View {
         let pts = sliced(series.points)
         let d = display(series)
         let ctx = model.moneyContext
-        let now = pts.last?.value ?? 0
+        let paid = series.paid
         let basis = pts.last?.costBasis ?? 0
         let realised = pts.last?.realised ?? 0
-        let change = now + realised - basis
         return HStack(spacing: 8) {
-            if basis > 0 {
+            if !paid.isEmpty {
+                statCard(label: "You paid", value: ctx.text(d.money(paid.cost)), tint: .secondary)
+                statCard(label: "Change vs. paid", value: signed(d.money(paid.change)),
+                         tint: paid.change >= 0 ? Color.statusPositive : Color.statusNegative)
+            } else if basis > 0 {
+                // Prices typed in, and nothing yet to hold them against.
                 statCard(label: "You paid", value: ctx.text(d.money(basis)), tint: .secondary)
-                statCard(label: "Change vs. paid", value: signed(d.money(change)),
-                         tint: change >= 0 ? Color.statusPositive : Color.statusNegative)
             }
             // Only once something has actually gone — otherwise it's a row of zero for a thing
             // most people never do.
@@ -217,6 +221,17 @@ struct PortfolioView: View {
                          tint: .secondary)
             }
             statCard(label: "Coverage", value: "\(series.cardsWithHistory) / \(series.totalCards)", tint: .primary)
+        }
+    }
+
+    /// Which cards "Change vs. paid" speaks for, when it isn't all of them, and what was spent on grading.
+    @ViewBuilder private func paidNotes(_ series: PortfolioSeries) -> some View {
+        if let coverage = series.paid.coverage {
+            Text(coverage).font(.footnote).foregroundStyle(.secondary)
+        }
+        if series.paid.fees > 0 {
+            Text("What you paid includes \(model.moneyContext.text(display(series).money(series.paid.fees))) in grading fees.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 

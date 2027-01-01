@@ -773,13 +773,14 @@ struct CardDetailView: View {
     /// than comparing your money against a fallback estimate.
     @ViewBuilder private func paidLine(_ entry: CollectionEntry) -> some View {
         let ctx = MoneyContext.current
-        if let paidAmount = entry.pricePaid, paidAmount > 0, let now = collection?.entryMoney(entry), !hidesPrices {
+        if let paidAmount = entry.paidWithGrading, let now = collection?.entryMoney(entry), !hidesPrices {
             // What you paid, in the display currency (converted if you typed the other one). With
             // no rate the two can be in different currencies: both are shown, with no percentage.
             let paid = ctx.money(paidAmount, entry.currencyValue)
             let change = MoneyMath.change(from: paid, to: now)
+            let graded = (entry.gradingFeeUsd ?? 0) > 0 ? " with grading" : ""
             HStack(spacing: 4) {
-                Text("paid \(ctx.text(paid))")
+                Text("paid \(ctx.text(paid))\(graded)")
                 Image(systemName: "arrow.right").font(.system(size: 8))
                 Text(ctx.text(now))
                 if let change {
@@ -789,7 +790,7 @@ struct CardDetailView: View {
             }
             .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Paid \(ctx.spoken(paid)), now worth \(ctx.spoken(now))"
+            .accessibilityLabel("Paid \(ctx.spoken(paid))\(graded), now worth \(ctx.spoken(now))"
                                 + (change.map { ", \($0 >= 0 ? "up" : "down") \(abs($0).formatted(.percent.precision(.fractionLength(0))))" } ?? ""))
         }
     }

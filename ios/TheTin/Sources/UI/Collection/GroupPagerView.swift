@@ -125,7 +125,7 @@ private struct EntryCardPage: View {
                         } else {
                             Text("No price data").font(.title3).foregroundStyle(.secondary)
                         }
-                        if let paid = entry.pricePaid {
+                        if let paid = entry.paidWithGrading {
                             paidDelta(paid: paid)
                         }
                         if value != nil, let asOf = model.priceAsOf {
@@ -186,10 +186,11 @@ private struct EntryCardPage: View {
             let d = v - paid
             return d.single == nil ? nil : d
         }
+        let graded = (entry.gradingFeeUsd ?? 0) > 0 ? " with grading" : ""
         return HStack(spacing: 6) {
-            Text("paid \(ctx.text(paid))")
+            Text("paid \(ctx.text(paid))\(graded)")
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("paid \(ctx.spoken(paid))")
+                .accessibilityLabel("paid \(ctx.spoken(paid))\(graded)")
             if let delta, let d = delta.single {
                 let magnitude = delta.scaled(by: d.value < 0 ? -1 : 1)
                 HStack(spacing: 2) {

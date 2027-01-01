@@ -26,8 +26,9 @@ struct MarkSoldSheet: View {
     @FocusState private var amountFocused: Bool
 
     private var isStack: Bool { entry.qty > 1 }
-    /// What those copies cost: their share of the row, split the way saving will split it.
-    private var paid: Double? { CopySplit.take(copies, from: entry, newId: "").part.pricePaid }
+    /// What those copies cost, grading included: their share of the row, split the way saving will
+    /// split it.
+    private var paid: Double? { CopySplit.take(copies, from: entry, newId: "").part.paidWithGrading }
     /// The row's market value, for just those copies.
     private var market: Money? { marketValue?.scaled(by: Double(copies) / Double(max(entry.qty, 1))) }
     private var amount: Double? { EntryFormView.parseAmount(amountText) }
@@ -57,10 +58,11 @@ struct MarkSoldSheet: View {
                 // cash figure. The copy is still gone; we just can't say what it realised.
                 Text((copies > 1 ? "The total for all \(copies). " : "") + "Leave the amount empty for a trade or a gift.")
             }
-            if let paid, paid > 0, let amount, amount > 0 {
+            if let paid, let amount, amount > 0 {
                 Section {
                     // Paid and got are both typed in the copy's currency: compared as typed.
-                    LabeledContent("You paid", value: MoneyFormat.plain(paid, currency))
+                    LabeledContent((entry.gradingFeeUsd ?? 0) > 0 ? "You paid, with grading" : "You paid",
+                                   value: MoneyFormat.plain(paid, currency))
                     let change = amount - paid
                     LabeledContent("Realised") {
                         Text("\(change >= 0 ? "+" : "−")\(MoneyFormat.plain(abs(change), currency))")

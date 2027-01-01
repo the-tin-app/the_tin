@@ -26,6 +26,38 @@ struct PortfolioSeries: Equatable {
     var leftOutForRate: Int = 0
     /// Copies in the series that were converted from euros at the rate.
     var convertedCopies: Int = 0
+    /// "Change vs. paid", today. Apart from `points`, whose cost basis stays the prices paid alone.
+    var paid = PaidComparison()
+}
+
+/// What you paid against what it came to, for the cards where both are known.
+///
+/// A card with no price typed in is left out of BOTH sides: counted, its whole value read as profit.
+/// So is a copy traded or given away with no amount, or one the catalog can't price, whose cost
+/// would read as lost. The screen says how many cards are covered instead.
+struct PaidComparison: Equatable {
+    /// Prices and grading fees of the cards covered, in dollars like the rest of the series.
+    var cost = 0.0
+    /// The grading fees inside `cost`.
+    var fees = 0.0
+    /// What those cards are worth today, or sold for.
+    var worth = 0.0
+    /// Cards (Σ qty) covered, of the ones you own and of the ones that are gone.
+    var owned = 0, ownedTotal = 0
+    var gone = 0, goneTotal = 0
+
+    var change: Double { worth - cost }
+    var isEmpty: Bool { owned + gone == 0 }
+
+    /// "Change vs. paid covers 12 of 40 cards and 1 of 3 sold or traded…", or nil when it covers them all.
+    var coverage: String? {
+        guard !isEmpty, owned < ownedTotal || gone < goneTotal else { return nil }
+        var parts: [String] = []
+        if ownedTotal > 0 { parts.append("\(owned) of \(ownedTotal) \(ownedTotal == 1 ? "card" : "cards")") }
+        if goneTotal > 0 { parts.append("\(gone) of \(goneTotal) sold or traded") }
+        return "Change vs. paid covers \(parts.joined(separator: " and ")). "
+            + "A card counts when you typed what you paid and there is a price or a sale to compare it with."
+    }
 }
 
 /// Reconstructs the collection's value over time from per-card weekly `price_history`. Pure —
@@ -144,8 +176,28 @@ enum PortfolioHistory {
             }
             return PortfolioPoint(date: date, value: value, costBasis: basis, realised: realised)
         }
+        // Totals over every row handed in, so a copy waiting for a rate still shows as not covered.
+        var paid = PaidComparison(ownedTotal: allEntries.filter { !$0.isSold }.cardCount,
+                                  goneTotal: allEntries.filter(\.isSold).cardCount)
+        for (i, entry) in entries.enumerated() {
+            guard let cost = entry.paidWithGrading else { continue }
+            let worth: Double?
+            if entry.isSold {
+                worth = entry.soldFor.map { dollars($0, entry) }
+            } else {
+                // The same value the last point of the series holds for it.
+                let history = entry.languageValue == .en ? (trusted[entry.cardId] ?? []) : []
+                let unit = currentUnits[i] ?? rawPrice(history, at: now).map { $0 * scales[i] }
+                worth = unit.map { $0 * Double(entry.qty) }
+            }
+            guard let worth else { continue }
+            paid.cost += dollars(cost, entry)
+            paid.fees += dollars(entry.gradingFeeUsd, entry)
+            paid.worth += worth
+            if entry.isSold { paid.gone += entry.qty } else { paid.owned += entry.qty }
+        }
         return PortfolioSeries(points: points, cardsWithHistory: covered, totalCards: cardIds.count,
-                               leftOutForRate: leftOut, convertedCopies: convertedCopies)
+                               leftOutForRate: leftOut, convertedCopies: convertedCopies, paid: paid)
     }
 
     /// When the entry entered the collection. A future-dated `acquiredAt` (typo) clamps to `addedAt`.
