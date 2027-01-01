@@ -54,7 +54,8 @@ struct ZoomFilmRoot: View {
         let gz = try Data(contentsOf: URL(fileURLWithPath: path)).gzipped()
         let sha = SHA256.hash(data: gz).map { String(format: "%02x", $0) }.joined()
         let manifest = CatalogManifest(version: 1, path: "c.gz", sha256: sha, sizeBytes: gz.count, generatedAt: "2026-12-30T09:00:00.000Z")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = URL.documentsDirectory.appendingPathComponent("film")
+        if ProcessInfo.processInfo.environment["KEEP"] == nil { try? FileManager.default.removeItem(at: dir) }
         let app = AppModel(remote: FilmRemote(manifest, gz), primarySource: .selfHosted, paths: CatalogPaths(directory: dir),
                            skipFirebase: true)
         await app.start()

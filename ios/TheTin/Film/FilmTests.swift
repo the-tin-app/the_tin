@@ -92,51 +92,40 @@ final class FilmTests: XCTestCase {
 
     private func button(_ label: String) { app.buttons[label].firstMatch.tap(); sleep(1) }
 
-    func test1Cards() {
-        launch(); show()
-        drag("Eevees", to: "Trainers", "cards-down")
-        drag("Doubles", to: "Vintage", "cards-up")
-        mark("long-cards-reorder"); button("Reorder dividers")
-        pull("Japanese", to: "Vintage", "cards-pull")
-        drag2("Promos", to: "Japanese", "cards-hold-arranging")
-        mark("long-cards-done"); button("Done")
-        places("done")
-        app.terminate()
-        launch(env: ["KEEP": "1"]); show(); places("after restart"); mark("long-cards-restart"); sleep(3)
-        mark("card-open"); strip("Eevees").tap(); sleep(2)
-    }
-
-    private func drag2(_ a: String, to b: String, _ name: String) {
+    /// Hold, and move before the menu is up.
+    private func carry(_ a: String, to b: String, _ name: String) {
         places("before " + name); mark("long-" + name)
-        strips(a).press(forDuration: 1.0, thenDragTo: strips(b), withVelocity: .slow, thenHoldForDuration: 1)
-        sleep(2); places("settled " + name)
+        strips(a).press(forDuration: 0.6, thenDragTo: strips(b), withVelocity: .slow, thenHoldForDuration: 1)
+        places("just after " + name); sleep(2); places("settled " + name)
     }
 
-    func test2News() {
+    func test1Down() {
+        launch(); show(); app.swipeDown(velocity: .slow); sleep(1)
+        carry("Vintage", to: "Japanese", "cards-down")
+    }
+
+    func test2Up() {
+        launch(); show(); app.swipeDown(velocity: .slow); sleep(1)
+        carry("Doubles", to: "Vintage", "cards-up")
+        app.terminate()
+        launch(env: ["KEEP": "1"]); show(); places("after restart"); mark("x")
+    }
+
+    func test3News() {
         launch(["-tinHomeLayout", "news"]); show()
-        drag("Eevees", to: "Trainers", "news-down")
+        carry("Doubles", to: "Vintage", "news-up")
+    }
+
+    func test4News() {
+        launch(["-tinHomeLayout", "news"]); show()
         button("Reorder dividers")
         pull("Trainers", to: "Vintage", "news-pull")
     }
 
-    func test3Many() {
+    func test5Many() {
         launch(env: ["MANY": "9"]); show()
-        drag("Eevees", to: "Trainers", "many-down")
-        button("Reorder dividers"); app.swipeUp(velocity: .slow); sleep(1)
-        pull("Japanese", to: "Extra 4", "many-pull")
-        mark("long-many-scroll"); app.swipeUp(velocity: .slow); sleep(1); app.swipeDown(velocity: .slow); sleep(1)
-        places("many scrolled")
-        // Divider settings: the color row.
-        button("Done")
-    }
-
-    func test4Color() {
-        launch(); show()
-        strip("Vintage").press(forDuration: 1.2); sleep(1)
-        app.buttons["Divider settings…"].firstMatch.tap(); sleep(1)
-        mark("long-color-sheet"); sleep(2)
-        app.buttons["Moss"].firstMatch.tap(); sleep(1)
-        app.buttons["Save"].firstMatch.tap(); sleep(2)
-        mark("long-color-after"); sleep(3)
+        app.swipeUp(velocity: .slow); sleep(1)
+        button("Reorder dividers"); places("many reorder on")
+        pull("Japanese", to: "Extra 2", "many-pull")
     }
 }

@@ -615,7 +615,7 @@ final class AppModel {
         phase = .launching
 
         // 1. Identity (best-effort: catalog features never depend on it).
-        var repository: CollectionRepository = InMemoryCollectionRepository()
+        var repository: CollectionRepository = ZoomFilmRoot.on ? LocalCollectionRepository() : InMemoryCollectionRepository()
         var wantsRepository: WantsRepository = InMemoryWantsRepository()
         var uid = "local"
         if !skipFirebase {
