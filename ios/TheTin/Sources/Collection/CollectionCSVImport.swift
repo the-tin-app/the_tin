@@ -94,6 +94,11 @@ struct ImportedRow {
     /// `Currency.stored` for pricePaid / soldFor: nil = dollars.
     var currency: String? = nil
     var tags: CardTags? = nil        // The Tin only
+    /// The Tin only: the slab. `grader` is nil for PSA, as the edit form saves it.
+    var grader: String? = nil
+    var gradeLabel: String? = nil
+    var certNumber: String? = nil
+    var gradingFee: Double? = nil
 }
 
 /// One sealed-product row lifted from a CSV, pre-matching.
@@ -351,6 +356,14 @@ enum CSVField {
         }
         return (nil, "Grade: \(s)")
     }
+
+    /// The Tin's `grader` column → what the copy stores: nil for PSA or a blank, as the edit form
+    /// saves it. A grader this build doesn't know is Other, never PSA, whose prices it would take.
+    static func grader(_ s: String?) -> String? {
+        guard let s else { return nil }
+        let company = GradingCompany(rawValue: s.lowercased()) ?? .other
+        return company == .psa ? nil : company.rawValue
+    }
 }
 
 // MARK: - Format table
@@ -373,10 +386,11 @@ struct CSVImportFormat {
 enum CollectionCSVImport {
     /// The Tin's own trailing columns for a record typed in euros: the amounts as typed. nil when
     /// the row was typed in dollars (or the file predates the columns), so the dollar columns hold.
-    static func typedAmounts(_ h: HeaderIndex, _ f: [String]) -> (paid: Double?, sold: Double?)? {
+    static func typedAmounts(_ h: HeaderIndex, _ f: [String]) -> (paid: Double?, sold: Double?, fee: Double?)? {
         guard h.value("amounts_currency", in: f)?.uppercased() == Currency.eur.code else { return nil }
         return (CSVField.money(h.value("price_paid_typed", in: f)),
-                CSVField.money(h.value("sold_for_typed", in: f)))
+                CSVField.money(h.value("sold_for_typed", in: f)),
+                CSVField.money(h.value("grading_fee_typed", in: f)))
     }
 
     static let rowCap = 20_000
@@ -490,12 +504,15 @@ enum CollectionCSVImport {
         let from = [row.acquiredFrom, row.note].compactMap { $0 }.joined(separator: " · ")
         return CollectionEntry(id: UUID().uuidString, cardId: card.id, groupId: "",
                                qty: max(1, row.qty), condition: row.condition, grade: row.grade,
-                               pricePaid: row.pricePaid, acquiredAt: row.acquiredAt,
+                               pricePaid: row.pricePaid, gradingFeeUsd: row.gradingFee,
+                               acquiredAt: row.acquiredAt,
                                acquiredFrom: from.isEmpty ? nil : from,
                                addedAt: row.addedAt ?? now, variant: row.variant,
                                forTrade: row.forTrade ? true : nil,
                                soldAt: row.soldAt, soldFor: row.soldFor,
-                               acquiredVia: row.acquiredVia, language: row.language,
+                               acquiredVia: row.acquiredVia, grader: row.grader,
+                               gradeLabel: row.gradeLabel, certNumber: row.certNumber,
+                               language: row.language,
                                currency: row.currency, tags: row.tags)
     }
 
@@ -591,10 +608,16 @@ enum CollectionCSVImport {
             row.language = h.value("language", in: f).flatMap(CardLanguage.init(importName:))?.stored
             // Absent before 1.0.9: no tags, which is what every copy then had.
             row.tags = CardTags.fromCSV(h.value("tags", in: f))
+            // Absent before 1.0.9 as well: a slab from an older file reads as PSA's, as it always did.
+            row.grader = CSVField.grader(h.value("grader", in: f))
+            row.gradeLabel = h.value("grade_label", in: f)
+            row.certNumber = h.value("cert_number", in: f)
+            row.gradingFee = CSVField.money(h.value("grading_fee", in: f))
             // Amounts typed in euros come back as typed, not as the dollar conversion the price
             // columns hold.
             if let typed = CollectionCSVImport.typedAmounts(h, f) {
                 (row.pricePaid, row.soldFor, row.currency) = (typed.paid, typed.sold, Currency.eur.stored)
+                row.gradingFee = typed.fee
             }
             return .row(row)   // current_value/value_as_of are derived, intentionally ignored
         })

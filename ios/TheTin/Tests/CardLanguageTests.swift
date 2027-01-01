@@ -243,10 +243,10 @@ final class CardLanguageTests: XCTestCase {
                                         prices: ["swsh7-215": price])
         let text = String(decoding: data.dropFirst(3), as: UTF8.self)
         let rows = text.components(separatedBy: "\r\n").filter { !$0.isEmpty }
-        XCTAssertEqual(rows[0].components(separatedBy: ",").suffix(5), ["language", "amounts_currency", "price_paid_typed", "sold_for_typed", "tags"])
-        XCTAssertTrue(rows[1].hasSuffix(",pt,,,,"))
+        XCTAssertEqual(rows[0].components(separatedBy: ",").dropLast(5).suffix(5), ["language", "amounts_currency", "price_paid_typed", "sold_for_typed", "tags"])
+        XCTAssertTrue(rows[1].hasSuffix(",pt,,,,,,,,,"))
         XCTAssertTrue(rows[1].contains(",,,"))        // no dollar current_value for the Portuguese copy
-        XCTAssertTrue(rows[2].hasSuffix(",,,,,"))      // English, dollars: blank
+        XCTAssertTrue(rows[2].hasSuffix(",,,,,,,,,,"))      // English, dollars: blank
         let back = try CollectionCSVImport.importCSV(text, matcher: CardMatcher(store: store))
         XCTAssertEqual(back.entries.map(\.language), ["pt", nil])
     }

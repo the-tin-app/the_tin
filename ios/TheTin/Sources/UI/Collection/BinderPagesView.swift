@@ -1,4 +1,5 @@
 import SwiftUI
+import TipKit
 
 /// What a binder's or a display case's tile opens. Settled when it opens: deleting the case you came
 /// in by must leave you in the room with the others, not turn the screen into a binder's.
@@ -113,10 +114,16 @@ struct BinderPagesView: View {
 
     @ViewBuilder private func pages(_ binder: Place) -> some View {
         let loose = BinderPages.loose(binder, entries: model.entries)
+        let pockets = BinderPages.pockets(binder, entries: model.entries)
         VStack(spacing: 0) {
-            BinderPager(pockets: BinderPages.pockets(binder, entries: model.entries), shape: binder.shape ?? .default,
+            if pockets.contains(where: { $0.copy != nil }) {
+                TipView(PocketTip()).padding(.horizontal)
+            }
+            BinderPager(pockets: pockets, shape: binder.shape ?? .default,
                         color: SavedBinderCover.color(binder), store: store, page: $page,
-                        onTap: { sheet = .pocket($0.index) }) {
+                        // Nothing is kept in a binder that's only in the app.
+                        takeOut: binder.isDigitalOnly ? nil : takeOut,
+                        showPocket: { sheet = .pocket($0.index) }) {
                 // The cover you tapped, swinging open over the pages.
                 SavedBinderCover(binder: binder, store: store, frontOnly: true)
                     .swingsOpen(isOpen, reduceMotion: reduceMotion)
@@ -131,6 +138,10 @@ struct BinderPagesView: View {
                 .padding(.bottom, 10)
             }
         }
+    }
+
+    private func takeOut(_ copy: CollectionEntry) {
+        Task { await model.file(copy, at: PlaceRef(placeId: binderId)) }
     }
 
     @ViewBuilder private func sheetContent(_ sheet: Sheet) -> some View {
@@ -280,7 +291,10 @@ struct BinderPager<Cover: View>: View {
     let color: Color
     let store: CatalogStore
     @Binding var page: Int?
-    var onTap: ((BinderPocket) -> Void)? = nil
+    /// Take a copy recorded in a pocket out of it.
+    var takeOut: ((CollectionEntry) -> Void)? = nil
+    /// What you can do with a pocket (`BinderPocketSheet`). nil = a preview, where pockets do nothing.
+    var showPocket: ((BinderPocket) -> Void)? = nil
     /// Laid over the whole binder: its front cover, while it opens.
     @ViewBuilder let cover: Cover
     /// Catalog records for every pocket, read once and off the main actor.
@@ -341,8 +355,9 @@ struct BinderPager<Cover: View>: View {
                     ForEach(pockets.filter { $0.index / per == p }) { pocket in
                         let cell = BinderPocketCell(pocket: pocket, card: pocket.cardId.flatMap { cards[$0] })
                             .sleeved()
-                        if let onTap {
-                            Button { onTap(pocket) } label: { cell }.buttonStyle(.plain)
+                        if let showPocket {
+                            PocketButton(pocket: pocket, word: "pocket", takeOut: takeOut,
+                                         showPocket: { showPocket(pocket) }) { cell }
                         } else {
                             cell
                         }
@@ -400,6 +415,40 @@ private extension View {
             .overlay(alignment: .top) {
                 Color.white.opacity(0.5).frame(height: 1).padding(.horizontal, 3).allowsHitTesting(false)
             }
+    }
+}
+
+/// A pocket or spot you can tap. One with a card of yours opens the card; an empty one, or one for a
+/// card you still need, opens what you can do with it. For a card you have, that is under a long
+/// press, and in VoiceOver's actions.
+struct PocketButton<Cell: View>: View {
+    let pocket: BinderPocket
+    /// "pocket" or "spot".
+    let word: String
+    var takeOut: ((CollectionEntry) -> Void)?
+    let showPocket: () -> Void
+    @ViewBuilder let cell: Cell
+
+    /// Only a copy recorded as physically here can be taken out.
+    private var filed: CollectionEntry? { pocket.isFiled ? pocket.copy : nil }
+
+    var body: some View {
+        if let copy = pocket.copy {
+            NavigationLink(value: CardID(raw: copy.cardId, highlight: CardHighlight(entry: copy))) { cell }
+                .buttonStyle(.plain)
+                .contextMenu { actions }
+                .accessibilityHint("Opens the card")
+                .accessibilityActions { actions }
+        } else {
+            Button(action: showPocket) { cell }.buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let filed, let takeOut {
+            Button { takeOut(filed) } label: { Label("Take it out of this \(word)", systemImage: "tray.and.arrow.up") }
+        }
+        Button(action: showPocket) { Label("More for this \(word)", systemImage: "ellipsis.circle") }
     }
 }
 

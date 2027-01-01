@@ -45,7 +45,7 @@ final class CollectionCSVTests: XCTestCase {
         // …and sold_at/sold_for/acquired_via blank for a card you still own with no recorded source.
         XCTAssertEqual(out[1],
             "swsh7-215,Rayquaza VMAX,swsh7,Evolving Skies,215,Rare Rainbow,2,holo,NM,psa10," +
-            "300.00,1970-01-02T00:00:00Z,\"trade, local show\",1970-01-01T00:00:00Z,Binder,1010.00,2026-07-13,,,,,,,,,,,,")   // …and language: blank is English; tags: none
+            "300.00,1970-01-02T00:00:00Z,\"trade, local show\",1970-01-01T00:00:00Z,Binder,1010.00,2026-07-13,,,,,,,,,,,,,psa,,,,")   // …and language: blank is English; tags: none; a slab with no grader named is PSA's
     }
 
     /// An export is the whole file, so a copy that has left has to appear in it — with what it
@@ -60,7 +60,7 @@ final class CollectionCSVTests: XCTestCase {
         let data = CollectionCSV.export(entries: [entry], groups: [group],
                                         cards: [card.id: card], sets: [set.id: set],
                                         prices: [card.id: price])
-        XCTAssertTrue(lines(data)[1].hasSuffix(",1970-01-02T00:00:00Z,420.00,,,,,,,,,"), "got \(lines(data)[1])")
+        XCTAssertTrue(lines(data)[1].hasSuffix(",1970-01-02T00:00:00Z,420.00,,,,,,,,,,,,,,"), "got \(lines(data)[1])")
     }
 
     /// The trade flag has to survive "your data is yours": export then re-import must not quietly
@@ -75,7 +75,7 @@ final class CollectionCSVTests: XCTestCase {
                                         cards: [card.id: card], sets: [set.id: set],
                                         prices: [card.id: price])
         // for_trade is followed by the (empty) sold_at/sold_for/acquired_via columns.
-        XCTAssertTrue(lines(data)[1].hasSuffix(",true,,,,,,,,,,,"), "got \(lines(data)[1])")
+        XCTAssertTrue(lines(data)[1].hasSuffix(",true,,,,,,,,,,,,,,,,"), "got \(lines(data)[1])")
     }
 
     func testExportUnknownCardAndUngroupedGoesBlankNotCrash() {
@@ -83,7 +83,7 @@ final class CollectionCSVTests: XCTestCase {
                                     grade: nil, pricePaid: nil, acquiredAt: nil, acquiredFrom: nil,
                                     addedAt: Date(timeIntervalSince1970: 0))
         let data = CollectionCSV.export(entries: [entry], groups: [], cards: [:], sets: [:], prices: [:])
-        XCTAssertEqual(lines(data)[1], "gone-1,,,,,,1,,,,,,,1970-01-01T00:00:00Z,,,,,,,,,,,,,,,")
+        XCTAssertEqual(lines(data)[1], "gone-1,,,,,,1,,,,,,,1970-01-01T00:00:00Z,,,,,,,,,,,,,,,,,,,,")
     }
 
     func testWishlistExport() {
@@ -114,7 +114,7 @@ final class CollectionCSVTests: XCTestCase {
                                         cards: [card.id: card], sets: [set.id: set], prices: [:])
         let row = lines(data)[1]
         // left 55, right 45 → 55/45; top 53, bottom 47 → 53/47. Same rounding as the screen.
-        XCTAssertTrue(row.hasSuffix(",55/45,53/47,,,,,"), "got \(row)")   // then language, the typed-amount columns and tags, blank
+        XCTAssertTrue(row.hasSuffix(",55/45,53/47,,,,,,,,,,"), "got \(row)")   // then language, the typed-amount columns, tags and the slab, blank
         XCTAssertEqual(entry.centering?.summary, "55/45 L-R · 53/47 T-B",
                        "the file and the screen must not disagree by a point")
     }
@@ -140,9 +140,10 @@ final class CollectionCSVTests: XCTestCase {
     /// New columns are appended LAST — third-party importers read this header positionally, so an
     /// inserted column silently shifts every field after it.
     func testNewColumnsAreAppendedNotInserted() {
-        XCTAssertEqual(Array(CollectionCSV.header.suffix(7)), ["centering_lr", "centering_tb", "language",
-                                                             "amounts_currency", "price_paid_typed", "sold_for_typed",
-                                                             "tags"])
+        XCTAssertEqual(Array(CollectionCSV.header.suffix(12)), ["centering_lr", "centering_tb", "language",
+                                                              "amounts_currency", "price_paid_typed", "sold_for_typed",
+                                                              "tags", "grader", "grade_label", "cert_number",
+                                                              "grading_fee", "grading_fee_typed"])
     }
 
     // MARK: Sealed products
@@ -173,7 +174,7 @@ final class CollectionCSVTests: XCTestCase {
         XCTAssertEqual(f[6], "2")                             // qty
         XCTAssertEqual(f[15], "1000.00")                      // current_value: 500 × 2
         XCTAssertEqual(f[20], "bought")
-        XCTAssertEqual(f[f.count - 8], "517898")              // tcgplayer_id, now eighth from last
+        XCTAssertEqual(f[21], "517898")                       // tcgplayer_id
     }
 
     /// A box the catalog no longer prices still exports: quantity and cost basis are the user's
@@ -189,7 +190,7 @@ final class CollectionCSVTests: XCTestCase {
         XCTAssertEqual(f[1], "")            // no name to write
         XCTAssertEqual(f[10], "120.00")     // price_paid survives
         XCTAssertEqual(f[15], "")           // no price ⇒ blank, never $0
-        XCTAssertEqual(f[f.count - 8], "999")
+        XCTAssertEqual(f[21], "999")
     }
 
     func testExportWritesTheAcquisitionSource() throws {
@@ -202,7 +203,7 @@ final class CollectionCSVTests: XCTestCase {
                                              sets: ["swsh7": set],
                                              prices: ["swsh7-215": price]))
         let row = try XCTUnwrap(out.last)
-        XCTAssertTrue(row.hasSuffix(",pulled,,,,,,,,"),
+        XCTAssertTrue(row.hasSuffix(",pulled,,,,,,,,,,,,,"),
                       "source should be followed only by blank tcgplayer_id, centring and language: \(row)")
     }
 

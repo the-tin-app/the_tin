@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Every display case, one under the other in a dark room, starting with the one you tapped. Tap a
-/// spot to see what's in it or put a card there.
+/// card to open it, or an empty spot to put one there.
 struct DisplayCaseRoom: View {
     let model: CollectionModel
     let store: CatalogStore
@@ -113,13 +113,16 @@ private struct RoomCase: View {
     private func filled(_ metrics: CaseMetrics, _ pockets: [BinderPocket]) -> some View {
         GlassCase(name: place.name, metrics: metrics, lit: isOpen || reduceMotion, minWidth: 180) { i in
             if pockets.indices.contains(i) {
-                Button { tap(i) } label: {
+                PocketButton(pocket: pockets[i], word: "spot", takeOut: takeOut, showPocket: { tap(i) }) {
                     BinderPocketCell(pocket: pockets[i], card: pockets[i].cardId.flatMap { cards[$0] },
                                      showsText: false, spot: place.spot(i))
                 }
-                .buttonStyle(.plain)
             }
         }
+    }
+
+    private func takeOut(_ copy: CollectionEntry) {
+        Task { await model.file(copy, at: PlaceRef(placeId: place.id)) }
     }
 
     private func footer(_ pockets: [BinderPocket]) -> some View {

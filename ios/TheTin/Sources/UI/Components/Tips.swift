@@ -108,6 +108,15 @@ struct EditCardTip: Tip {
     var image: Image? { Image(systemName: "pencil") }
 }
 
+/// A tap on a pocket used to open what you can do with it, and now opens the card. The rest moved
+/// under a long press, which nothing on the page shows.
+struct PocketTip: Tip {
+    static let body = "Tap a card to open it. Touch and hold it to take it out or change what belongs there."
+    var title: Text { Text("Cards in pockets") }
+    var message: Text? { Text(Self.body) }
+    var image: Image? { Image(systemName: "hand.tap") }
+}
+
 /// "What does this graph show?" — collapsed under a chart, one short paragraph.
 struct GraphExplainer: View {
     let text: String

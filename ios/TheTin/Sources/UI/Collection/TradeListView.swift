@@ -70,9 +70,9 @@ struct TradeListView: View {
                 // The list you'd already be looking at across a table, so the trade starts from
                 // here rather than from a menu somewhere else in the app.
                 NavigationLink(value: TradeSessionRoute()) {
-                    Label("Start a trade", systemImage: "arrow.left.arrow.right.circle")
+                    Label(tradeLabel, systemImage: "arrow.left.arrow.right.circle")
                 }
-                .accessibilityLabel("Start a trade")
+                .accessibilityLabel(tradeLabel)
             }
         }
         .printSheetFlow($printRequest)
@@ -92,6 +92,10 @@ struct TradeListView: View {
                 }
             }
         }
+    }
+
+    private var tradeLabel: String {
+        UnfinishedTradeStore.shared.trade == nil ? "Start a trade" : "Back to your unfinished trade"
     }
 
     private var header: some View {

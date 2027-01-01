@@ -184,3 +184,142 @@ final class BinderFilingTests: XCTestCase {
         XCTAssertNil(model.groups.first { $0.id == gid }?.defaultPlaceId, "the divider's home is put back too")
     }
 }
+
+/// "Set place" on many ticked cards, and a pocket that holds another card than the record says.
+final class BulkPlaceAndReplaceTests: XCTestCase {
+    private let binder = Place(id: "b1", name: "Binder 1", kind: .binder, shape: BinderShape(rows: 2, cols: 2),
+                               sortOrder: 0, createdAt: .distantPast)
+    private let box = Place(id: "box", name: "Box", kind: .storage, sortOrder: 1, createdAt: .distantPast)
+
+    private func card(_ id: String, _ cardId: String, qty: Int = 1, paid: Double? = nil,
+                      place: PlaceRef? = nil, group: String = "g") -> CollectionEntry {
+        var e = CollectionEntry(id: id, cardId: cardId, groupId: group, qty: qty, condition: "NM", grade: nil,
+                                pricePaid: paid, acquiredAt: nil, acquiredFrom: nil, addedAt: .distantPast)
+        e.place = place
+        return e
+    }
+    private func at(_ page: Int, _ pocket: Int, _ place: String = "b1") -> PlaceRef {
+        PlaceRef(placeId: place, page: page, pocket: pocket)
+    }
+    private func counter() -> () -> String {
+        var n = 0
+        return { n += 1; return "new\(n)" }
+    }
+
+    // MARK: Set place
+
+    func testAPlaceWithoutPocketsIsWhatTheEditFormWouldSave() {
+        let cards = [card("a", "A"), card("s", "S", qty: 3), card("here", "H", place: at(0, 1, "box")),
+                     card("moved", "M", place: at(0, 0))]
+        let plan = BulkPlace.plan(cards, to: box, pockets: true, all: cards)
+        let after = plan.result.applied(to: cards)
+        XCTAssertTrue(after.allSatisfy { $0.place?.placeId == "box" })
+        XCTAssertEqual(after.map(\.qty), [1, 3, 1, 1], "nothing splits without a pocket")
+        XCTAssertEqual(after[2], cards[2], "already there: left alone, spot and all")
+        XCTAssertNil(after[3].place?.pocket)
+        XCTAssertEqual(after[3].events?.last?.fromPlaceId, "b1", "the move is in its history, as from the form")
+        XCTAssertEqual(plan.cardCount, 5)
+    }
+
+    func testClearingThePlace() {
+        let cards = [card("a", "A", place: at(0, 0)), card("b", "B")]
+        let plan = BulkPlace.plan(cards, to: nil, pockets: true, all: cards)
+        XCTAssertEqual(plan.result.changed.map(\.id), ["a"], "a card with no place has nothing to clear")
+        XCTAssertNil(plan.result.changed[0].place)
+    }
+
+    /// Two stacks that differed only in where they were kept are one stack once they're kept together.
+    func testStacksThatBecomeTheSameAreOneStack() {
+        let cards = [card("x", "A", qty: 2), card("y", "A", qty: 3, place: PlaceRef(placeId: "b1"))]
+        let plan = BulkPlace.plan(cards, to: box, pockets: false, all: cards)
+        XCTAssertEqual(plan.result.applied(to: cards).map(\.qty), [5])
+        XCTAssertEqual(plan.result.deleted, ["y"])
+    }
+
+    func testABinderGivesPocketsInOrderAndKeepsPlannedOnesForTheirCard() {
+        var planned = binder
+        // Pocket 1 waits for a card nobody ticked, pocket 3 for one that was.
+        var plan = PocketPlan()
+        plan.place(PlannedCard(cardId: "Z"), at: 1)
+        plan.place(PlannedCard(cardId: "C"), at: 3)
+        planned.plan = plan
+        let all = [card("a", "A"), card("c", "C"), card("s", "S", qty: 2, paid: 9),
+                   card("else", "E", place: at(0, 0, "b2")), card("taken", "T", place: at(0, 0), group: "other")]
+        let ticked = Array(all.dropLast())
+        let out = BulkPlace.plan(ticked, to: planned, pockets: true, all: all, newId: counter())
+        let after = out.result.applied(to: all)
+        func spot(_ cardId: String) -> [Int] {
+            after.filter { $0.cardId == cardId }.compactMap { e in e.place.map { ($0.page ?? 0) * 4 + ($0.pocket ?? -99) } }.sorted()
+        }
+        XCTAssertEqual(spot("A"), [2], "0 is taken and 1 is planned for another card")
+        XCTAssertEqual(spot("C"), [3], "its own pocket")
+        XCTAssertEqual(spot("S"), [4, 5], "one pocket per copy")
+        XCTAssertEqual(spot("E"), [6], "ticked, so it moves from where it was")
+        XCTAssertEqual(after.reduce(0) { $0 + $1.qty }, all.reduce(0) { $0 + $1.qty })
+        XCTAssertEqual(after.compactMap(\.pricePaid).reduce(0, +), 9, accuracy: 0.001)
+    }
+
+    /// A full deck box stays at 60 when its cards are given pockets: splitting a stack adds no card
+    /// and nothing changes divider.
+    func testADeckBoxKeepsItsCount() {
+        let deck = (0..<15).map { card("d\($0)", "card\($0)", qty: 4, group: "deck") }
+        let after = BulkPlace.plan(deck, to: binder, pockets: true, all: deck).result.applied(to: deck)
+        XCTAssertEqual(after.count, 60)
+        XCTAssertEqual(Deck.count(in: "deck", entries: after), Deck.size)
+    }
+
+    @MainActor
+    func testItIsOneWriteThroughTheModel() async throws {
+        let store = try CatalogStore(path: try FixtureCatalog.copyToTemp())
+        defer { try? store.close() }
+        let model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
+        await model.start()
+        func settle(_ done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        _ = await model.savePlace(binder)
+        for e in [card("a", "A"), card("s", "S", qty: 2)] { await model.saveEntry(e) }
+        try await settle { model.allEntries.count == 2 && model.place("b1") != nil }
+        let plan = BulkPlace.plan(model.entries, to: binder, pockets: true, all: model.allEntries)
+        let saved = await model.setPlaces(plan.result)
+        XCTAssertTrue(saved)
+        try await settle { model.allEntries.count == 3 }
+        XCTAssertEqual(model.entries(atPlace: "b1").compactMap { $0.place?.pocket }, [0, 1, 2])
+    }
+
+    // MARK: "B is here now"
+
+    func testTheCardInThePhotoGoesInAndTheOtherComesOut() {
+        let a = card("a", "A", place: at(0, 0)), b = card("b", "B", qty: 2, paid: 6)
+        let r = BinderCheck.replace(a, with: b, at: at(0, 0), newId: counter())
+        let after = r.applied(to: [a, b])
+        XCTAssertEqual(after.first { $0.id == "a" }?.place, PlaceRef(placeId: "b1"), "out of the pocket, still in the binder")
+        XCTAssertEqual(after.filter { $0.place == at(0, 0) }.map(\.cardId), ["B"])
+        XCTAssertEqual(after.first { $0.id == "b" }?.qty, 1)
+        XCTAssertEqual(r.minted, ["new1"])
+        XCTAssertEqual(Set(r.originals.map(\.id)), ["a", "b"], "one undo puts both back")
+    }
+
+    func testACardYouDoNotHaveIsAddedInTheSameChange() {
+        let a = card("a", "A", place: at(0, 0))
+        let r = BinderCheck.replace(a, withNew: card("n", "B"), at: at(0, 0))
+        XCTAssertEqual(r.applied(to: [a]).map(\.place), [PlaceRef(placeId: "b1"), at(0, 0)])
+        XCTAssertEqual(r.minted, ["n"])
+    }
+
+    /// Two cards that changed places: each is recorded where the other is. Adding another copy would
+    /// be wrong, so the one in the other pocket is offered, unless the photo shows it still there.
+    func testACopyInAnotherPocketIsFoundUnlessThePhotoShowsItThere() {
+        let a = card("a", "A", place: at(0, 0)), b = card("b", "B", place: at(0, 1))
+        let far = card("far", "B", place: at(2, 0, "b2"))
+        let rows = [BinderCheckRow(page: 0, pocket: 0, seen: "B", expected: a, result: .mismatch),
+                    BinderCheckRow(page: 0, pocket: 1, seen: "A", expected: b, result: .mismatch)]
+        XCTAssertEqual(BinderCheck.copiesInOtherPockets(of: "B", binder: "b1", rows: rows, entries: [far, a, b]).map(\.id),
+                       ["b", "far"])
+        let r = BinderCheck.replace(a, with: b, at: at(0, 0))
+        XCTAssertEqual(r.applied(to: [a, b]).map(\.place), [PlaceRef(placeId: "b1"), at(0, 0)])
+
+        let seen = [BinderCheckRow(page: 0, pocket: 1, seen: "B", expected: b, result: .match)]
+        XCTAssertEqual(BinderCheck.copiesInOtherPockets(of: "B", binder: "b1", rows: seen, entries: [a, b]).map(\.id), [])
+    }
+}

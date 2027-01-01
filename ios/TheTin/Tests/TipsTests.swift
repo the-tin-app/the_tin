@@ -16,7 +16,7 @@ final class TipsTests: XCTestCase {
         ("grail", GrailTip.body), ("hunting", HuntingTip.body),
         ("watching", WatchingTip.body), ("edit", EditCardTip.body),
         ("centeringScan", CenteringScanTip.body), ("centeringReview", CenteringReviewTip.body),
-        ("centeringLensBow", CenteringLensBowTip.body),
+        ("centeringLensBow", CenteringLensBowTip.body), ("pocket", PocketTip.body),
     ]
 
     /// ⚠️ The scanner measures centering and nothing else — no corners, edges or surface, and no

@@ -60,7 +60,7 @@ struct TradeMatchView: View {
                         Label("Start a trade with these", systemImage: "arrow.left.arrow.right")
                     }
                 } footer: {
-                    Text("Puts one copy of each match on the table, priced. Adjust before you agree. Nothing here is saved or sent.")
+                    Text("Puts one copy of each match on the table, priced. Adjust before you agree. Nothing is sent.")
                 }
             }
         }

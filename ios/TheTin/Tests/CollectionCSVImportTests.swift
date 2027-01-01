@@ -238,6 +238,93 @@ final class CSVImportCoreTests: XCTestCase {
         XCTAssertEqual(e.pricePaid, 300)
     }
 
+    // MARK: What's on the slab
+
+    /// Three graders with their own words for a 10, one of them paid for in euros, plus a PSA slab
+    /// saved before graders were recorded.
+    private func slabs() -> [CollectionEntry] {
+        func slab(_ id: String, _ grade: String, _ grader: String?, _ label: String?, _ cert: String?,
+                  fee: Double?, paid: Double? = nil, currency: Currency = .usd) -> CollectionEntry {
+            CollectionEntry(id: id, cardId: "swsh7-215", groupId: "", qty: 1, condition: nil, grade: grade,
+                            pricePaid: paid, gradingFeeUsd: fee, acquiredAt: nil, acquiredFrom: nil,
+                            addedAt: Date(timeIntervalSince1970: 0), variant: "holo", grader: grader,
+                            gradeLabel: label, certNumber: cert, currency: currency.stored)
+        }
+        return [slab("cgc", "psa10", "cgc", "Pristine 10", "0042-118, A", fee: 25.5, paid: 1234.56),
+                slab("bgs", "psa9", "bgs", "9.5", "0011223344", fee: nil),
+                slab("tag", "psa10", "tag", "Pristine 10 \u{00B7} 994", "T1234", fee: 19.99, paid: 1200.5, currency: .eur),
+                slab("fee", "psa8", "ace", nil, nil, fee: 15, currency: .eur),
+                slab("psa", "psa10", nil, nil, nil, fee: nil)]
+    }
+
+    private func exported(_ entries: [CollectionEntry], usdPerEur: Double? = 1.1) throws -> String {
+        let store = try FixtureCatalog.make()
+        let cards = Dictionary(uniqueKeysWithValues: try store.cards(ids: ["swsh7-215"]).map { ($0.id, $0) })
+        let sets = Dictionary(uniqueKeysWithValues: try store.sets().map { ($0.id, $0) })
+        return String(decoding: CollectionCSV.export(entries: entries, groups: [], cards: cards, sets: sets,
+                                                     prices: [:], usdPerEur: usdPerEur), as: UTF8.self)
+    }
+
+    /// A CGC 10 used to come back as a PSA 10, at a PSA 10's price.
+    func testTinRoundTripKeepsTheSlab() throws {
+        // With no rate the dollar columns of a euro copy are blank; what was typed still comes back.
+        for rate in [1.1, nil] as [Double?] {
+            let result = try CollectionCSVImport.importCSV(try exported(slabs(), usdPerEur: rate), matcher: matcher)
+            XCTAssertTrue(result.skipped.isEmpty)
+            XCTAssertEqual(result.entries.count, slabs().count)
+            for (back, original) in zip(result.entries, slabs()) {
+                var same = back
+                (same.id, same.groupId) = (original.id, original.groupId)
+                XCTAssertEqual(same, original)
+            }
+        }
+    }
+
+    func testExportNamesTheGraderAndWritesAmountsTheSameInEveryLanguage() throws {
+        var records = CSVRecordIterator(try exported(slabs()))
+        let header = HeaderIndex(try XCTUnwrap(records.next()))
+        var rows: [[String]] = []
+        while let r = records.next() { rows.append(r) }
+        func column(_ name: String) -> [String?] { rows.map { header.value(name, in: $0) } }
+        XCTAssertEqual(column("grader"), ["cgc", "bgs", "tag", "ace", "psa"])
+        XCTAssertEqual(column("grading_fee"), ["25.50", nil, "21.99", "16.50", nil])
+        XCTAssertEqual(column("grading_fee_typed"), [nil, nil, "19.99", "15.00", nil])
+        XCTAssertEqual(column("amounts_currency"), [nil, nil, "EUR", "EUR", nil])
+    }
+
+    /// An app before these columns looks its own up by name and never at one it doesn't know. To
+    /// that app the new file is the old file with five strangers at the end, so the same rows must
+    /// come in as if the strangers weren't there.
+    func testAnAppThatDoesNotKnowTheSlabColumnsReadsTheFileAsBefore() throws {
+        var records = CSVRecordIterator(try exported(slabs()))
+        var strangers: [[String]] = [], cut: [[String]] = []
+        while let r = records.next() {
+            strangers.append(strangers.isEmpty ? r.dropLast(5) + (1...5).map { "unknown_\($0)" } : r)
+            cut.append(Array(r.dropLast(5)))
+        }
+        let now = Date(timeIntervalSince1970: 0)
+        let read = try [strangers, cut].map {
+            try CollectionCSVImport.importCSV(CollectionCSV.write($0), matcher: matcher, now: now)
+        }
+        for result in read {
+            XCTAssertEqual(result.formatName, "The Tin")
+            XCTAssertTrue(result.skipped.isEmpty)
+            XCTAssertEqual(result.entries.map(\.grade), slabs().map(\.grade))
+            XCTAssertEqual(result.entries.map(\.pricePaid), slabs().map(\.pricePaid))
+            // An older file says nothing about the slab, and reads as it always did.
+            XCTAssertTrue(result.entries.allSatisfy {
+                $0.grader == nil && $0.gradeLabel == nil && $0.certNumber == nil && $0.gradingFeeUsd == nil
+            })
+        }
+    }
+
+    func testAGraderTypedByHandIsRead() {
+        XCTAssertEqual(CSVField.grader("CGC"), "cgc")
+        XCTAssertNil(CSVField.grader("PSA"))
+        XCTAssertNil(CSVField.grader(nil))
+        XCTAssertEqual(CSVField.grader("Somebody New"), "other", "never PSA, whose prices it would take")
+    }
+
     /// The round trip the importer used to apologise for. Export a sealed product, feed the bytes
     /// straight back, and quantity, cost basis, provenance and sold state all survive — matched by
     /// `tcgplayer_id`, so it's exact rather than a name guess.
