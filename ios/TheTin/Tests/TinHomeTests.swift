@@ -86,6 +86,21 @@ final class TinHomeTests: XCTestCase {
         XCTAssertEqual(DividerOrder.moving("gone", to: 1, in: ids), ids)
     }
 
+    func testMovingOnePlaceStopsAtTheEnds() {
+        let ids = ["a", "b", "c"]
+        XCTAssertEqual(DividerOrder.stepping("b", .up, in: ids), ["b", "a", "c"])
+        XCTAssertEqual(DividerOrder.stepping("b", .down, in: ids), ["a", "c", "b"])
+        XCTAssertNil(DividerOrder.stepping("a", .up, in: ids))
+        XCTAssertNil(DividerOrder.stepping("c", .down, in: ids))
+        XCTAssertNil(DividerOrder.stepping("gone", .up, in: ids))
+        XCTAssertNil(DividerOrder.stepping("a", .down, in: ["a"]), "nowhere to go")
+    }
+
+    func testTheNewPlaceIsSaidOutLoud() {
+        XCTAssertEqual(DividerOrder.spoken("Trainers", .up, id: "b", in: ["b", "a", "c"]), "Trainers moved up, now 1 of 3.")
+        XCTAssertEqual(DividerOrder.spoken("Trainers", .down, id: "b", in: ["a", "c", "b"]), "Trainers moved down, now 3 of 3.")
+    }
+
     /// The finger stays put while the others make room; the order must settle, not flicker.
     func testHoldingStillSettles() {
         let ids = ["a", "b", "c", "d", "e"]

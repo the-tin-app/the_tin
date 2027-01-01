@@ -15,4 +15,14 @@ final class CatalogActivityTests: XCTestCase {
         XCTAssertTrue(lines.first!.hasSuffix("event \(CatalogActivity.cap + 10)"))
         XCTAssertTrue(lines.last!.hasSuffix("event 11"))
     }
+
+    /// Settings drew the spare server as a green "Backup", a few rows above where anyone would look
+    /// for their own iCloud Backup.
+    func testNoServerIsCalledABackup() {
+        for server in CardDataServer.allCases {
+            XCTAssertFalse(server.rawValue.lowercased().contains("backup"), server.rawValue)
+            XCTAssertFalse(server.short.lowercased().contains("backup"), server.short)
+        }
+        XCTAssertNotEqual(CardDataServer.main.short, CardDataServer.spare.short)
+    }
 }

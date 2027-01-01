@@ -238,7 +238,8 @@ Dividers adds a card or makes the first of each, and the More menu lists every s
 **Hold one thing, lift one thing.** Holding a divider opens its menu; holding and dragging moves
 it, as on the Home Screen (`DividerGrid`). The tab is a `ScrollView`, never a `List`: a List lifts
 the whole row, so holding one divider lit up its neighbour. Order, rename and delete also live in
-`ArrangeDividersSheet`, behind the toolbar's arrows, for anyone who can't or won't drag.
+`ArrangeDividersSheet`, behind the toolbar's arrows, for anyone who can't or won't drag. Move up and
+Move down are in a divider's menu in both places.
 
 **Screens grow out of what you tapped.** Tiles, dividers, shelves and cards on the tab open with
 the system's zoom transition (`TinZoom`, iOS 18 and later). It's stock motion that says where you
@@ -379,6 +380,9 @@ where nothing reads it.
   broad color to the eight group covers. Material colors stay inside the four objects.
 - **Do** honor Dynamic Type, VoiceOver labels, and Reduce Motion in every new view —
   the tin loading view is the reference implementation.
+- **Do** build a card row's end with `RowWithTrailing`, and its name with `rowName(lines:)`: beside
+  each other as designed, and at the accessibility text sizes the whole name with the price under it
+  on one line. An amount is never broken over two lines.
 - **Do** design Dark Mode and Light Mode together; semantic colors make this free —
   keep it that way.
 

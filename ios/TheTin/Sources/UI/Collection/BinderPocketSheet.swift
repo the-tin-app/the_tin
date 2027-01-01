@@ -239,20 +239,22 @@ struct BinderCardPicker: View {
         let card = try? store.card(id: copy.cardId)
         return HStack(spacing: 12) {
             CardImageView(card: card, quality: "low").frame(width: 44)
-            Text(card?.name ?? copy.cardId).lineLimit(1)
-            if copy.qty > 1 { Text("×\(copy.qty)").foregroundStyle(.secondary) }
-            Spacer()
-            Button("Put here") {
-                let at = index
-                var result = FilingResult()
-                BinderCheck.file(copy, at: PlaceRef(placeId: place.id, page: 0, pocket: at), into: &result)
-                Task {
-                    guard await model.applyFiling(result, message: "Placed \(card?.name ?? "the card") in \(place.name)")
-                    else { return }
-                    advance(in: place, from: at)
+            RowWithTrailing {
+                Text(card?.name ?? copy.cardId).rowName(lines: 1)
+                if copy.qty > 1 { Text("×\(copy.qty)").foregroundStyle(.secondary) }
+            } trailing: {
+                Button("Put here") {
+                    let at = index
+                    var result = FilingResult()
+                    BinderCheck.file(copy, at: PlaceRef(placeId: place.id, page: 0, pocket: at), into: &result)
+                    Task {
+                        guard await model.applyFiling(result, message: "Placed \(card?.name ?? "the card") in \(place.name)")
+                        else { return }
+                        advance(in: place, from: at)
+                    }
                 }
+                .buttonStyle(.borderedProminent).controlSize(.small)
             }
-            .buttonStyle(.borderedProminent).controlSize(.small)
         }
     }
 }
@@ -273,13 +275,15 @@ struct CatalogCardSearch<Top: View, Actions: View>: View {
             ForEach(results) { card in
                 HStack(spacing: 12) {
                     CardImageView(card: card, quality: "low").frame(width: 44)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(card.name).lineLimit(1)
-                        Text([captions[card.setId], "#\(card.number)"].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    RowWithTrailing {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(card.name).rowName(lines: 1)
+                            Text([captions[card.setId], "#\(card.number)"].compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    } trailing: {
+                        actions(card)
                     }
-                    Spacer()
-                    actions(card)
                 }
             }
         }

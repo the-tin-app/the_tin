@@ -150,18 +150,20 @@ struct CardTopRow: View {
         HStack(alignment: .center, spacing: 14) {
             Color.clear.frame(width: artWidth, height: 60)
             HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(card?.name ?? entry.cardId).lineLimit(2)
-                    Text(CollectionEntryRow.details(entry)).font(.caption).foregroundStyle(.secondary)
-                    if let from = entry.acquiredFrom, !from.isEmpty {
-                        Text("from \(from)").font(.caption2).foregroundStyle(.tertiary)
+                RowWithTrailing(minGap: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(card?.name ?? entry.cardId).rowName(lines: 2)
+                        Text(CollectionEntryRow.details(entry)).font(.caption).foregroundStyle(.secondary)
+                        if let from = entry.acquiredFrom, !from.isEmpty {
+                            Text("from \(from)").font(.caption2).foregroundStyle(.tertiary)
+                        }
+                        TagLine(tags: entry.tagNames)
                     }
-                    TagLine(tags: entry.tagNames)
-                }
-                Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 2) {
-                    CopyPriceLabel(language: entry.languageValue, value: value, hidesNoData: false)
-                    DeltaBadge(record: delta)
+                } trailing: {
+                    TrailingColumn {
+                        CopyPriceLabel(language: entry.languageValue, value: value, hidesNoData: false)
+                        DeltaBadge(record: delta)
+                    }
                 }
             }
             .padding(.vertical, 8)

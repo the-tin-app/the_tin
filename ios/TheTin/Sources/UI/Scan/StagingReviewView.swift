@@ -425,20 +425,24 @@ private struct DraftRow: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(title).font(.headline)
-                    if draft.qty > 1 {
-                        Text("×\(draft.qty)").font(.subheadline).monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("\(draft.qty) copies")
+                    RowWithTrailing {
+                        HStack {
+                            Text(title).font(.headline)
+                            if draft.qty > 1 {
+                                Text("×\(draft.qty)").font(.subheadline).monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("\(draft.qty) copies")
+                            }
+                        }
+                    } trailing: {
+                        if hidesPrices {
+                            EmptyView()
+                        } else if draft.languageValue != .en {
+                            CopyPriceLabel(language: draft.languageValue, value: value)
+                        } else if let value {
+                            MoneyText(money: value).foregroundStyle(.secondary)
+                        } else { Text("—").foregroundStyle(.secondary) }
                     }
-                    Spacer()
-                    if hidesPrices {
-                        EmptyView()
-                    } else if draft.languageValue != .en {
-                        CopyPriceLabel(language: draft.languageValue, value: value)
-                    } else if let value {
-                        MoneyText(money: value).foregroundStyle(.secondary)
-                    } else { Text("—").foregroundStyle(.secondary) }
                 }
                 // Which printing of the name this is, so a wrong one can be spotted without the art.
                 HStack(alignment: .firstTextBaseline, spacing: 10) {

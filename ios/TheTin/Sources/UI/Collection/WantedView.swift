@@ -162,24 +162,15 @@ fileprivate final class SetGoalCatalog {
 /// One chased set: cover art, how far in you are, and what the rest costs.
 private struct SetGoalRow: View {
     let progress: SetGoalProgress
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(progress.set.name).font(.headline).lineLimit(1)
+                Text(progress.set.name).font(.headline).rowName(lines: 1)
                 ProgressView(value: Double(progress.owned), total: Double(max(progress.total, 1)))
-                HStack(spacing: 6) {
-                    Text("\(progress.owned)/\(progress.total)")
-                        .monospacedDigit()
-                    if progress.isComplete {
-                        Text("· complete").foregroundStyle(Color.statusPositive)
-                    } else {
-                        Text("· ^[\(progress.remaining) card](inflect: true) left")
-                        if progress.gapValue > 0 {
-                            Text("· \(MoneyContext.current.usdText(progress.gapValue, fraction: 0))")
-                                .monospacedDigit()
-                        }
-                    }
+                Group {
+                    if typeSize.isAccessibilitySize { factLines } else { facts }
                 }
                 .font(.caption).foregroundStyle(.secondary)
                 // The gap price only covers cards the catalog prices; saying so stops the number
@@ -195,5 +186,38 @@ private struct SetGoalRow: View {
         .accessibilityLabel(progress.isComplete
             ? "\(progress.set.name), complete"
             : "\(progress.set.name), \(progress.owned) of \(progress.total), \(progress.remaining) left")
+    }
+
+    private var facts: some View {
+        HStack(spacing: 6) {
+            Text("\(progress.owned)/\(progress.total)")
+                .monospacedDigit()
+            if progress.isComplete {
+                Text("· complete").foregroundStyle(Color.statusPositive)
+            } else {
+                Text("· ^[\(progress.remaining) card](inflect: true) left")
+                if progress.gapValue > 0 {
+                    Text("· \(MoneyContext.current.usdText(progress.gapValue, fraction: 0))")
+                        .monospacedDigit()
+                }
+            }
+        }
+    }
+
+    /// The same, one under the other, for text too large to fit them on a line.
+    private var factLines: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(progress.owned)/\(progress.total)")
+                .monospacedDigit().wholeAmount()
+            if progress.isComplete {
+                Text("Complete").foregroundStyle(Color.statusPositive)
+            } else {
+                Text("^[\(progress.remaining) card](inflect: true) left")
+                if progress.gapValue > 0 {
+                    Text(MoneyContext.current.usdText(progress.gapValue, fraction: 0))
+                        .monospacedDigit().wholeAmount()
+                }
+            }
+        }
     }
 }

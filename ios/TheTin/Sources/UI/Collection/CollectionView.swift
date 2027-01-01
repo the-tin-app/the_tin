@@ -575,6 +575,17 @@ final class CollectionModel {
         await write("reorder the dividers") { try await repository.reorderGroups(orderedIds: ids) }
     }
 
+    func canMoveDivider(_ group: CardGroup, _ step: DividerOrder.Step) -> Bool {
+        DividerOrder.stepping(group.id, step, in: dividers.map(\.id)) != nil
+    }
+
+    /// The same move as dragging it past one neighbour, saved the same way.
+    func moveDivider(_ group: CardGroup, _ step: DividerOrder.Step) async {
+        guard let ids = DividerOrder.stepping(group.id, step, in: dividers.map(\.id)) else { return }
+        let ok = await write("reorder the dividers") { try await repository.reorderGroups(orderedIds: ids) }
+        if ok { SpokenAloud.say(DividerOrder.spoken(group.name, step, id: group.id, in: ids)) }
+    }
+
     /// A new card filed behind a divider that names a place goes there (opt-in per divider).
     func homePlace(behind groupId: String) -> PlaceRef? {
         guard let placeId = groups.first(where: { $0.id == groupId })?.defaultPlaceId,
@@ -2087,6 +2098,7 @@ struct CollectionView: View {
         .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 8))
         .contextMenu { dividerMenu(group, entries) }
         .modifier(DividerAccessibility(actions: spokenActions(group, entries)))
+        .dividerMoveActions(model: model, group: group)
         .tinZoomSource(.divider(group.id), cornerRadius: 8)
     }
 
@@ -2098,6 +2110,7 @@ struct CollectionView: View {
         Button { renamingGroup = group } label: { Label("Rename", systemImage: "pencil") }
         Button { dividerSettings = DividerSettingsRequest(group: group) }
             label: { Label(group.isSmart ? "Edit rule…" : "Divider settings…", systemImage: "slider.horizontal.3") }
+        DividerMoveButtons(model: model, group: group)
         Button { binderFill = BinderFillRequest(group: group) }
             label: { Label("Put these cards in a binder…", systemImage: "book.closed") }
             .disabled(entries.isEmpty)

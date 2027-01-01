@@ -539,28 +539,32 @@ private struct BinderRowView: View {
         HStack(spacing: 10) {
             CardImageView(card: row.card, quality: "low").frame(width: 34)
                 .opacity(row.confirmed ? 1 : 0.45)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.name).lineLimit(1)
-                Text(row.setName.map { "\(row.position) · \($0)" } ?? row.position)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                if !row.confirmed {
-                    // Says "probably" out loud. This row is pass A's guess, and the whole reason it is a
-                    // guess is that pass A has no separation, OCR or twin check behind it.
-                    Text(row.onWishlist ? "Probably on your wishlist — tap to confirm"
-                                        : "Not confirmed — tap to confirm")
-                        .font(.caption2).foregroundStyle(Color.statusWishlist)
-                } else if row.onWishlist {
-                    Text("On your wishlist").font(.caption2)
-                        .foregroundStyle(Color.statusWishlist)
-                } else if row.owned {
-                    Text("Already in your tin").font(.caption2).foregroundStyle(.secondary)
+            RowWithTrailing(minGap: 8) { words } trailing: {
+                if let price = row.priceUsd, !hidesPrices {
+                    Text(MoneyContext.current.usdText(price)).monospacedDigit()
                 }
-            }
-            Spacer(minLength: 8)
-            if let price = row.priceUsd, !hidesPrices {
-                Text(MoneyContext.current.usdText(price)).monospacedDigit()
             }
         }
         .contentShape(Rectangle())
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(row.name).rowName(lines: 1)
+            Text(row.setName.map { "\(row.position) · \($0)" } ?? row.position)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if !row.confirmed {
+                // Says "probably" out loud. This row is pass A's guess, and the whole reason it is a
+                // guess is that pass A has no separation, OCR or twin check behind it.
+                Text(row.onWishlist ? "Probably on your wishlist — tap to confirm"
+                                    : "Not confirmed — tap to confirm")
+                    .font(.caption2).foregroundStyle(Color.statusWishlist)
+            } else if row.onWishlist {
+                Text("On your wishlist").font(.caption2)
+                    .foregroundStyle(Color.statusWishlist)
+            } else if row.owned {
+                Text("Already in your tin").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
     }
 }

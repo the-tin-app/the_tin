@@ -429,7 +429,7 @@ final class AppModelTests: XCTestCase {
         guard case .failed(let msg) = model.tierChange else {
             return XCTFail("expected .failed, got \(model.tierChange)")
         }
-        XCTAssertTrue(msg.contains("backup source"), msg)
+        XCTAssertTrue(msg.contains("spare price server"), msg)
     }
 
     // MARK: - R2 backup source labelling (Task 7)

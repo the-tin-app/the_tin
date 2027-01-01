@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Order, rename and delete dividers, all in one list. On the Tin tab a long press does all three,
-/// but it is easy to miss and dragging needs a steady hand, so this is the way that can be seen.
+/// but it is easy to miss and dragging needs a steady hand, so this is the way that can be seen. Each
+/// row's menu also moves its divider a place at a time, for anyone who can't drag at all.
 struct ArrangeDividersSheet: View {
     let model: CollectionModel
     @Environment(\.dismiss) private var dismiss
@@ -25,7 +26,7 @@ struct ArrangeDividersSheet: View {
                             Task { await model.reorderGroups(ids: ids) }
                         }
                 } footer: {
-                    Text("Drag a divider to move it.")
+                    Text("Drag a divider to move it, or use Move up and Move down in its menu.")
                 }
             }
             .environment(\.editMode, .constant(.active))
@@ -50,24 +51,61 @@ struct ArrangeDividersSheet: View {
                 Text("\(n) \(n == 1 ? "card" : "cards")").font(.caption).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
+            .dividerMoveActions(model: model, group: group)
             Spacer()
             Menu {
+                DividerMoveButtons(model: model, group: group)
                 Button { renaming = group } label: { Label("Rename", systemImage: "pencil") }
                 Button(role: .destructive) { deleting = group } label: { Label("Delete divider", systemImage: "trash") }
             } label: {
                 Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Rename or delete \(group.name)")
+            .accessibilityLabel("Move, rename or delete \(group.name)")
         }
     }
 }
 
+/// Move up and Move down, for a divider's menu. Grayed out at the ends, so the two stay put.
+struct DividerMoveButtons: View {
+    let model: CollectionModel
+    let group: CardGroup
+
+    var body: some View {
+        Button { Task { await model.moveDivider(group, .up) } } label: { Label("Move up", systemImage: "arrow.up") }
+            .disabled(!model.canMoveDivider(group, .up))
+        Button { Task { await model.moveDivider(group, .down) } } label: { Label("Move down", systemImage: "arrow.down") }
+            .disabled(!model.canMoveDivider(group, .down))
+    }
+}
+
 extension View {
+    /// The same two as VoiceOver actions on the divider itself. An action can't be grayed out, so at
+    /// either end the one that would do nothing isn't offered.
+    func dividerMoveActions(model: CollectionModel, group: CardGroup) -> some View {
+        modifier(DividerMoveActions(model: model, group: group))
+    }
+
     /// Rename and delete for a divider, asked the same way wherever they are offered.
     func dividerAlerts(model: CollectionModel, renaming: Binding<CardGroup?>,
                        deleting: Binding<CardGroup?>) -> some View {
         modifier(DividerAlerts(model: model, renaming: renaming, deleting: deleting))
+    }
+}
+
+private struct DividerMoveActions: ViewModifier {
+    let model: CollectionModel
+    let group: CardGroup
+
+    func body(content: Content) -> some View {
+        content.accessibilityActions {
+            if model.canMoveDivider(group, .up) {
+                Button("Move up") { Task { await model.moveDivider(group, .up) } }
+            }
+            if model.canMoveDivider(group, .down) {
+                Button("Move down") { Task { await model.moveDivider(group, .down) } }
+            }
+        }
     }
 }
 

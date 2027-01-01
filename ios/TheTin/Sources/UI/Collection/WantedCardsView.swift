@@ -399,27 +399,29 @@ private struct WishlistRow: View {
     var body: some View {
         HStack(spacing: 12) {
             CardImageView(card: card, quality: "low").frame(width: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(card.name).lineLimit(1)
-                    priorityDot
-                    noteGlyph
-                }
-                if owned > 0 {
-                    Text("\(Image(systemName: "checkmark.circle.fill")) In your tin\(owned > 1 ? " ×\(owned)" : "")")
-                        .font(.caption2).foregroundStyle(Color.statusPositive)
-                        .lineLimit(1)
-                }
-                if inCollectedSet {
-                    Text("In a set you collect")
-                        .font(.caption2).foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            priceLabel
+            RowWithTrailing(minGap: 8) { words } trailing: { priceLabel }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(card.name).rowName(lines: 1)
+                priorityDot
+                noteGlyph
+            }
+            if owned > 0 {
+                Text("\(Image(systemName: "checkmark.circle.fill")) In your tin\(owned > 1 ? " ×\(owned)" : "")")
+                    .font(.caption2).foregroundStyle(Color.statusPositive)
+                    .rowName(lines: 1)
+            }
+            if inCollectedSet {
+                Text("In a set you collect")
+                    .font(.caption2).foregroundStyle(.tertiary)
+                    .rowName(lines: 1)
+            }
+        }
     }
 
     @ViewBuilder private var priorityDot: some View {

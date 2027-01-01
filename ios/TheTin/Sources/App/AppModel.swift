@@ -529,7 +529,7 @@ final class AppModel {
         onSize: (@MainActor @Sendable (Int) -> Void)? = nil,
         onProgress: (@MainActor @Sendable (Double) -> Void)? = nil
     ) async throws -> CatalogUpdateOutcome {
-        let primaryName = primarySource == .selfHosted ? "self-hosted" : "backup"
+        let primaryName = (primarySource == .selfHosted ? CardDataServer.main : .spare).short
         do {
             let outcome = try await CatalogUpdater(remote: remote, paths: paths)
                 .ensureLatest(onSize: onSize, onProgress: onProgress)
@@ -542,7 +542,7 @@ final class AppModel {
         } catch {
             guard let fallbackRemote else {
                 Self.catalogLog.error("catalog: primary \(primaryName, privacy: .public) failed, no fallback — \(String(describing: error), privacy: .public)")
-                CatalogActivity.record("\(primaryName) failed (\(shortError(error))), no backup configured")
+                CatalogActivity.record("\(primaryName) failed (\(shortError(error))), no other server to try")
                 throw error
             }
             Self.catalogLog.notice("catalog: primary \(primaryName, privacy: .public) failed (\(String(describing: error), privacy: .public)) — falling back to backup")
@@ -551,10 +551,10 @@ final class AppModel {
                     .ensureLatest(onSize: onSize, onProgress: onProgress)
                 activeSource = .backup
                 Self.catalogLog.notice("catalog: fallback backup served \(String(describing: outcome), privacy: .public)")
-                CatalogActivity.record("self-hosted failed (\(shortError(error))) → backup: \(describe(outcome))")
+                CatalogActivity.record("main server failed (\(shortError(error))) → spare server: \(describe(outcome))")
                 return outcome
             } catch let fallbackError {
-                CatalogActivity.record("self-hosted failed (\(shortError(error))) → backup failed (\(shortError(fallbackError)))")
+                CatalogActivity.record("main server failed (\(shortError(error))) → spare server failed (\(shortError(fallbackError)))")
                 throw fallbackError
             }
         }
@@ -756,7 +756,7 @@ final class AppModel {
             // (e.g. a stale manifest at the same version). Say so instead of claiming success.
             if let installed = catalogState?.tier, installed != tier.rawValue {
                 let name = CatalogTier(rawValue: installed)?.title ?? installed
-                tierChange = .failed("\(tier.title) isn't available from the backup source — showing \(name) data for now.")
+                tierChange = .failed("\(tier.title) isn't available from the spare price server — showing \(name) data for now.")
             } else {
                 tierChange = .done
             }

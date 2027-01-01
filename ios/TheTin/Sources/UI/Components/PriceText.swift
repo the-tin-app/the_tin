@@ -71,7 +71,7 @@ struct PriceLabel: View {
             // pricing on a screen that has stopped talking about it.
             EmptyView()
         } else if let money, !money.isEmpty {
-            Text(ctx.text(money)).font(.caption.bold()).monospacedDigit()
+            Text(ctx.text(money)).font(.caption.bold()).monospacedDigit().wholeAmount()
                 .animatedNumber(money.single?.value ?? 0)
                 .accessibilityLabel(ctx.spoken(money))
         } else if !hidesNoData {
@@ -93,9 +93,10 @@ struct CopyPriceLabel: View {
             PriceLabel(money: value, hidesNoData: hidesNoData)
         } else if let value, !value.isEmpty {
             let ctx = MoneyContext.current
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(ctx.text(value)).font(.caption.bold()).monospacedDigit()
-                Text(CardLanguage.euroSource).font(.caption2).foregroundStyle(.secondary)
+            TrailingColumn(spacing: 0) {
+                Text(ctx.text(value)).font(.caption.bold()).monospacedDigit().wholeAmount()
+                // Words, not a number: where the price stands on one line, these may still wrap.
+                Text(CardLanguage.euroSource).font(.caption2).foregroundStyle(.secondary).lineLimit(nil)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(ctx.spoken(value)), \(CardLanguage.euroSource)")

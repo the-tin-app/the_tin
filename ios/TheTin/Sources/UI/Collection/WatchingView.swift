@@ -72,14 +72,16 @@ struct WatchingView: View {
     private func reachedRow(_ item: WatchingModel.ReachedItem) -> some View {
         let ctx = MoneyContext.current
         return HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.card.name).font(.headline).lineLimit(1)
-                Text("You're watching for \(ctx.text(ctx.typed(item.target, item.currency)))")
-                    .font(.caption).foregroundStyle(.secondary)
+            RowWithTrailing {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.card.name).font(.headline).rowName(lines: 1)
+                    Text("You're watching for \(ctx.text(ctx.typed(item.target, item.currency)))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } trailing: {
+                MoneyText(money: ctx.money(item.market, item.currency))
+                    .foregroundStyle(Color.statusPositive)
             }
-            Spacer()
-            MoneyText(money: ctx.money(item.market, item.currency))
-                .foregroundStyle(Color.statusPositive)
         }
     }
 
@@ -142,22 +144,24 @@ struct WatchingView: View {
 
     private func dropRow(_ drop: WatchingModel.DropItem) -> some View {
         HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(drop.card.name).font(.headline).lineLimit(1)
-                Text(MoneyContext.current.typed(drop.targetUsd, drop.targetCurrency).map {
-                    "You're watching for \(MoneyContext.current.text($0, fraction: 0))"
-                } ?? "No target set")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                if let market = MoneyContext.current.market(usd: drop.marketUsd, eur: drop.marketEur) {
-                    MoneyText(money: market)
+            RowWithTrailing {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(drop.card.name).font(.headline).rowName(lines: 1)
+                    Text(MoneyContext.current.typed(drop.targetUsd, drop.targetCurrency).map {
+                        "You're watching for \(MoneyContext.current.text($0, fraction: 0))"
+                    } ?? "No target set")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                // Always a real drop here (past DiscoverConstants.dealsMaxPct7d),
-                // so this can never be the flat case.
-                Text(HuntRow.delta(drop.pct7d).text)
-                    .font(.caption).foregroundStyle(Color.statusPositive)
+            } trailing: {
+                TrailingColumn {
+                    if let market = MoneyContext.current.market(usd: drop.marketUsd, eur: drop.marketEur) {
+                        MoneyText(money: market)
+                    }
+                    // Always a real drop here (past DiscoverConstants.dealsMaxPct7d),
+                    // so this can never be the flat case.
+                    Text(HuntRow.delta(drop.pct7d).text)
+                        .font(.caption).foregroundStyle(Color.statusPositive)
+                }
             }
         }
     }
@@ -178,14 +182,16 @@ struct WatchingView: View {
 
     private func grailRow(_ grail: WatchingModel.GrailItem) -> some View {
         HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(grail.card.name).font(.headline).lineLimit(1)
-                Text("Up \(grail.trend.upWeeks) of the last \(grail.trend.totalWeeks) weeks")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if let market = MoneyContext.current.market(usd: grail.marketUsd, eur: grail.marketEur) {
-                MoneyText(money: market)
+            RowWithTrailing {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(grail.card.name).font(.headline).rowName(lines: 1)
+                    Text("Up \(grail.trend.upWeeks) of the last \(grail.trend.totalWeeks) weeks")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } trailing: {
+                if let market = MoneyContext.current.market(usd: grail.marketUsd, eur: grail.marketEur) {
+                    MoneyText(money: market)
+                }
             }
         }
     }
