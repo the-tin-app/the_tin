@@ -22,7 +22,8 @@ final class FilmTests: XCTestCase {
     private func mark(_ name: String) { print("MARK \(name) \(Date().timeIntervalSince1970)") }
 
     private func tap(_ text: String, exact: Bool = false, mark name: String? = nil) {
-        let e = el(text, exact: exact)
+        var e = el(text, exact: exact)
+        for _ in 0..<5 where !(e.exists && e.isHittable) { app.swipeUp(velocity: .slow); sleep(1); e = el(text, exact: exact) }
         guard e.exists else { XCTFail("no \(text)"); print("TREE", app.debugDescription.prefix(6000)); return }
         if let name { mark(name) }
         e.tap()
@@ -67,7 +68,6 @@ final class FilmTests: XCTestCase {
 
     func test3Objects() {
         launch()
-        app.swipeUp(); sleep(1)
         tap("Big binder"); tap("Testmon 17", mark: "binder-in"); back("binder-back"); back("x-tin")
         tap("Top shelf"); tap("Testmon 18", mark: "case-in"); back("case-back"); back("x-tin")
         tap("Forest"); tap("Testmon 51", mark: "deck-in"); back("deck-back"); back("x-tin")
@@ -100,9 +100,11 @@ final class FilmTests: XCTestCase {
 
     func test7Set() {
         launch()
+        app.tabBars.buttons["Search"].tap(); sleep(1)
+        app.searchFields.firstMatch.tap(); app.searchFields.firstMatch.typeText("Evolving"); sleep(3)
+        tap("cards"); sleep(1)
+        tap("Testmon 5", mark: "set-in"); back("set-back"); onCard("set")
         app.tabBars.buttons["Discover"].tap(); sleep(3)
-        print("TREE", app.debugDescription.prefix(9000))
-        tap("Evolving Skies"); sleep(1)
-        tap("Testmon 2", mark: "set-in"); back("set-back")
+        tap("Testmon", mark: "discover-in"); back("discover-back")
     }
 }

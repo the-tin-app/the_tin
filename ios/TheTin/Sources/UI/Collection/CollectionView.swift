@@ -4,7 +4,7 @@ import TipKit
 
 @MainActor @Observable
 final class CollectionModel {
-    private let repository: CollectionRepository
+    let repository: CollectionRepository
     private let store: CatalogStore
     /// Portfolio-history model, app-lifetime so its series cache survives screen pushes.
     let portfolio: PortfolioModel

@@ -43,10 +43,16 @@ struct ZoomFilmRoot: View {
                 try db.execute(sql: "INSERT OR REPLACE INTO price_delta VALUES(?,'raw','',?,?,?)", arguments: [id, pct, pct, pct])
             }
         }
-        let store = try CatalogStore(path: path)
-        let repo = InMemoryCollectionRepository()
-        let model = CollectionModel(repository: repo, store: store)
-        await model.start()
+        try q.close()
+
+        let gz = try Data(contentsOf: URL(fileURLWithPath: path)).gzipped()
+        let sha = SHA256.hash(data: gz).map { String(format: "%02x", $0) }.joined()
+        let manifest = CatalogManifest(version: 1, path: "c.gz", sha256: sha, sizeBytes: gz.count, generatedAt: "2026-12-30T09:00:00.000Z")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = AppModel(remote: FilmRemote(manifest, gz), primarySource: .selfHosted, paths: CatalogPaths(directory: dir),
+                           skipFirebase: true)
+        await app.start()
+        let model = app.collection!, repo = model.repository
         var n = 0
         func add(_ card: Int, group: String, qty: Int = 1, place: PlaceRef? = nil, trade: Bool = false) async throws {
             n += 1
@@ -68,16 +74,6 @@ struct ZoomFilmRoot: View {
         for p in [binder, shelf] { _ = await model.savePlace(p) }
         let deck = await model.createDeck(name: "Forest", box: DeckBox(cover: "swsh7-53", list: (50...58).map { DeckLine(cardId: "swsh7-\($0)", qty: 4) }))
         for c in 50...55 { try await add(c, group: deck, qty: c % 4 + 1) }
-        try store.close()
-        try q.close()
-
-        let gz = try Data(contentsOf: URL(fileURLWithPath: path)).gzipped()
-        let sha = SHA256.hash(data: gz).map { String(format: "%02x", $0) }.joined()
-        let manifest = CatalogManifest(version: 1, path: "c.gz", sha256: sha, sizeBytes: gz.count, generatedAt: "2026-12-30T09:00:00.000Z")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let app = AppModel(remote: FilmRemote(manifest, gz), primarySource: .selfHosted, paths: CatalogPaths(directory: dir),
-                           makeRepository: { _ in repo }, skipFirebase: true)
-        await app.start()
         app.wants?.addMany((60...66).map { "swsh7-\($0)" })
         app.wants?.update("swsh7-60") { $0.targetUsd = 500 }
         app.wants?.update("swsh7-61") { $0.targetUsd = 50 }
