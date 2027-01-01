@@ -358,9 +358,9 @@ private struct StagingTray: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("^[\(staging.drafts.count) card](inflect: true) staged").font(.subheadline.bold())
+                Text("^[\(staging.cardCount) card](inflect: true) staged").font(.subheadline.bold())
                     .monospacedDigit()
-                    .animatedNumber(Double(staging.drafts.count))
+                    .animatedNumber(Double(staging.cardCount))
                 // The condition this total is priced at lives in the settings chip at the top of
                 // the screen, which is always visible — repeating it here was one more line in
                 // the viewfinder saying something already on screen.
@@ -394,7 +394,7 @@ private struct StagingTray: View {
     }
 
     private var trayAccessibilityLabel: String {
-        let base = "\(staging.drafts.count) \(staging.drafts.count == 1 ? "card" : "cards") staged"
+        let base = "\(staging.cardCount) \(staging.cardCount == 1 ? "card" : "cards") staged"
             + (hidesPrices ? "" : ", \(MoneyContext.current.spoken(MoneyContext.current.usd(staging.totalUsd)))")
         guard let caption = knowledge?.caption else { return base }
         return base + ". Latest: " + caption

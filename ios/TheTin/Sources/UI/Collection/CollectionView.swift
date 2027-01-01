@@ -1102,15 +1102,12 @@ final class CollectionModel {
             groupId = id
         }
         let entryId = UUID().uuidString
-        var entry = CollectionEntry(id: entryId, cardId: draft.cardId, groupId: groupId,
-                                    qty: draft.qty, condition: draft.condition.rawValue, grade: nil,
-                                    pricePaid: pricePaid, acquiredAt: acquiredAt, acquiredFrom: acquiredFrom, addedAt: Date(),
-                                    variant: draft.variant.rawValue,
-                                    acquiredVia: draft.acquiredVia?.rawValue,
-                                    photos: adoptedPlate(draft, entryId: entryId),
-                                    centering: draft.centering)
+        var entry = draft.entry(id: entryId, groupId: groupId, addedAt: Date())
+        entry.pricePaid = pricePaid
+        entry.acquiredAt = acquiredAt
+        entry.acquiredFrom = acquiredFrom
+        entry.photos = adoptedPlate(draft, entryId: entryId)
         entry.openedFrom = openedFrom
-        entry.language = draft.languageValue.stored
         // `pricePaid` is in `currency` (a pull's share of a euro box is euros); dollars and a copy
         // with no amount write nothing.
         entry.currency = pricePaid == nil ? nil : currency.stored

@@ -126,8 +126,7 @@ final class GroupStatsTests: XCTestCase {
     }
 
     func testUnitPriceForDraftShapedInput() {
-        // A ScanDraft is not a CollectionEntry: it has a non-optional variant + condition and no
-        // grade/qty. Same fixtures as the entry tests above so the resolution provably matches.
+        // A ScanDraft is not a CollectionEntry: its variant and condition are never nil. Same fixtures as the entry tests above so the resolution provably matches.
         let variants = [VariantPrice(printing: "Normal", usd: 10),
                         VariantPrice(printing: "Reverse Holofoil", usd: 140)]
         let conditions = [ConditionPrice(condition: .nearMint, usd: 90),

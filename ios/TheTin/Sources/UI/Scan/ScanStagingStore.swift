@@ -10,7 +10,9 @@ struct ScanDraft: Identifiable, Equatable, Codable {
     var condition: CardCondition
     var qty: Int
     let addedAt: Date
-    var priceUsdSnapshot: Double?   // blind at scan time; repriced variant/condition-aware in review
+    /// One copy's price, whatever `qty` is. Blind at scan time; repriced in review for the printing,
+    /// condition and grade.
+    var priceUsdSnapshot: Double?
     /// How these cards were acquired, captured at scan time from the scanner's picker.
     /// Optional: `ScanDraft` is Codable and persists to disk, so a defaulted non-optional would
     /// make every staged tray written before this existed fail to decode.
@@ -30,12 +32,68 @@ struct ScanDraft: Identifiable, Equatable, Codable {
     /// The scanner couldn't tell the language and wrote English. nil = it was sure, or the draft
     /// came from somewhere with no reading (a look-up, a trade).
     var languageUnsure: Bool? = nil
+    /// A slab: the same four facts a graded `CollectionEntry` records, by the same rules (`Grade`
+    /// rawValue; no grader means PSA). Absent for a raw card, so a tray without slabs is written
+    /// exactly as before, and a build that doesn't know them reads the rest.
+    var grade: String? = nil
+    var grader: String? = nil
+    var gradeLabel: String? = nil
+    var certNumber: String? = nil
 
     var languageValue: CardLanguage { CardLanguage(stored: language) }
 
+    var gradeValue: Grade? {
+        get { grade.flatMap(Grade.init(rawValue:)) }
+        set { grade = newValue?.rawValue }
+    }
+    var graderValue: GradingCompany {
+        get { grader.flatMap(GradingCompany.init(rawValue:)) ?? .psa }
+        set { grader = newValue == .psa ? nil : newValue.rawValue }
+    }
+
+    /// Whether this is one particular card, so it can't stand for several: a slab, or a card whose
+    /// own borders were measured.
+    var isOneCard: Bool { gradeValue != nil || centering != nil }
+
+    /// The draft with its parts agreeing: one particular card counts once, and a raw card carries
+    /// nothing from a slab. The edit sheet only settles on Save, so trying a grade and going back
+    /// to Raw loses nothing typed on the way.
+    var settled: ScanDraft {
+        func clean(_ text: String?) -> String? {
+            let trimmed = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        var d = self
+        d.qty = isOneCard ? 1 : max(1, qty)
+        if gradeValue == nil {
+            d.grade = nil; d.grader = nil; d.gradeLabel = nil; d.certNumber = nil
+        } else {
+            d.graderValue = graderValue
+            d.gradeLabel = clean(gradeLabel)
+            d.certNumber = clean(certNumber)
+        }
+        return d
+    }
+
+    /// The copy this draft becomes when it is filed. The tray and Show mode price this one, so what
+    /// they show is what the tin will say. A slab has no raw condition: its grade is its condition.
+    func entry(id: String? = nil, groupId: String = "", addedAt: Date? = nil) -> CollectionEntry {
+        let d = settled
+        var e = CollectionEntry(id: id ?? d.id, cardId: d.cardId, groupId: groupId, qty: d.qty,
+                                condition: d.gradeValue == nil ? d.condition.rawValue : nil,
+                                grade: d.grade, pricePaid: nil, acquiredAt: nil, acquiredFrom: nil,
+                                addedAt: addedAt ?? d.addedAt, variant: d.variant.rawValue,
+                                acquiredVia: d.acquiredVia?.rawValue, centering: d.centering)
+        e.grader = d.grader
+        e.gradeLabel = d.gradeLabel
+        e.certNumber = d.certNumber
+        e.language = d.languageValue.stored
+        return e
+    }
+
     /// The scanner read the wrong card: put the right one on this draft.
     ///
-    /// Everything that is about the piece of cardboard stays: its condition, count, how it was got,
+    /// Everything that is about the piece of cardboard stays: its condition or grade, count, how it was got,
     /// its picture and the centering measured on it. So does its language, "not sure" mark included:
     /// that was read from the words printed on the card, not from which card it was taken for.
     /// The printing stays when the new card comes in it, and otherwise goes back to the usual guess.
@@ -71,7 +129,9 @@ final class ScanStagingStore {
 
     static func inMemory() -> ScanStagingStore { ScanStagingStore(persist: { _ in }) }
 
-    var totalUsd: Double { drafts.reduce(0) { $0 + ($1.priceUsdSnapshot ?? 0) } }
+    var totalUsd: Double { drafts.reduce(0) { $0 + ($1.priceUsdSnapshot ?? 0) * Double($1.qty) } }
+    /// Cards, not rows: a row of three counts three.
+    var cardCount: Int { drafts.reduce(0) { $0 + $1.qty } }
 
     func append(_ draft: ScanDraft) { drafts.insert(draft, at: 0); persist(drafts) }
 
@@ -103,7 +163,7 @@ final class ScanStagingStore {
     /// the tray since.
     func update(_ draft: ScanDraft) {
         guard let i = drafts.firstIndex(where: { $0.id == draft.id }) else { return }
-        drafts[i] = draft; persist(drafts)
+        drafts[i] = draft.settled; persist(drafts)
     }
 
     func updateCentering(id: String, _ c: Centering) {
@@ -125,9 +185,9 @@ final class ScanStagingStore {
         drafts[i].condition = c; persist(drafts)
     }
 
-    /// Recompute every draft's price snapshot. The review screen passes a variant/condition-aware
-    /// resolver (GroupStats.unitPrice over its batch-fetched prices) on open and after each edit.
-    /// Tray total and review total both sum these snapshots, so they always agree.
+    /// Recompute every draft's price snapshot. The review screen passes a resolver aware of the
+    /// printing, condition and grade (`TradePrices.unitUsd` over its batch-fetched prices) on open
+    /// and after each edit. Tray total and review total both sum these, so they always agree.
     func reprice(_ resolve: (ScanDraft) -> Double?) {
         guard !drafts.isEmpty else { return }
         for i in drafts.indices { drafts[i].priceUsdSnapshot = resolve(drafts[i]) }

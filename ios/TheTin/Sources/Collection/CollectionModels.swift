@@ -501,6 +501,8 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
             && languageValue == other.languageValue
             && (tags?.keys ?? []) == (other.tags?.keys ?? [])
             && graderValue == other.graderValue
+            // A 9.5 is saved as a 9 whose label says 9.5: folding it into a plain 9 would lose the half.
+            && (gradeLabel ?? "") == (other.gradeLabel ?? "")
             && place?.placeId == other.place?.placeId
             && !hasAcquisitionDetail && !other.hasAcquisitionDetail
     }

@@ -38,7 +38,7 @@ struct ShowModeView: View {
                         .foregroundStyle(left >= 0 ? Color.primary : Color.statusNegative)
                 }
                 if totals.unpriced > 0 {
-                    Text("\(totals.unpriced) card\(totals.unpriced == 1 ? "" : "s") without a price for \(totals.unpriced == 1 ? "its" : "their") condition — not counted.")
+                    Text("\(totals.unpriced) card\(totals.unpriced == 1 ? "" : "s") without a price for \(totals.unpriced == 1 ? "its" : "their") condition or grade — not counted.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -56,7 +56,7 @@ struct ShowModeView: View {
                             Image(systemName: off ? "circle" : "checkmark.circle.fill")
                             VStack(alignment: .leading) {
                                 Text(name(d)).strikethrough(off)
-                                Text("\(d.condition.rawValue)\(d.qty > 1 ? " · ×\(d.qty)" : "")")
+                                Text(detail(d))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -83,10 +83,10 @@ struct ShowModeView: View {
         .task(id: staging.drafts.map(\.cardId)) { loadMarkets() }
     }
 
-    /// One card's market in the display currency, at the condition and printing set on it in the
+    /// One card's market in the display currency, at the condition or grade and printing set on it in the
     /// tray, read the same way the trade table reads it. An LP card used to be offered a share of
     /// the Near Mint price. Another language: Cardmarket's all-languages euro price, never the
-    /// English printing's dollar price. nil when the catalog has no price for that condition, or it
+    /// English printing's dollar price. nil when the catalog has no price for that condition or grade, or it
     /// can't be brought into the display currency: "—", not counted.
     private func marketMoney(_ d: ScanDraft) -> Money? {
         var tables = tables
@@ -96,6 +96,11 @@ struct ShowModeView: View {
     private func market(_ d: ScanDraft) -> Double? { marketMoney(d)?.only(MoneyContext.current.display) }
     /// Any figure on the screen converted at the rate.
     private var converted: Bool { lines.contains { marketMoney($0)?.converted == true } }
+    /// "LP · ×3", or a slab's "CGC 9.5".
+    private func detail(_ d: ScanDraft) -> String {
+        let what = ShareItems.gradeText(d.entry()) ?? d.condition.rawValue
+        return d.qty > 1 ? "\(what) · ×\(d.qty)" : what
+    }
     private func name(_ d: ScanDraft) -> String { (try? store.card(id: d.cardId))?.name ?? d.cardId }
     /// An amount in the display currency, "≈" when any market on the table was converted.
     private func usd(_ v: Double) -> String {
