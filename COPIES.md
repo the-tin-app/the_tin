@@ -277,8 +277,9 @@ be concrete: the tip links to the card's own centering reading.
   build that doesn't know `place` would fail a whole segment. **Before sync ships, make unknown
   kinds decode as opaque and pass through** — a small change on that branch, not made here because
   the branches are being kept as they are.
-- **CSV:** export gains Place, Grader, Cert, Note, Copy ID columns at the end; import reads them if
-  present.
+- **CSV:** built in 1.0.9 for the slab: `grader`, `grade_label`, `cert_number`, `grading_fee` and
+  `grading_fee_typed` at the end, read back by name. An older app ignores them. Place, note, copy ID
+  and history are not in the file; the backup carries those.
 
 ## Built (2026-12-23, this branch)
 
@@ -435,7 +436,7 @@ without having to stick them in their own separate tin."
   divider's tag is `CardGroup.ruleTag` and not part of `DividerRule`. Installing 1.0.8 over a newer
   build still drops tags at its first save, like every field added since.
 - **Where:** edit screen; Select → Edit details (add or remove on many); View options → Filter → Tag;
-  a smart divider's rule; the tin's search; the last CSV column (`tags`, separated by "; ").
+  a smart divider's rule; the tin's search; the CSV's `tags` column (separated by "; ").
 - **Private:** never on a published record, a shared list or tin, or a printed label.
 
 ## Decisions

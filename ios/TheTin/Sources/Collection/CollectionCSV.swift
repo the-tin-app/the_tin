@@ -30,7 +30,13 @@ enum CollectionCSV {
                          "amounts_currency", "price_paid_typed", "sold_for_typed",
                          // Appended for the same reason. The owner's tags, separated by "; "
                          // (`CardTags` keeps ";" out of a tag). Blank on sealed rows.
-                         "tags"]
+                         "tags",
+                         // Appended for the same reason. What `grade` can't say: whose scale it is
+                         // on (a `GradingCompany` code, "psa" included), the grader's own words,
+                         // the slab's cert number, and what grading cost. The fee follows the other
+                         // amounts: dollars here, and as typed in the last column for a euro copy.
+                         // Blank on sealed rows.
+                         "grader", "grade_label", "cert_number", "grading_fee", "grading_fee_typed"]
 
     /// ISO 8601 with time, UTC — every exported date column uses this.
     static let iso: ISO8601DateFormatter = {
@@ -78,12 +84,21 @@ enum CollectionCSV {
         guard currency == .eur else { return money(v) }
         return usdPerEur.map { money(v * $0) } ?? ""
     }
-    /// The four trailing columns: currency and the amounts as typed, for a euro-typed record only,
-    /// then the tags.
-    private static func trailing(_ currency: Currency, paid: Double?, sold: Double?,
-                                 tags: CardTags? = nil) -> [String] {
-        let typed = currency == .eur && (paid != nil || sold != nil) ? ["EUR", money(paid), money(sold)] : ["", "", ""]
-        return typed + [tags?.csv ?? ""]
+    /// The trailing columns: currency and the amounts as typed, for a euro-typed record only, then
+    /// the tags, then what's on the slab and what grading cost.
+    private static func trailing(_ currency: Currency, paid: Double?, sold: Double?, fee: Double? = nil,
+                                 tags: CardTags? = nil, slab: [String] = ["", "", ""],
+                                 usdPerEur: Double? = nil) -> [String] {
+        let isTyped = currency == .eur && (paid != nil || sold != nil || fee != nil)
+        let typed = isTyped ? ["EUR", money(paid), money(sold)] : ["", "", ""]
+        return typed + [tags?.csv ?? ""] + slab
+            + [dollars(fee, currency, usdPerEur), isTyped ? money(fee) : ""]
+    }
+    /// Grader, label and cert. A graded copy with no grader recorded is PSA's (`graderValue`), and
+    /// the file says so, since whoever reads it can't know that rule.
+    private static func slab(_ e: CollectionEntry) -> [String] {
+        guard e.grade != nil else { return ["", "", ""] }
+        return [e.grader ?? GradingCompany.psa.rawValue, e.gradeLabel ?? "", e.certNumber ?? ""]
     }
     /// "55/45" — the same rounding `Centering.summary` prints, so the file and the screen never
     /// disagree by a point.
@@ -129,7 +144,8 @@ enum CollectionCSV {
                     e.centering.map { pair($0.horizontal) } ?? "",
                     e.centering.map { pair($0.vertical) } ?? "",
                     e.languageValue.stored ?? ""]
-            return row + trailing(e.currencyValue, paid: e.pricePaid, sold: e.soldFor, tags: e.tags)
+            return row + trailing(e.currencyValue, paid: e.pricePaid, sold: e.soldFor, fee: e.gradingFeeUsd,
+                                  tags: e.tags, slab: slab(e), usdPerEur: usdPerEur)
         }
         return data([header] + rows + sealedRows(sealed, products: sealedProducts, sets: sets,
                                                  usdPerEur: usdPerEur))
