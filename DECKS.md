@@ -45,6 +45,10 @@ It is a real `Optional`, for the reason `CardGroup.rule` is: a tin written befor
   The four-of-a-name rule and what's legal in a format are not checked: formats rotate, the catalog
   doesn't know them all, and playing at home doesn't need them.
 - **What can go in.** Copies you still have, that aren't graded and aren't away (`Deck.isPlayable`).
+- **Basic energy isn't "to get".** Most players don't log it, so a line of Fire Energy never counts as
+  missing, never goes to the wishlist with the rest, and has no empty pile; the deck says "Basic energy
+  isn't counted unless you log it." Copies you did log count as owned. Special energy is a card like any
+  other. Worked out from the card (`Deck.isBasicEnergy`), nothing is stored.
 - **Which copies count for a line.** `Deck.playKey`: a Trainer or an Energy is its name; a Pokémon is
   its name, HP and moves, because two cards called Abra are different cards when their moves are. The
   exact print goes first, then any other print of the same card. No copy counts twice

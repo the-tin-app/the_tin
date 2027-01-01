@@ -86,7 +86,8 @@ struct DeckSummaryRows: View {
 
     private var listCaption: String {
         guard let list = deck.deck?.list, !list.isEmpty else { return "Plan the deck, with cards you don't have yet" }
-        return DeckText.standing(model.deckStatus(deck, store: store))
+        let status = model.deckStatus(deck, store: store)
+        return [DeckText.standing(status), DeckText.energyNote(status)].compactMap { $0 }.joined(separator: "\n")
     }
 }
 
@@ -100,6 +101,11 @@ enum DeckText {
         if s.elsewhere > 0 { parts.append("\(s.elsewhere) in other deck boxes") }
         if s.missing > 0 { parts.append("\(s.missing) to get") }
         return parts.joined(separator: " · ")
+    }
+
+    /// Said wherever the numbers are, while the list asks for basic energy that isn't logged.
+    static func energyNote(_ s: DeckStatus) -> String? {
+        s.notCounted > 0 ? "Basic energy isn't counted unless you log it." : nil
     }
 
     static func cards(_ n: Int) -> String { "\(n) \(n == 1 ? "card" : "cards")" }

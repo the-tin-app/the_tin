@@ -70,7 +70,7 @@ struct DeckEditSheet: View {
         let total = shared.lines.reduce(0) { $0 + $1.qty }
         return Section {
             Text("\(DeckText.cards(total)), as shared")
-            Text("You have \(total - status.missing) of them.").foregroundStyle(.secondary)
+            Text("You have \(status.owned) of them.").foregroundStyle(.secondary)
             if known.count < shared.lines.count {
                 Text("Your card catalog doesn't have \(DeckText.cards(shared.lines.count - known.count)) on it yet. They stay on the list and show up after an update.")
                     .font(.footnote).foregroundStyle(.secondary)

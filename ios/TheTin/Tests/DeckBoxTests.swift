@@ -60,6 +60,31 @@ final class DeckBoxTests: XCTestCase {
         XCTAssertNotEqual(Deck.playKey(other("e", "Psychic Energy", "Energy")), Deck.playKey(other("g", "Double Turbo Energy", "Energy")))
     }
 
+    /// Most players never log basic energy, so what isn't logged is not something to get. What is
+    /// logged still counts as owned, and special energy is a card like any other.
+    func testBasicEnergyNobodyLoggedIsNotToGet() {
+        let cards = ["abra": mon("abra", "Abra"), "fire": other("fire", "Basic Fire Energy", "Energy"),
+                     "water": other("water", "Water Energy", "Energy"), "jet": other("jet", "Jet Energy", "Energy")]
+        let list = [DeckLine(cardId: "abra", qty: 4), DeckLine(cardId: "fire", qty: 8),
+                    DeckLine(cardId: "water", qty: 3), DeckLine(cardId: "jet", qty: 2)]
+        let entries = [copy("1", "fire", qty: 2, group: "d"), copy("2", "fire", qty: 1), copy("3", "abra", group: "d")]
+        let s = DeckStatus.of(list, deck: "d", entries: entries, deckIds: ["d"], card: { cards[$0] })
+        XCTAssertEqual(s.lines.map(\.missing), [3, 0, 0, 2])
+        XCTAssertEqual(s.lines.map(\.notCounted), [0, 5, 3, 0])
+        XCTAssertEqual([s.wanted, s.here, s.free, s.owned, s.missing, s.notCounted], [17, 3, 1, 4, 5, 8])
+        XCTAssertEqual(s.toWish { _ in false }, ["abra", "jet"])
+        XCTAssertEqual(s.toWish { $0 == "abra" }, ["jet"])
+
+        // In the box: the two logged and the one still in the tin, and no empty pile for the rest.
+        let piles = DeckPile.of(entries.filter { $0.groupId == "d" }, list: s.lines)
+        XCTAssertEqual(piles, [DeckPile(cardId: "fire", here: 2, want: 3), DeckPile(cardId: "abra", here: 1, want: 4),
+                               DeckPile(cardId: "jet", here: 0, want: 2)])
+
+        // All of it logged: nothing left out, so nothing to say.
+        let all = DeckStatus.of([DeckLine(cardId: "fire", qty: 3)], deck: "d", entries: entries, deckIds: ["d"], card: { cards[$0] })
+        XCTAssertEqual([all.missing, all.notCounted, all.owned], [0, 0, 3])
+    }
+
     func testKindFallsBackOnCatalogsWithoutDetail() {
         var c = other("e", "Psychic Energy", "Energy"); c.detail = nil
         XCTAssertEqual(Deck.kind(c), .energy)

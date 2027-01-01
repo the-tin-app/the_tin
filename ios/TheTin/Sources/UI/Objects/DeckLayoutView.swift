@@ -72,6 +72,7 @@ struct DeckLayoutView<Actions: View>: View {
                         .font(.footnote).foregroundStyle(Color.statusCaution)
                 }
                 if let needs = needs(status) { Text(needs).font(.footnote).foregroundStyle(.secondary) }
+                if let note = DeckText.energyNote(status) { Text(note).font(.footnote).foregroundStyle(.secondary) }
                 if !hidesPrices, count > 0 { worth }
                 if status.free > 0 {
                     Button { Task { await model.putInDeck(status.freePicks, deck: deck) } } label: {

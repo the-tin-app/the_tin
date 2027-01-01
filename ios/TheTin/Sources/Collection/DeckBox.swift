@@ -71,6 +71,13 @@ enum Deck {
         return words[0]
     }
 
+    /// Basic energy, which nobody hunts for and most players never log. Special energy is a card like
+    /// any other.
+    static func isBasicEnergy(_ card: CardRecord?) -> Bool {
+        guard let card, kind(card) == .energy else { return false }
+        return basicEnergyType(card.name) != nil
+    }
+
     /// Two prints with the same key are the same card to a player: a Trainer or Energy by its
     /// name, a Pokémon by its name, HP and moves. So a deck list that names one print is met by a
     /// reprint you own, while the Abra with different attacks is a different card.
@@ -160,12 +167,18 @@ struct DeckStatus: Equatable {
         var free: [Pick] = []
         /// Copies sitting in other deck boxes, by box id.
         var elsewhere: [String: [Pick]] = [:]
+        /// `Deck.isBasicEnergy`: what you've logged shows as owned, what you haven't isn't "to get".
+        var isBasicEnergy = false
 
         var id: String { line.cardId }
         var freeCount: Int { free.reduce(0) { $0 + $1.qty } }
         var elsewhereCount: Int { elsewhere.values.joined().reduce(0) { $0 + $1.qty } }
-        /// Still to get, once every copy you own is counted.
-        var missing: Int { max(0, line.qty - here - freeCount - elsewhereCount) }
+        /// Copies you have for this line, wherever they are.
+        var owned: Int { here + freeCount + elsewhereCount }
+        /// Still to get, once every copy you own is counted. Never basic energy.
+        var missing: Int { isBasicEnergy ? 0 : max(0, line.qty - owned) }
+        /// Basic energy the list asks for that isn't logged.
+        var notCounted: Int { isBasicEnergy ? max(0, line.qty - owned) : 0 }
     }
 
     var lines: [Line] = []
@@ -176,7 +189,13 @@ struct DeckStatus: Equatable {
     var here: Int { lines.reduce(0) { $0 + $1.here } }
     var free: Int { lines.reduce(0) { $0 + $1.freeCount } }
     var elsewhere: Int { lines.reduce(0) { $0 + $1.elsewhereCount } }
+    var owned: Int { lines.reduce(0) { $0 + $1.owned } }
     var missing: Int { lines.reduce(0) { $0 + $1.missing } }
+    var notCounted: Int { lines.reduce(0) { $0 + $1.notCounted } }
+    /// The cards behind "Add what's missing to your wishlist": one each, and no basic energy.
+    func toWish(isWanted: (String) -> Bool) -> [String] {
+        lines.filter { $0.missing > 0 && !isWanted($0.id) }.map(\.id)
+    }
     /// Everything you own for this list that isn't in any box.
     var freePicks: [Pick] { lines.flatMap(\.free) }
 
@@ -203,7 +222,7 @@ struct DeckStatus: Equatable {
             ((e.isForTrade ? 2 : 0) + (e.groupId.isEmpty ? 0 : 1), e.addedAt, e.id)
         }
 
-        var out = list.map { Line(line: $0) }
+        var out = list.map { Line(line: $0, isBasicEnergy: Deck.isBasicEnergy(card($0.cardId))) }
         let keys = list.map { key($0.cardId) }
 
         func take(_ i: Int, from scope: (CollectionEntry) -> Bool, exact: Bool, use: (inout Line, CollectionEntry, Int) -> Void) {

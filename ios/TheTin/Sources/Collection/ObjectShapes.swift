@@ -53,7 +53,8 @@ struct DeckPile: Equatable, Identifiable {
     var cardId: String
     /// Copies of this print in the box.
     var here: Int
-    /// `here` plus what the list still lacks. The same as `here` when there is no list.
+    /// `here` plus what the list still lacks, leaving out basic energy that isn't logged. The same as
+    /// `here` when there is no list.
     var want: Int
     var id: String { cardId }
     var isComplete: Bool { here >= want }
@@ -77,7 +78,7 @@ struct DeckPile: Equatable, Identifiable {
             }
         }
         for line in lines {
-            let short = max(0, line.line.qty - line.here)
+            let short = max(0, line.line.qty - line.here - line.notCounted)
             guard short > 0 else { continue }
             if let i = at[line.id] {
                 piles[i].want += short

@@ -67,7 +67,7 @@ struct DeckListView: View {
 
     /// Different cards you own no copy for and haven't wished for yet.
     private func missingCards(_ s: DeckStatus) -> [String] {
-        s.lines.filter { $0.missing > 0 && wants?.isWanted($0.id) != true }.map(\.id)
+        s.toWish { wants?.isWanted($0) == true }
     }
 
     private var emptySection: some View {
@@ -88,6 +88,9 @@ struct DeckListView: View {
         Section {
             VStack(alignment: .leading, spacing: 2) {
                 Text(DeckText.standing(s)).font(.subheadline.weight(.medium)).monospacedDigit()
+                if let note = DeckText.energyNote(s) {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
                 if s.wanted != Deck.size {
                     Text("The list has \(DeckText.cards(s.wanted)). A deck is \(Deck.size).")
                         .font(.caption).foregroundStyle(.secondary)
@@ -130,7 +133,7 @@ struct DeckListView: View {
         }
     }
 
-    /// "2 here · 1 in your tin · 1 in Gardevoir · 1 to get"
+    /// "2 here · 1 in your tin · 1 in Gardevoir · 1 to get", or "2 here · 8 not logged" for basic energy
     private func caption(_ l: DeckStatus.Line) -> String {
         if l.here >= l.line.qty { return "All here" }
         var parts: [String] = []
@@ -140,6 +143,7 @@ struct DeckListView: View {
             parts.append("\(picks.reduce(0) { $0 + $1.qty }) in \(name(id))")
         }
         if l.missing > 0 { parts.append("\(l.missing) to get") }
+        if l.notCounted > 0 { parts.append("\(l.notCounted) not logged") }
         return parts.joined(separator: " · ")
     }
 
