@@ -8,6 +8,17 @@ final class PriceAlertsTests: XCTestCase {
 
     // MARK: crossings (pure)
 
+    /// The wishlist sheet says alerts are off only while they are, and sends you to iOS Settings when
+    /// that is where they are off.
+    func testTheTargetFieldSpeaksUpOnlyWhileAlertsAreOff() {
+        XCTAssertNil(PriceAlertHint.of(isEnabled: true, authorization: .authorized))
+        XCTAssertNil(PriceAlertHint.of(isEnabled: true, authorization: .notDetermined), "not read yet")
+        XCTAssertEqual(PriceAlertHint.of(isEnabled: false, authorization: .notDetermined), .turnOn)
+        XCTAssertEqual(PriceAlertHint.of(isEnabled: false, authorization: .authorized), .turnOn)
+        XCTAssertEqual(PriceAlertHint.of(isEnabled: false, authorization: .denied), .openSettings)
+        XCTAssertEqual(PriceAlertHint.of(isEnabled: true, authorization: .denied), .openSettings)
+    }
+
     func testCrossingFiresOnlyOnTheEdge() {
         let targets = ["a": 10.0]
         XCTAssertEqual(PriceAlerts.crossings(old: ["a": 12], new: ["a": 9], targets: targets).map(\.cardId), ["a"])

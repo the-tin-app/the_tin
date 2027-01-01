@@ -109,6 +109,30 @@ struct TinDoorTile: View {
     }
 }
 
+/// Watching's tile, which works out for itself whether the screen has something new on it.
+struct WatchingDoorTile: View {
+    let wishlist: [String: WantEntry]
+    /// `CollectionModel.catalogGeneration`: new prices, look again.
+    let catalog: Int
+    let store: CatalogStore
+    @State private var news = WatchingModel.News()
+    /// ⚠️ `@AppStorage`, NOT `AppConfig.watchingSeen`: a plain `UserDefaults` read is invisible to
+    /// SwiftUI, and the dot then survives visiting the screen (2026-08-01).
+    @AppStorage(AppConfig.watchingSeenKey) private var seen: String?
+
+    private struct Key: Equatable {
+        let wishlist: [String: WantEntry]
+        let catalog: Int
+    }
+
+    var body: some View {
+        TinDoorTile(door: .watching, count: nil, dot: WatchingModel.hasUnseen(news, seen: seen))
+            .task(id: Key(wishlist: wishlist, catalog: catalog)) {
+                news = await WatchingModel.news(wishlist: wishlist, store: store)
+            }
+    }
+}
+
 /// A heading over part of the Tin tab, with one thing to do at its end.
 struct TinSectionTitle<Trailing: View>: View {
     let title: String

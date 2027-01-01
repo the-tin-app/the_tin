@@ -231,7 +231,7 @@ sealed each have a shelf under the dividers, so you see them without opening a s
 **Not used, not shown.** Deck boxes, binders, display cases, the wishlist, Watching, For Trade
 and sealed appear with the first thing in them and go with the last (`TinDoors`). Nothing on
 the tab is switched on or off by hand. Hiding a tile never takes a screen away: "+ New" beside
-Dividers makes the first of each, and the More menu lists every screen whose tile is hidden.
+Dividers adds a card or makes the first of each, and the More menu lists every screen whose tile is hidden.
 
 **One number.** Only the total wears the rounded money face; a divider's value is caption-sized.
 

@@ -786,7 +786,8 @@ final class AppModel {
         }
         collection.onAcquired = { [weak self, weak wants, weak store] copy in
             if WishlistAutoRemove.isOn {
-                wants?.removeAcquired(copy.cardId, named: (try? store?.card(id: copy.cardId))?.name ?? "that card")
+                wants?.removeAcquired(copy.cardId, named: (try? store?.card(id: copy.cardId))?.name ?? "that card",
+                                      goesWith: copy.undo)
             }
             self?.addedCards.add(copy)
         }

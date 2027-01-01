@@ -30,13 +30,20 @@ struct AddedCardPrompt: ViewModifier {
         repeat {
             try? await Task.sleep(for: .milliseconds(700))
             if Task.isCancelled { return }
-        } while Self.somethingIsOnScreen
+        } while Self.somethingIsOnScreen || canStillUndo
         let found = AddedCardQuestions.make(
             app.addedCards.take(), wanted: WishlistAutoRemove.choice == .ask ? app.wants?.wanted ?? [] : [],
             places: collection.places, entries: collection.entries)
         guard !found.isEmpty else { return }
         answer = AddedCardAnswer()
         questions = found
+    }
+
+    /// The Undo for these very cards is still at the bottom of the screen, where the sheet would
+    /// cover it until it lapsed.
+    private var canStillUndo: Bool {
+        guard let offer = collection.undoable?.id else { return false }
+        return app.addedCards.waiting.contains { $0.undo == offer }
     }
 
     /// A sheet, alert or menu over the tabs. UIKit is asked because SwiftUI has no way to: cards are

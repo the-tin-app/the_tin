@@ -221,14 +221,13 @@ enum AppConfig {
     static let recentCardsLimit = 20
     private static let recentCardsKey = "recentCardIds"
 
-    /// The catalog price date (`yyyy-MM-dd`) the user last saw on the Watching screen. Drives
-    /// the Tin row's dot via `WatchingModel.hasUnseen`; written when the screen loads, so
-    /// visiting is what clears it. A date rather than a count because, with no event log, a
-    /// count would be permanent state that never cleared.
-    static var watchingLastSeenAsOf: String? {
-        get { UserDefaults.standard.string(forKey: "watchingLastSeenAsOf") }
-        set { UserDefaults.standard.set(newValue, forKey: "watchingLastSeenAsOf") }
+    /// What the Watching screen had to tell when it was last opened (`WatchingModel.News.stored`).
+    /// Drives the Tin tile's dot; written as the screen loads, so visiting is what clears it.
+    static var watchingSeen: String? {
+        get { UserDefaults.standard.string(forKey: watchingSeenKey) }
+        set { UserDefaults.standard.set(newValue, forKey: watchingSeenKey) }
     }
+    static let watchingSeenKey = "watchingSeen"
 
     /// Scanner mode: false = stage each lock as a draft for the tin (default), true = just show
     /// the card and stage nothing. Persisted because which one you want is a property of how

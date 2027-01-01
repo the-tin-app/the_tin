@@ -47,6 +47,21 @@ final class SearchModelTests: XCTestCase {
         XCTAssertTrue(model.translatedNames.isEmpty)
     }
 
+    func testATypoSuggestsOnceTypingStopsAndOnlyForTheLastText() async throws {
+        model = SearchModel(store: store, suggestionPause: .milliseconds(1)) { .empty }
+        model.text = "charzrad"
+        XCTAssertTrue(model.suggestions.isEmpty, "never on the keystroke itself")
+        for _ in 0..<200 where model.suggestions.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.suggestions, ["Charizard"])
+        model.text = model.suggestions[0]
+        XCTAssertEqual(model.results.map(\.id), ["swsh7-TG20"])
+        XCTAssertTrue(model.suggestions.isEmpty)
+        model.text = "pikahcu"
+        model.text = ""
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.suggestions.isEmpty)
+    }
+
     func testClearingTextClearsResults() {
         model.text = "ray"
         model.text = ""

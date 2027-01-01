@@ -59,6 +59,9 @@ final class TranslatedNameIndex: Sendable {
     static let bundled = TranslatedNameIndex(names: .bundled)
     static let empty = TranslatedNameIndex(names: .empty)
 
+    /// Each translated name once, for guessing at a misspelled one (`SearchSuggestions`).
+    var distinctNames: [String] { entries.map(\.match.name) }
+
     /// Every translated name in which each typed word begins a word, best first. All the words
     /// have to be in the same name, exactly as an English name search works. A lone
     /// letter matches nothing: it begins thousands of names and means none of them.

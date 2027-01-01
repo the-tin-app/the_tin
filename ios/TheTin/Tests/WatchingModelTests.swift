@@ -71,23 +71,59 @@ final class WatchingModelTests: XCTestCase {
         XCTAssertNil(WatchingModel.trend(weeklyUsd: [0, 10, 20]))
     }
 
-    /// The dot means "there is data here you haven't seen", not "you own things" — a comparison
-    /// of the catalog's price date against the one stored on the last visit. A count was
-    /// rejected: with no event log there is nothing to count that wouldn't be permanent state.
-    func testDotShowsOnlyForPriceDataNewerThanYourLastVisit() {
-        XCTAssertTrue(WatchingModel.hasUnseen(asOf: "2026-08-01", lastSeen: "2026-07-31"))
-        XCTAssertFalse(WatchingModel.hasUnseen(asOf: "2026-08-01", lastSeen: "2026-08-01"))
-        XCTAssertFalse(WatchingModel.hasUnseen(asOf: "2026-07-30", lastSeen: "2026-08-01"),
-                       "an older catalog is not news")
+    // MARK: Reached your price
+
+    private func want(_ target: Double?, _ currency: Currency = .usd, hunt: Bool = false) -> WantEntry {
+        var e = WantEntry(targetUsd: target, hunt: hunt ? Hunt(minCondition: .nm) : nil)
+        e.currency = currency.stored
+        return e
     }
 
-    func testFirstVisitShowsTheDot() {
-        XCTAssertTrue(WatchingModel.hasUnseen(asOf: "2026-08-01", lastSeen: nil))
+    /// At the price counts, a hunted card counts, and each target is held against its own currency.
+    func testCardsAtTheirPriceFurthestUnderFirst() {
+        let entries = ["at": want(10), "under": want(10), "over": want(10), "hunted": want(100, hunt: true),
+                       "euro": want(10, .eur), "none": want(nil), "unpriced": want(10), "zero": want(0)]
+        let usd = ["at": 10.0, "under": 5, "over": 10.01, "hunted": 90, "euro": 1, "none": 1, "zero": 0]
+        XCTAssertEqual(WatchingModel.reached(entries: entries, usd: usd, eur: ["euro": 12]), ["under", "hunted", "at"])
+        XCTAssertEqual(WatchingModel.reached(entries: entries, usd: [:], eur: ["euro": 9]), ["euro"])
     }
 
-    /// No catalog date at all (catalog missing or still downloading) is not news.
-    func testNoCatalogDateNoDot() {
-        XCTAssertFalse(WatchingModel.hasUnseen(asOf: nil, lastSeen: nil))
-        XCTAssertFalse(WatchingModel.hasUnseen(asOf: nil, lastSeen: "2026-08-01"))
+    func testACardAtYourPriceIsNotRepeatedAmongTheDrops() {
+        let news = WatchingModel.news(entries: ["a": want(10), "b": want(10), "c": want(nil, hunt: true)],
+                                      pct7d: ["a": -0.3, "b": -0.2, "c": -0.4, "gone": -0.5],
+                                      usd: ["a": 9, "b": 11], eur: [:])
+        XCTAssertEqual(news, .init(reached: ["a"], drops: ["b"]))
+    }
+
+    // MARK: The dot
+
+    /// It used to compare price dates alone, so every nightly update lit it for an empty screen.
+    func testNothingOnTheScreenNoDot() {
+        XCTAssertFalse(WatchingModel.hasUnseen(.init(), seen: nil))
+        XCTAssertFalse(WatchingModel.hasUnseen(.init(), seen: "drop a"))
+    }
+
+    func testTheDotIsForWhatWasNotThereLastTime() {
+        let first = WatchingModel.News(reached: ["a"], drops: ["b"])
+        XCTAssertTrue(WatchingModel.hasUnseen(first, seen: nil))
+        XCTAssertFalse(WatchingModel.hasUnseen(first, seen: first.stored), "visiting clears it, and tomorrow's prices alone don't bring it back")
+        XCTAssertFalse(WatchingModel.hasUnseen(.init(reached: ["a"]), seen: first.stored), "one leaving is nothing new to see")
+        XCTAssertTrue(WatchingModel.hasUnseen(.init(reached: ["a", "c"]), seen: first.stored))
+        XCTAssertTrue(WatchingModel.hasUnseen(.init(reached: ["a", "b"]), seen: first.stored), "a drop that reached the price")
+    }
+
+    /// The tile and the screen it opens have to agree, or visiting wouldn't clear the dot.
+    @MainActor func testTheTileAndTheScreenSeeTheSameNews() async throws {
+        let store = try CatalogStore(path: try FixtureCatalog.copyToTemp())
+        let wants = WantsModel(repo: InMemoryWantsRepository(), uid: "me")
+        wants.addMany(["swsh7-215", "swsh7-94"])
+        wants.update("swsh7-215") { $0.targetUsd = 100 }
+        let model = WatchingModel()
+        await model.load(store: store, wants: wants)
+        XCTAssertEqual(model.reached.map(\.id), ["swsh7-215"])
+        XCTAssertEqual(model.reached.first?.market, 92.5)
+        let tile = await WatchingModel.news(wishlist: wants.entries, store: store)
+        XCTAssertEqual(tile, model.news)
+        try store.close()
     }
 }

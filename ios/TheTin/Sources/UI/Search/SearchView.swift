@@ -27,14 +27,22 @@ final class SearchModel {
     /// setId → "Set name · 2016". Loaded once (a few hundred rows) so every result row can say
     /// which set it's from — without it a search for "Charizard" is sixty identical-looking rows.
     private var setCaptions: [String: String] = [:]
+    /// "Did you mean": searches close to a `text` that found nothing, each of which finds something.
+    private(set) var suggestions: [String] = []
+    private let suggester: SearchSuggestions
+    private var suggesting: Task<Void, Never>?
+    private let suggestionPause: Duration
 
     var text: String = "" {
         didSet { run() }
     }
 
-    init(store: CatalogStore, names: @escaping @Sendable () -> TranslatedNameIndex = { .bundled }) {
+    init(store: CatalogStore, suggestionPause: Duration = .milliseconds(350),
+         names: @escaping @Sendable () -> TranslatedNameIndex = { .bundled }) {
         self.store = store
         self.names = names
+        self.suggestionPause = suggestionPause
+        suggester = SearchSuggestions(store: store, names: names)
         // Read the names file now and off the main thread, so the first keystroke doesn't wait.
         Task.detached(priority: .utility) { _ = names() }
         let sets: [SetRecord] = (try? store.sets()) ?? []
@@ -53,6 +61,8 @@ final class SearchModel {
     }
 
     private func run() {
+        suggesting?.cancel()
+        suggestions = []
         let query = SearchQuery.parse(text)
         guard !query.isEmpty else {
             results = []
@@ -68,6 +78,19 @@ final class SearchModel {
         translatedNames = found?.translated ?? [:]
         prices = (try? store.previewPrices(cardIds: results.map(\.id))) ?? [:]
         eurPrices = (try? store.previewEur(cardIds: results.map(\.id))) ?? [:]
+        if results.isEmpty, sets.isEmpty { suggest() }
+    }
+
+    /// Once typing stops on an empty result. Off the main thread, in `SearchSuggestions`.
+    private func suggest() {
+        let text = text, suggester = suggester, pause = suggestionPause
+        suggesting = Task { [weak self] in
+            try? await Task.sleep(for: pause)
+            guard !Task.isCancelled else { return }
+            let close = await suggester.close(to: text)
+            guard !Task.isCancelled, let self, self.text == text else { return }
+            self.suggestions = close
+        }
     }
 
     /// Resolve recently viewed ids into catalog rows, with their prices. `cards(ids:)` answers a
@@ -123,7 +146,9 @@ struct SearchView: View {
         .overlay {
             // Not while recents are showing — the whole point is that the landing has something
             // on it, and an overlay would cover what it just gained.
-            if model.results.isEmpty, model.sets.isEmpty, !showsRecents {
+            if !model.suggestions.isEmpty {
+                didYouMean
+            } else if model.results.isEmpty, model.sets.isEmpty, !showsRecents {
                 ContentUnavailableView(
                     model.text.isEmpty ? "Search the catalog" : "No matches",
                     systemImage: "magnifyingglass",
@@ -146,6 +171,22 @@ struct SearchView: View {
             if let card = try? store.card(id: cardID.raw) {
                 CardDetailView(model: CardDetailModel(store: store, card: card, history: history ?? CatalogPriceHistory(store: store)),
                                store: store, collection: collection, wants: wants)
+            }
+        }
+    }
+
+    /// A typo is one tap from what was meant, with the rest of the search kept as typed.
+    private var didYouMean: some View {
+        ContentUnavailableView {
+            Label("No matches", systemImage: "magnifyingglass")
+        } description: {
+            Text("Did you mean")
+        } actions: {
+            ForEach(model.suggestions, id: \.self) { text in
+                Button(text) { model.text = text }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Did you mean \(text)?")
+                    .accessibilityHint("Searches for it")
             }
         }
     }

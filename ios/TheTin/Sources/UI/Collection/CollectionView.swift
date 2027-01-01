@@ -576,7 +576,7 @@ final class CollectionModel {
     }
 
     /// A new card filed behind a divider that names a place goes there (opt-in per divider).
-    private func homePlace(behind groupId: String) -> PlaceRef? {
+    func homePlace(behind groupId: String) -> PlaceRef? {
         guard let placeId = groups.first(where: { $0.id == groupId })?.defaultPlaceId,
               places.physical.contains(where: { $0.id == placeId }) else { return nil }
         return PlaceRef(placeId: placeId)
@@ -1337,7 +1337,7 @@ struct CollectionView: View {
     /// `importCSV` is not a tab — it opens Settings with the file picker already up. It rides on
     /// this enum anyway because the host is the only thing that can present Settings, and inventing
     /// a second callback for one case would be two ways to say "leave this screen".
-    enum GetStartedTab { case scan, browse, importCSV }
+    enum GetStartedTab { case scan, search, browse, importCSV }
 
     @Bindable var model: CollectionModel
     let store: CatalogStore
@@ -1409,14 +1409,6 @@ struct CollectionView: View {
     @Namespace private var zoomSpace
     @State private var deletingGroup: CardGroup?
     @State private var searchText = ""
-    /// The price date last seen on Watching, driving that row's dot.
-    ///
-    /// ⚠️ `@AppStorage`, NOT `AppConfig.watchingLastSeenAsOf`. The value was always written
-    /// correctly; a plain `UserDefaults` read is invisible to SwiftUI, so this list never
-    /// re-rendered to notice and the dot survived visiting the screen. It only appeared to work
-    /// when something *else* invalidated the view — adding a hunt mutates the `@Observable`
-    /// wants model, which is exactly the case it was first tested with (2026-08-01).
-    @AppStorage("watchingLastSeenAsOf") private var watchingLastSeenAsOf: String?
     @State private var editingEntry: CollectionEntry?
     @State private var editingSealed: SealedEntry?
     @Environment(\.hidesPrices) private var hidesPrices
@@ -1758,7 +1750,7 @@ struct CollectionView: View {
     }
 
     /// A first-run tin has nothing to total, spread, or file — so the screen's job is to say what a
-    /// tin is and offer the two ways to fill it. Dividers still show if any exist (deleting the
+    /// tin is and offer the ways to fill it. Dividers still show if any exist (deleting the
     /// last card mustn't strand them), and so do decks, sealed and doors with something in them: a
     /// tin holding only sealed products owns no CARDS, but it isn't empty, and a binder can be
     /// planned before the first card is in the tin.
@@ -1928,9 +1920,11 @@ struct CollectionView: View {
             HStack(alignment: .top, spacing: 8) {
                 ForEach(row) { door in
                     Button { go(.door(door)) } label: {
-                        TinDoorTile(door: door, count: doors.count(door),
-                                    dot: door == .watching && WatchingModel.hasUnseen(
-                                        asOf: model.priceAsOf, lastSeen: watchingLastSeenAsOf))
+                        if door == .watching, let wants {
+                            WatchingDoorTile(wishlist: wants.entries, catalog: model.catalogGeneration, store: store)
+                        } else {
+                            TinDoorTile(door: door, count: doors.count(door))
+                        }
                     }
                     .pressableTile()
                     .tinZoomSource(.door(door))
@@ -1947,7 +1941,7 @@ struct CollectionView: View {
             TinSectionTitle(title: "Dividers") {
                 Menu { newMenuItems } label: { Label("New", systemImage: "plus").labelStyle(.titleAndIcon) }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("New divider, deck box, binder or display case")
+                    .accessibilityLabel("Add a card, or a new divider, deck box, binder or display case")
             }
             if model.dividers.isEmpty {
                 Text("File your cards behind dividers, or start a deck box, a binder or a display case.")
@@ -1957,6 +1951,10 @@ struct CollectionView: View {
     }
 
     @ViewBuilder private var newMenuItems: some View {
+        // The picture says which way it goes: the camera once it's set up, otherwise by name.
+        Button { onGetStarted?(scannerReady ? .scan : .search) }
+            label: { Label("Add a card", systemImage: scannerReady ? "camera.viewfinder" : "magnifyingglass") }
+        Divider()
         Button { showingNewGroup = true } label: { Label("New divider", systemImage: "folder.badge.plus") }
         Button { dividerSettings = DividerSettingsRequest(group: nil) }
             label: { Label("New smart divider", systemImage: "wand.and.stars") }
@@ -1998,7 +1996,7 @@ struct CollectionView: View {
         return DropsKey(wishlist: wants.entries, catalog: model.catalogGeneration)
     }
 
-    /// First run: say what a tin is, then the two ways to put a card in one. The scanner option
+    /// First run: say what a tin is, then the ways to put a card in one. The scanner option
     /// names its one-time download up front (it's ~half a gig) so tapping through isn't a
     /// surprise — and drops the download line once the pack is installed.
     private var emptyTin: some View {
@@ -2022,10 +2020,14 @@ struct CollectionView: View {
                         : "One-time download, then your camera names any card.",
                     prominent: true) { onGetStarted?(.scan) }
                 getStartedOption(
+                    title: "Search for a card",
+                    caption: "Type a name or a number and add it by hand.",
+                    prominent: false) { onGetStarted?(.search) }
+                getStartedOption(
                     title: "Browse sets",
-                    caption: "Pick a set, find the card, add it by hand.",
+                    caption: "Pick a set and add the cards you have, many at once.",
                     prominent: false) { onGetStarted?(.browse) }
-                // The option for everyone who did NOT start collecting today. Both choices above
+                // The option for everyone who did NOT start collecting today. The choices above
                 // assume an empty collection and a card in your hand; someone arriving with 3,000
                 // cards in another app or a spreadsheet had nothing here, and the importer that
                 // would have taken them — multi-format, and it restores our own export's dividers —

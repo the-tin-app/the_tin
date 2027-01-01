@@ -84,7 +84,7 @@ enum TestingTools {
         RatingPromptModel.lastVersionKey,      // rating pop-up: may ask again in this version
         RatingPromptModel.forcedKey,           // rating pop-up: undo "Show rating request"
         AppConfig.scannerPromptDismissedKey,   // Discover's "Add cards with your camera" banner
-        "watchingLastSeenAsOf",                // Watching row's "new prices" dot
+        AppConfig.watchingSeenKey,             // Watching tile's "something new" dot
     ]
 
     /// TipKit's datastore can only be reset BEFORE `Tips.configure()`, i.e. at launch. The reset

@@ -12,6 +12,8 @@ struct AcquiredCopy: Equatable {
     var cardId: String
     /// How many went in.
     var count: Int
+    /// The Undo offer standing for the change that added it, when there is one (`addMany`).
+    var undo: UUID? = nil
 }
 
 /// Cards added and not asked about yet. In memory only: a question is about what you're doing now,
@@ -26,6 +28,9 @@ final class AddedCards {
         waiting.append(copy)
         token += 1
     }
+
+    /// Undone: those cards are out again, so there is nothing to ask about them.
+    func forget(undo: UUID) { waiting.removeAll { $0.undo == undo } }
 
     func take() -> [AcquiredCopy] {
         defer { waiting = [] }

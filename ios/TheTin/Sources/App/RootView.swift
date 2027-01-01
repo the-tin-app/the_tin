@@ -165,6 +165,9 @@ private struct MainTabView: View {
                                onGetStarted: { tab in
                                    switch tab {
                                    case .scan: selection = .scan
+                                   case .search:
+                                       searchModel?.text = ""   // a new card, not the last search
+                                       selection = .search
                                    // There is no Browse tab any more — push the catalog onto
                                    // Discover's stack so the CTA lands ON it, not near it.
                                    case .browse:
@@ -494,6 +497,7 @@ private struct AppToasts: ViewModifier {
                         let along = model.wants?.undoable.flatMap { $0.goesWith == undoable.id ? $0 : nil }
                         UndoToast(undoable: undoable.offer(with: along)) {
                             if along != nil { model.wants?.undoRemoval() }
+                            model.addedCards.forget(undo: undoable.id)
                             Task { await collection.undoLastDelete() }
                         }
                         .transition(toastTransition)
