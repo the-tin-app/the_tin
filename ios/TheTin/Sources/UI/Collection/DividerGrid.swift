@@ -66,7 +66,6 @@ struct DividerGrid<Cell: View>: View {
     }
 
     private func settle(_ next: [String]?) {
-        DragLog.shared.moves += 1
         withAnimation(reduceMotion ? nil : .snappy) { order = next }
     }
 
@@ -90,15 +89,13 @@ private struct DividerDrop: DropDelegate {
     let drop: () -> Void
 
     func validateDrop(info: DropInfo) -> Bool { accepts }
-    func dropEntered(info: DropInfo) { DragLog.shared.enter += 1; over(info.location) }
+    func dropEntered(info: DropInfo) { over(info.location) }
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        DragLog.shared.over += 1
         over(info.location)
         return DropProposal(operation: .move)
     }
-    func dropExited(info: DropInfo) { DragLog.shared.exit += 1; left() }
+    func dropExited(info: DropInfo) { left() }
     func performDrop(info: DropInfo) -> Bool {
-        DragLog.shared.drops += 1
         drop()
         return true
     }
