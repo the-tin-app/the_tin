@@ -26,8 +26,8 @@ struct TradeLine: Identifiable, Equatable {
 /// what makes "add $20 to even it out" mean the obvious thing.
 struct TradeSide: Equatable {
     var lines: [TradeLine] = []
-    /// Cash on this side, typed in the display currency (a trade is never saved, so it has no
-    /// stored currency of its own). The name is from when that was always dollars.
+    /// Cash on this side, typed in the display currency (`UnfinishedTrade` notes which that was).
+    /// The name is from when that was always dollars.
     var cashUsd: Double = 0
 
     var isEmpty: Bool { lines.isEmpty && cashUsd == 0 }
@@ -264,22 +264,65 @@ struct TradePlan: Equatable {
 
 /// A trade in progress, across a table.
 ///
-/// Held in memory only. A trade lasts minutes; persisting it would mean a file, a decode
-/// migration and an "abandoned trade" state, for a screen you close when you walk away.
-/// Nothing is written anywhere until `execute`.
+/// What's on the table is kept as it changes (`UnfinishedTradeStore`), because one swipe back used
+/// to throw away a trade that took ten minutes to build. Nothing in the tin is written until
+/// `execute`.
 ///
 /// There is deliberately no trade-ledger entity. `soldAt` with `soldFor: nil` already means
 /// "traded away" (see `CollectionEntry.soldFor`) and `AcquiredVia.traded` already exists, so
 /// both halves of the history are preserved by the model the app already has.
 @MainActor @Observable
 final class TradeSession {
-    var yours = TradeSide()
-    var theirs = TradeSide()
+    var yours = TradeSide() { didSet { if yours != oldValue { keep() } } }
+    var theirs = TradeSide() { didSet { if theirs != oldValue { keep() } } }
     private(set) var pricing = TradePrices()
 
     private let store: CatalogStore
+    /// Where the trade is kept while it isn't finished. nil = nowhere (tests).
+    private let drafts: UnfinishedTradeStore?
+    /// Putting back what was kept isn't a change to it.
+    private var isPickingUp = false
 
-    init(store: CatalogStore) { self.store = store }
+    init(store: CatalogStore, drafts: UnfinishedTradeStore? = nil) {
+        self.store = store
+        self.drafts = drafts
+    }
+
+    // MARK: Keeping it
+
+    /// Save what's on the table. Called on every change, and again when a completed trade is undone.
+    func keep() {
+        guard !isPickingUp else { return }
+        drafts?.save(UnfinishedTrade(yours: yours, theirs: theirs, currency: pricing.ctx.display))
+    }
+
+    /// Put the kept trade back on the table, as far as it still stands: a card of yours that has
+    /// gone comes off, and a stack never offers more copies than you have. Says what changed.
+    ///
+    /// Also run when the screen comes back into view, since a trade opened on top of this one may
+    /// have replaced or finished it. The reduced trade isn't written back until you change it.
+    @discardableResult
+    func pickUp(owned: [CollectionEntry]) -> UnfinishedTrade.Restored {
+        let kept = drafts?.trade?.restored(owned: owned, ctx: MoneyContext.current) ?? UnfinishedTrade.Restored()
+        isPickingUp = true
+        yours = kept.yours
+        theirs = kept.theirs
+        isPickingUp = false
+        reprice()
+        return kept
+    }
+
+    /// Clear the table, kept copy included.
+    func startOver() {
+        yours = TradeSide()
+        theirs = TradeSide()
+        reprice()
+        drafts?.clear()
+    }
+
+    /// The trade is done, so there is nothing to come back to. The table itself stays as it was:
+    /// undoing the trade shows it again.
+    func finish() { drafts?.clear() }
 
     // MARK: Composition
 
@@ -324,7 +367,7 @@ final class TradeSession {
     /// invert the entire screen.
     func seedTheirSide(from payload: ShareList.Payload, now: Date = Date()) {
         guard payload.k == .trade else { return }
-        theirs.lines.removeAll()
+        var lines: [TradeLine] = []
         for item in payload.i {
             let slab = item.g.flatMap(ShareItems.Slab.init)
             let condition = item.d.flatMap(CardCondition.init(rawValue:)) ?? .nm
@@ -339,8 +382,9 @@ final class TradeSession {
                                             addedAt: now, variant: variant.rawValue)
             synthetic.grader = slab?.grader.rawValue
             synthetic.gradeLabel = slab?.words
-            theirs.lines.append(TradeLine(entry: synthetic, copies: max(1, item.q ?? 1)))
+            lines.append(TradeLine(entry: synthetic, copies: max(1, item.q ?? 1)))
         }
+        theirs.lines = lines
         reprice()
     }
 

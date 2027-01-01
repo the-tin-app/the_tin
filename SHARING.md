@@ -115,6 +115,15 @@ Not built (a product call): a single "match me" link that carries both lists (ne
 kind, which older apps would bounce to the browser, and a site update), and a short-lived
 rendezvous code so two phones at a table can swap links without pasting.
 
+## The unfinished trade (1.0.9)
+
+What's on the trade table is kept as it changes, in `unfinished-trade.json` on the phone
+(`UnfinishedTrade`): your rows by id and count, their cards whole, cash with the currency it was
+typed in. It is not in the tin's file, the backup or sync. Opening the trade screen puts it back; a
+card of yours that is gone comes off, a smaller stack is capped, and the screen says so. Completing
+the trade clears it, undoing the trade brings it back, and "Start over" asks first. A friend's list or
+a trade match opened while there is one asks what to do: nothing is merged or replaced unasked.
+
 ## Read-only web viewer — built 2026-12-23 (`feat/web-viewer`)
 
 **Settings → Data → "Share a view-only link to your tin"** makes a third living link, kind

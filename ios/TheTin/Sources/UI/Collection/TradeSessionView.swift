@@ -14,7 +14,9 @@ struct TradeSessionRoute: Hashable {
 /// who is favored and by how much — to two people who are about to act on the answer, so every
 /// number on it states what it is a share of and admits when it doesn't know.
 ///
-/// Nothing is written until Execute. See `TradeSession` for why there is no trade ledger.
+/// Nothing in the tin is written until Execute. See `TradeSession` for why there is no trade ledger.
+/// What's on the table is kept on this phone as you go (`UnfinishedTradeStore`), so leaving the
+/// screen loses nothing and "Start over" is the way to clear it.
 struct TradeSessionView: View {
     @Bindable var model: CollectionModel
     let store: CatalogStore
@@ -51,7 +53,17 @@ struct TradeSessionView: View {
     @State private var session: TradeSession?
     @State private var picking: PickingSide?
     @State private var confirmingExecute = false
+    @State private var confirmingStartOver = false
     @State private var executing = false
+    /// The unfinished trade, while this screen asks what to do with it and the cards it opened with.
+    @State private var unfinished: UnfinishedTrade.Restored?
+    /// Said above a trade that was picked up again. nil once you start over.
+    @State private var pickedUpNote: String?
+    /// The cards this screen opened with are on the table, rather than another trade you kept.
+    @State private var seeded = false
+    private var drafts: UnfinishedTradeStore { .shared }
+    /// Opened with cards on it: a friend's list, or a trade match.
+    private var isSeeded: Bool { offer != nil || !seedYours.isEmpty }
     /// Set once the trade is written. Holds the whole plan, because undoing needs the rows as
     /// they were and the ids the plan minted — not just the knowledge that something happened.
     @State private var executed: TradePlan?
@@ -69,27 +81,94 @@ struct TradeSessionView: View {
                 recorded(executed)
             } else if let session {
                 content(session)
+            } else if let unfinished {
+                unfinishedChoice(unfinished)
             } else {
                 TinLoadingView(label: "Setting up…")
             }
         }
         .navigationTitle("Trade")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            guard session == nil else { return }
-            let s = TradeSession(store: store)
+        // Your side is looked up by id, so not before the tin has been read: a link can open this
+        // screen during launch, and every card would look gone.
+        .task(id: model.hasLoadedEntries) {
+            if model.hasLoadedEntries { setTable() }
+        }
+    }
+
+    // MARK: Opening
+
+    /// Runs each time the screen appears: first to set the table, then to read it again, because a
+    /// trade opened on top of this one (a friend's link) may have replaced or finished it.
+    private func setTable() {
+        guard executed == nil else { return }
+        if let session {
+            pickedUpNote = session.pickUp(owned: model.entries).changes
+            return
+        }
+        guard let kept = drafts.trade else { return start(keeping: false) }
+        let today = kept.restored(owned: model.entries, ctx: MoneyContext.current)
+        if today.isEmpty { start(keeping: false) }
+        else if isSeeded { unfinished = today }   // never merged or cleared without asking
+        else { start(keeping: true) }
+    }
+
+    /// - Parameter keeping: start from the unfinished trade rather than an empty table.
+    private func start(keeping: Bool, seeding: Bool = true) {
+        let s = TradeSession(store: store, drafts: drafts)
+        if keeping {
+            let when = drafts.trade?.savedAt.formatted(.relative(presentation: .named)) ?? ""
+            let changes = s.pickUp(owned: model.entries).changes
+            pickedUpNote = ["Your unfinished trade, last changed \(when).", changes].compactMap { $0 }.joined(separator: " ")
+        } else {
+            s.startOver()
+        }
+        if seeding {
             if let offer { s.seedTheirSide(from: offer) }
             for id in seedYours {
                 if let entry = model.entries.first(where: { $0.id == id && !$0.isSold }) { s.offer(entry) }
             }
-            session = s
         }
+        seeded = seeding
+        session = s
+        unfinished = nil
+    }
+
+    /// Cards arrived (a friend's list, a match) while another trade was still on the table. Neither
+    /// is touched until you say; going back leaves both as they are.
+    private func unfinishedChoice(_ kept: UnfinishedTrade.Restored) -> some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("You have an unfinished trade").font(.headline)
+                    Text(unfinishedSummary(kept)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+            Section {
+                Button("Keep my unfinished trade") { start(keeping: true, seeding: false) }
+                // Your side laid out, and now their list: the two belong together.
+                if offer != nil, seedYours.isEmpty, kept.theirs.lines.isEmpty {
+                    Button("Add their cards to it") { start(keeping: true) }
+                }
+                Button("Start a new trade with these cards", role: .destructive) { start(keeping: false) }
+            } footer: {
+                Text("A new trade clears the unfinished one. Cards in your tin aren't touched.")
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private func unfinishedSummary(_ kept: UnfinishedTrade.Restored) -> String {
+        func cards(_ n: Int) -> String { n == 1 ? "1 card" : "\(n) cards" }
+        return "You give \(cards(kept.yours.cardCount)), they give \(cards(kept.theirs.cardCount))."
     }
 
     @ViewBuilder private func content(_ session: TradeSession) -> some View {
         List {
+            if let pickedUpNote { startOverSection(session, note: pickedUpNote) }
             balanceSection(session)
-            if let offer, seedYours.isEmpty {
+            if let offer, seedYours.isEmpty, seeded {
                 // Opened from their trade link: their want list completes the picture.
                 Section {
                     NavigationLink(value: TradeMatchRoute(want: nil, trade: offer)) {
@@ -101,6 +180,9 @@ struct TradeSessionView: View {
             side(session, mine: true)
             side(session, mine: false)
             executeSection(session)
+            if pickedUpNote == nil, !(session.yours.isEmpty && session.theirs.isEmpty) {
+                startOverSection(session, note: nil)
+            }
         }
         .listStyle(.insetGrouped)
         // Two ways off the decimal pad, because it offers none of its own: an explicit Done, and
@@ -128,6 +210,25 @@ struct TradeSessionView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// At the top while the screen explains where this trade came from, else at the bottom.
+    private func startOverSection(_ session: TradeSession, note: String?) -> some View {
+        Section {
+            if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            Button("Start over", role: .destructive) { confirmingStartOver = true }
+                // On the button, not the List, for the reason the execute dialog is.
+                .confirmationDialog("Start over?", isPresented: $confirmingStartOver, titleVisibility: .visible) {
+                    Button("Clear both sides", role: .destructive) {
+                        session.startOver()
+                        pickedUpNote = nil
+                    }
+                } message: {
+                    Text("Both sides of the trade are cleared. Cards in your tin aren't touched.")
+                }
+        } footer: {
+            if note == nil { Text("The trade is kept on this phone until you finish it or start over.") }
         }
     }
 
@@ -459,6 +560,7 @@ struct TradeSessionView: View {
         // reversed, a failed write would hand you their cards while yours stayed put.
         guard await model.applyTradePlan(plan) else { return }
         for draft in plan.incomingDrafts { staging.append(draft) }
+        session.finish()
         executed = plan
     }
 
@@ -516,6 +618,8 @@ struct TradeSessionView: View {
         defer { executing = false }
         guard await model.revertTradePlan(plan) else { return }
         for draft in plan.incomingDrafts { staging?.remove(id: draft.id) }
+        // Not a finished trade after all.
+        session?.keep()
         executed = nil
     }
 
