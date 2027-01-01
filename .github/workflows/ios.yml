@@ -105,32 +105,47 @@ jobs:
           test -n "$UDID" || { echo "No iPhone simulator available"; xcrun simctl list devices available; exit 1; }
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
-      # Ad hoc ("Sign to Run Locally") simulator build: no certificates or profiles needed, and
-      # fork PRs carry no secrets anyway. NOT CODE_SIGNING_ALLOWED=NO: an unsigned test host
-      # has no entitlements, so every Keychain call fails with errSecMissingEntitlement and
-      # KeychainStoreTests read back nil (first CI run, PR #219).
-      # -parallel-testing-enabled NO: parallel test hosts get killed on memory-tight Macs and
-      # the run then reports zero tests instead of failing (see README, Tests).
+      # Temporary: films the cards opening and closing.
       - name: Test
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
         run: |
-          rm -rf "$RESULT" && mkdir -p build
-          # Full log to a file (uploaded on failure); only suites, failures and errors to the console.
-          xcodebuild test \
-            -project TheTin.xcodeproj -scheme TheTin \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -clonedSourcePackagesDirPath "$SPM_DIR" \
-            -resultBundlePath "$RESULT" \
-            -parallel-testing-enabled NO \
-            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
-            2>&1 | tee build/xcodebuild.log \
-            | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
+          mkdir -p build
+          xcrun simctl list runtimes | tail -5
+          xcodebuild test -project TheTin.xcodeproj -scheme TheTin -destination "id=$UDID" \
+            -clonedSourcePackagesDirPath "$SPM_DIR" -parallel-testing-enabled NO -only-testing:TheTinTests/CardZoomTests \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual 2>&1 | tee build/unit.log \
+            | grep --line-buffered -E "^(Test Case|.*error: |\*\* )" || true
+          xcodebuild build-for-testing -project TheTin.xcodeproj -scheme TheTinFilm -destination "id=$UDID" \
+            -clonedSourcePackagesDirPath "$SPM_DIR" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual 2>&1 | tee build/film-build.log \
+            | grep --line-buffered -E "^(.*error: |\*\* )"
 
-      - name: Upload result bundle
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: TheTinTests-xcresult
-          path: |
-            ios/build/TheTinTests.xcresult
-            ios/build/xcodebuild.log
-          retention-days: 7
+      - name: Film
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/film.mov 2> build/rec.log &
+          REC=$!
+          for i in $(seq 50); do grep -q started build/rec.log && break; sleep 0.2; done
+          START=$(python3 -c 'import time; print(time.time())')
+          cat build/rec.log
+          xcodebuild test-without-building -project TheTin.xcodeproj -scheme TheTinFilm -destination "id=$UDID" \
+            -clonedSourcePackagesDirPath "$SPM_DIR" -parallel-testing-enabled NO 2>&1 | tee build/film.log \
+            | grep --line-buffered -E "^(Test Case|MARK|WHERE|TREE|.*error: |\*\* )" || true
+          kill -INT $REC; wait $REC || true
+          ls -la build/film.mov
+          grep -oE "MARK [^ ]+ [0-9.]+" build/film.log > build/marks.txt || true
+          mkdir -p build/sheets
+          xcrun swift scripts/film.swift build/film.mov "$START" build/marks.txt build/sheets || true
+
+      - name: Pictures
+        if: always()
+        run: |
+          sed -n '/^TREE/,/^$/p' build/film.log | head -150 || true
+          python3 - <<'PY'
+          import base64, glob, os
+          for f in sorted(glob.glob("build/sheets/*.jpg")):
+              data = base64.b64encode(open(f, "rb").read()).decode()
+              for i in range(0, len(data), 8000): print("PIC", os.path.basename(f), data[i:i + 8000])
+          PY

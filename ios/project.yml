@@ -253,7 +253,26 @@ targets:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: "Apple Distribution"
           PROVISIONING_PROFILE_SPECIFIER: "The Tin Widgets App Store"
+  TheTinFilm:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: TheTin/Film
+    dependencies:
+      - target: TheTin
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: TheTin
 schemes:
+  TheTinFilm:
+    build:
+      targets:
+        TheTin: all
+        TheTinFilm: [test]
+    test:
+      targets:
+        - TheTinFilm
   TheTin:
     build:
       targets:
