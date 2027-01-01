@@ -130,7 +130,7 @@ struct CardFactSheet: View {
                     Image(systemName: "photo").font(.caption)
                     Text("No image offline").font(.caption2)
                 }
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
             }

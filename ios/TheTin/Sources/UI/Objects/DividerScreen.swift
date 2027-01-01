@@ -155,7 +155,7 @@ struct CardTopRow: View {
                         Text(card?.name ?? entry.cardId).rowName(lines: 2)
                         Text(CollectionEntryRow.details(entry)).font(.caption).foregroundStyle(.secondary)
                         if let from = entry.acquiredFrom, !from.isEmpty {
-                            Text("from \(from)").font(.caption2).foregroundStyle(.tertiary)
+                            Text("from \(from)").font(.caption2).foregroundStyle(.secondary)
                         }
                         TagLine(tags: entry.tagNames)
                     }

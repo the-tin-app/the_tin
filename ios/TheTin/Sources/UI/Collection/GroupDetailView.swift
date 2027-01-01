@@ -38,9 +38,9 @@ struct CollectionEntryRow: View {
                         Text(Self.details(entry))
                             .font(.caption).foregroundStyle(.secondary)
                         if let dividerName {
-                            Text(dividerName).font(.caption2).foregroundStyle(.tertiary)
+                            Text(dividerName).font(.caption2).foregroundStyle(.secondary)
                         } else if let from = entry.acquiredFrom, !from.isEmpty {
-                            Text("from \(from)").font(.caption2).foregroundStyle(.tertiary)
+                            Text("from \(from)").font(.caption2).foregroundStyle(.secondary)
                         }
                         TagLine(tags: entry.tagNames)
                     }
@@ -704,7 +704,7 @@ struct GroupDetailView: View {
                             .frame(height: 56)
                         if series.cardsWithHistory < series.totalCards {
                             Text("Based on \(series.cardsWithHistory) of \(series.totalCards) cards with price history.")
-                                .font(.caption2).foregroundStyle(.tertiary)
+                                .font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)

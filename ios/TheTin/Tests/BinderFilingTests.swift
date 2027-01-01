@@ -281,7 +281,7 @@ final class BulkPlaceAndReplaceTests: XCTestCase {
         for e in [card("a", "A"), card("s", "S", qty: 2)] { await model.saveEntry(e) }
         try await settle { model.allEntries.count == 2 && model.place("b1") != nil }
         let plan = BulkPlace.plan(model.entries, to: binder, pockets: true, all: model.allEntries)
-        let saved = await model.setPlaces(plan.result)
+        let saved = await model.applyFiling(plan.result, message: "Put them away")
         XCTAssertTrue(saved)
         try await settle { model.allEntries.count == 3 }
         XCTAssertEqual(model.entries(atPlace: "b1").compactMap { $0.place?.pocket }, [0, 1, 2])

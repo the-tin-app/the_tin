@@ -516,9 +516,6 @@ final class TradeSession {
             let row = line.entry
             let copies = min(max(line.copies, 1), row.qty)
             plan.originalEntries.append(row)
-            // Money on a row is a total ("Price paid — total"), so it divides across the copies
-            // and the cost basis survives the split.
-            let share = { (total: Double?) in total.map { $0 / Double(row.qty) } }
             if copies == row.qty {
                 var gone = row
                 gone.soldAt = now
@@ -529,17 +526,12 @@ final class TradeSession {
                 // The REMAINDER keeps the original id: it is the row that continues to exist, so
                 // an undo or a backup referencing that id still resolves to a card you own rather
                 // than to a closed record.
-                var kept = row
-                kept.qty = row.qty - copies
-                kept.pricePaid = share(row.pricePaid).map { $0 * Double(kept.qty) }
-                kept.gradingFeeUsd = share(row.gradingFeeUsd).map { $0 * Double(kept.qty) }
-
-                var gone = row
-                gone.id = UUID().uuidString
+                // The one splitter (`CopySplit`): what was paid is shared out to the cent, and the
+                // photos, ID, cert and history stay with the copy you keep.
+                let split = CopySplit.take(copies, from: row, newId: UUID().uuidString)
+                let kept = split.rest ?? row
+                var gone = split.part
                 plan.mintedIds.append(gone.id)
-                gone.qty = copies
-                gone.pricePaid = share(row.pricePaid).map { $0 * Double(copies) }
-                gone.gradingFeeUsd = share(row.gradingFeeUsd).map { $0 * Double(copies) }
                 gone.soldAt = now
                 gone.soldFor = nil
                 gone.forTrade = nil

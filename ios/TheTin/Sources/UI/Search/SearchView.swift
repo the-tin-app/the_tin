@@ -236,7 +236,7 @@ struct SearchView: View {
                         Text(model.caption(for: card))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         if let hp = card.hp {
-                            Text("HP \(hp)").font(.caption2).foregroundStyle(.tertiary)
+                            Text("HP \(hp)").font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                 } trailing: {

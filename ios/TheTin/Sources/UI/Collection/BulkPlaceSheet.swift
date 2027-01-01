@@ -103,7 +103,9 @@ struct BulkPlaceSheet: View {
     private func save(_ plan: BinderFill.Plan) {
         working = true
         Task {
-            let saved = await model.setPlaces(plan.result)
+            let n = Self.counted(plan.cardCount)
+            let saved = await model.applyFiling(plan.result, message: place.map { "Put \(n) in \($0.name)" }
+                                                    ?? "Cleared the place of \(n)")
             working = false
             guard saved else { return }
             dismiss()

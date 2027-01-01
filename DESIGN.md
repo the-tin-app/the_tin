@@ -107,6 +107,9 @@ gold card inside it.
 - **System semantic colors** (label, secondaryLabel, tertiaryLabel, systemBackground,
   separator) everywhere. No raw hex in chrome; the system palette carries Dark Mode and
   increased-contrast for free.
+- **Words are never fainter than `.secondary`.** `.tertiary` is about 1.8:1 on white, too faint
+  to read in daylight. It is for chevrons and other symbols that repeat what the row already says.
+  A caption that matters less than its neighbour says so with size, not with a lighter gray.
 
 ### Materials
 - **Steel, wood, paper, glass and lamplight** (`ObjectColors`): what the four objects are made of.

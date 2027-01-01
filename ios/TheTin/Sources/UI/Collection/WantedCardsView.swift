@@ -418,7 +418,7 @@ private struct WishlistRow: View {
             }
             if inCollectedSet {
                 Text("In a set you collect")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption2).foregroundStyle(.secondary)
                     .rowName(lines: 1)
             }
         }

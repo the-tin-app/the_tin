@@ -144,7 +144,7 @@ private struct EntryCardPage: View {
                             // Date-range caption instead of axis marks — keeps the sparkline bare
                             // but answers "what time span is this?".
                             (Text("raw market trend · ") + Text(first...last))
-                                .font(.caption2).foregroundStyle(.tertiary)
+                                .font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                 }

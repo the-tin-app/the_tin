@@ -422,11 +422,11 @@ struct CardDetailView: View {
                             }
                             if company == .psa, let p = currentPrinting, printingGraded.isEmpty, !graded.isEmpty {
                                 Text("Shown for the card overall — no \(p.printing)-specific graded sales.")
-                                    .font(.caption2).foregroundStyle(.tertiary)
+                                    .font(.caption2).foregroundStyle(.secondary)
                             }
                             if company != .psa || !Self.slabTiles(price, company).isEmpty {
                                 Text("\(company.label) prices are for the card's main printing\(price.rawPrinting.map { " (\($0))" } ?? "").")
-                                    .font(.caption2).foregroundStyle(.tertiary)
+                                    .font(.caption2).foregroundStyle(.secondary)
                             }
                         }
                         // Ungraded per-condition prices (NM/LP/MP/HP/DMG). When the selected
@@ -454,7 +454,7 @@ struct CardDetailView: View {
                                 }
                                 if let p = currentPrinting, !model.conditions.isEmpty {
                                     Text("Shown for the card overall — no \(p.printing)-specific condition prices.")
-                                        .font(.caption2).foregroundStyle(.tertiary)
+                                        .font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -508,7 +508,7 @@ struct CardDetailView: View {
                                 GraphExplainer(text: GradingTips.Graph.population)
                                 if currentPrinting != nil {
                                     Text("Population counts are for the card overall — graders don't split printings here.")
-                                        .font(.caption2).foregroundStyle(.tertiary)
+                                        .font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -738,7 +738,7 @@ struct CardDetailView: View {
             HStack(spacing: 4) {
                 Text(MoneyFormat.plain(eur, .eur)).monospacedDigit()
                 Text(currentPrinting == nil ? "Cardmarket" : "Cardmarket · card overall")
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -749,7 +749,7 @@ struct CardDetailView: View {
                   let usd = ctx.usd(price.rawUsd) {
             HStack(spacing: 4) {
                 Text(ctx.text(usd)).monospacedDigit()
-                Text("TCGplayer").foregroundStyle(.tertiary)
+                Text("TCGplayer").foregroundStyle(.secondary)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -939,7 +939,7 @@ struct CardDetailView: View {
                 GraphExplainer(text: GradingTips.Graph.priceHistory)
                 if currentPrinting != nil {
                     Text("History is for the card overall — PPT has no per-printing history.")
-                        .font(.caption2).foregroundStyle(.tertiary)
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
             }
         case .empty where model.tier == .casual:
@@ -1091,7 +1091,7 @@ struct CardDetailView: View {
                                                               name: model.card.name,
                                                               number: model.card.number))
                 Text("Opens in-app. Searches use card name, set, and number.")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption2).foregroundStyle(.secondary)
                     .padding(.top, 6)
             }
             .padding(.top, 6)
@@ -1207,9 +1207,9 @@ struct CardDetailView: View {
                         .font(.caption2).foregroundStyle(Color.statusCaution)
                 }
                 Text("Estimate only — not what this specific copy will cost. Once you grade it, record the actual fee on the entry for accurate cost-basis and insurance reports.")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption2).foregroundStyle(.secondary)
                 Text("Odds use the full graded population (\(roi.totalPopulation) graded) — copies people chose to grade; your card's odds depend on its condition.")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         } label: {
             HStack(spacing: 8) {
@@ -1337,7 +1337,7 @@ private struct PriceTile: View {
             }
             DeltaBadge(record: delta)
             if let footnote {
-                Text(footnote).font(.caption2).foregroundStyle(.tertiary)
+                Text(footnote).font(.caption2).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
         }

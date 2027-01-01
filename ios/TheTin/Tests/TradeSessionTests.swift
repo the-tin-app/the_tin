@@ -178,6 +178,25 @@ final class TradeSessionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(kept.pricePaid) + XCTUnwrap(gone.pricePaid), 30, accuracy: 0.001)
     }
 
+    /// Trading two of a photographed, labelled stack used to copy its photos, ID and history onto
+    /// the copies that left, so two rows answered to one label.
+    func testTheCopiesThatLeaveDoNotTakeThePhotosOrTheIDWithThem() throws {
+        let s = TradeSession(store: store)
+        var row = owned("e1", qty: 3, pricePaid: 10)
+        row.copyId = "TIN-1"
+        row.photos = EntryPhotos(front: "a.jpg")
+        s.offer(row)
+        s.setCopies(2, forYourLine: "e1")
+        let plan = s.plan()
+        let kept = try XCTUnwrap(plan.updatedEntries.first { $0.id == "e1" })
+        let gone = try XCTUnwrap(plan.updatedEntries.first { $0.id != "e1" })
+        XCTAssertEqual(kept.copyId, "TIN-1")
+        XCTAssertNotNil(kept.photos)
+        XCTAssertNil(gone.copyId)
+        XCTAssertNil(gone.photos)
+        XCTAssertEqual(try XCTUnwrap(kept.pricePaid) + XCTUnwrap(gone.pricePaid), 10, accuracy: 0.0001)
+    }
+
     /// Nothing enters the tin unreviewed — incoming cards land in scan staging, pre-tagged so the
     /// review screen already knows how they were acquired.
     func testIncomingCardsLandInStagingMarkedAsTraded() throws {

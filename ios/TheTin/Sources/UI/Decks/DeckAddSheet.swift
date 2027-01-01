@@ -78,7 +78,7 @@ struct DeckAddSheet: View {
                                dividerName: box ?? model.groups.first { $0.id == entry.groupId }?.name,
                                value: nil, hidesNoData: true)
             Text("\(n)").font(.body.monospacedDigit().weight(n > 0 ? .semibold : .regular))
-                .foregroundStyle(n > 0 ? .primary : .tertiary)
+                .foregroundStyle(n > 0 ? .primary : .secondary)
                 .frame(minWidth: 20, alignment: .trailing)
                 .accessibilityHidden(true)
             Stepper("Copies of \(index.name(for: entry, store: store))", value: Binding(

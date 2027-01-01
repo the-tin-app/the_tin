@@ -177,7 +177,7 @@ private struct SetGoalRow: View {
                 // reading as the whole cost.
                 if !progress.isComplete, progress.pricedMissing < progress.remaining {
                     Text("\(progress.pricedMissing) of \(progress.remaining) priced")
-                        .font(.caption2).foregroundStyle(.tertiary)
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }
