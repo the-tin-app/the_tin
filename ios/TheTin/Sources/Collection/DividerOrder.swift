@@ -1,6 +1,6 @@
 import Foundation
 
-/// The arithmetic of dragging a divider to a new spot (`DividerGrid`).
+/// The arithmetic of moving a divider: dragged to a new spot (`DividerGrid`), or a place at a time.
 enum DividerOrder {
     /// The place in the order under a point, in a grid of equal cells filled row by row. A point past
     /// the last divider means the end.
@@ -18,5 +18,22 @@ enum DividerOrder {
         var out = ids.filter { $0 != id }
         out.insert(id, at: min(max(index, 0), out.count))
         return out
+    }
+
+    /// One place nearer the start of the order, or nearer its end: up and down, as they stand.
+    enum Step { case up, down }
+
+    /// `ids` with one of them a place further up or down, or nil when it is already at that end.
+    static func stepping(_ id: String, _ step: Step, in ids: [String]) -> [String]? {
+        guard let at = ids.firstIndex(of: id) else { return nil }
+        let to = step == .up ? at - 1 : at + 1
+        return ids.indices.contains(to) ? moving(id, to: to, in: ids) : nil
+    }
+
+    /// "Trainers moved up, now 2 of 5." What VoiceOver says, since the focus doesn't move.
+    static func spoken(_ name: String, _ step: Step, id: String, in ids: [String]) -> String {
+        let moved = "\(name) moved \(step == .up ? "up" : "down")"
+        guard let at = ids.firstIndex(of: id) else { return moved + "." }
+        return "\(moved), now \(at + 1) of \(ids.count)."
     }
 }

@@ -238,7 +238,8 @@ Dividers makes the first of each, and the More menu lists every screen whose til
 **Hold one thing, lift one thing.** Holding a divider opens its menu; holding and dragging moves
 it, as on the Home Screen (`DividerGrid`). The tab is a `ScrollView`, never a `List`: a List lifts
 the whole row, so holding one divider lit up its neighbour. Order, rename and delete also live in
-`ArrangeDividersSheet`, behind the toolbar's arrows, for anyone who can't or won't drag.
+`ArrangeDividersSheet`, behind the toolbar's arrows, for anyone who can't or won't drag. Move up and
+Move down are in a divider's menu in both places.
 
 **Screens grow out of what you tapped.** Tiles, dividers, shelves and cards on the tab open with
 the system's zoom transition (`TinZoom`, iOS 18 and later). It's stock motion that says where you

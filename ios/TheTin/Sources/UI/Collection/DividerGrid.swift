@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 ///
 /// One drop area for the whole grid, not one per divider: leaving it puts everything back, so a drag
 /// given up halfway can't leave an order on screen that was never saved. `ArrangeDividersSheet`
-/// does the same job without dragging across the tin.
+/// does the same job without dragging across the tin, as do Move up and Move down in the menu.
 struct DividerGrid<Cell: View>: View {
     let groups: [CardGroup]
     /// 1 in the open tin, where they stand one behind the other.

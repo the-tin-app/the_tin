@@ -43,6 +43,26 @@ final class DeckModelTests: XCTestCase {
         XCTAssertTrue(model.fileableGroups.contains { $0.id == deck.id }, "cards can still be moved to it from any list")
     }
 
+    /// Move up and Move down step over a deck box, which isn't in the list they're offered on.
+    func testADividerMovesOnePlaceAmongTheDividers() async throws {
+        await model.createGroup(name: "Trades")
+        let deck = try await makeDeck()
+        await model.createGroup(name: "Chase")
+        await settle()
+        let trades = try XCTUnwrap(model.dividers.first), chase = try XCTUnwrap(model.dividers.last)
+        XCTAssertFalse(model.canMoveDivider(trades, .up))
+        XCTAssertFalse(model.canMoveDivider(chase, .down))
+
+        await model.moveDivider(chase, .up)
+        await settle()
+        XCTAssertEqual(model.dividers.map(\.name), ["Chase", "Trades"])
+        XCTAssertEqual(model.decks.map(\.id), [deck.id])
+
+        await model.moveDivider(chase, .up)
+        await settle()
+        XCTAssertEqual(model.dividers.map(\.name), ["Chase", "Trades"], "already first")
+    }
+
     func testAnImaginaryDeckFillsFromTheTinAndUndoes() async throws {
         try await add("p", qty: 3)
         let deck = try await makeDeck(list: [DeckLine(cardId: "sv1-25", qty: 2), DeckLine(cardId: "sv1-1", qty: 1)])
