@@ -165,6 +165,9 @@ private struct MainTabView: View {
                                onGetStarted: { tab in
                                    switch tab {
                                    case .scan: selection = .scan
+                                   case .search:
+                                       searchModel?.text = ""   // a new card, not the last search
+                                       selection = .search
                                    // There is no Browse tab any more — push the catalog onto
                                    // Discover's stack so the CTA lands ON it, not near it.
                                    case .browse:
