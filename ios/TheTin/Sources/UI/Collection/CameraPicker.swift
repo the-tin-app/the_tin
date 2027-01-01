@@ -26,13 +26,17 @@ struct CameraPicker: UIViewControllerRepresentable {
         return picker
     }
 
-    /// `UISupportedInterfaceOrientations` is portrait-only, and `UIImagePickerController` ignores
+    /// The iPhone app is upright only, and `UIImagePickerController` ignores
     /// it: turn the phone while the camera is up and the whole capture UI goes landscape (device,
     /// 2026-08-10). A card is photographed portrait, and the report's exhibit is laid out for
-    /// portrait, so pin it rather than accept whichever way the phone was tilted.
+    /// portrait, so pin it rather than accept whichever way the phone was tilted. An iPad turns with
+    /// the rest of the app: in a keyboard stand, upright would be sideways.
     final class PortraitImagePickerController: UIImagePickerController {
-        override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
-        override var shouldAutorotate: Bool { false }
+        override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+            Self.turns ? .all : .portrait
+        }
+        override var shouldAutorotate: Bool { Self.turns }
+        private static var turns: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     }
 
     func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}

@@ -41,6 +41,8 @@ struct StreamView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(StreamDensity.storageKey) private var densityRaw = StreamDensity.one.rawValue
 
+    @State private var pageSize: CGSize = .zero
+
     private var density: StreamDensity { StreamDensity(rawValue: densityRaw) ?? .one }
 
     var body: some View {
@@ -68,6 +70,7 @@ struct StreamView: View {
                 TinLoadingView(label: "Loading \(title)…")
             }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { pageSize = $0 }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { densityToggle }
@@ -129,7 +132,7 @@ struct StreamView: View {
             Spacer(minLength: 0)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(maximum: 240), spacing: 16,
                                                          alignment: .top),
-                                     count: density.columns),
+                                     count: density.columns(onPage: pageSize)),
                       spacing: 16) {
                 ForEach(cards) { card in gridCell(card) }
             }
@@ -201,7 +204,7 @@ struct StreamView: View {
                 // name and price visible below it. iPhone never showed it (~430pt container
                 // lands the card at ~350×490). 420 is the same cap `CardDetailView` uses for
                 // its art, so a card is the same size in both places. Found on iPad 2026-08-01.
-                .frame(maxWidth: 420)
+                .frame(maxWidth: StreamDensity.cardWidth(onPage: pageSize))
                 .frame(maxWidth: .infinity)   // …then re-centre in the page
                 .padding(.horizontal, 40)
                 .overlay(alignment: .topTrailing) { heart(for: card) }

@@ -36,6 +36,7 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
 
     private let session = AVCaptureSession()
     private var preview: AVCaptureVideoPreviewLayer?
+    private var turn: CameraTurn?
     /// `metadataOutput` fires repeatedly for a code still in frame; a second call would
     /// re-navigate on top of the screen the first one opened.
     private var reported = false
@@ -76,11 +77,13 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         layer.videoGravity = .resizeAspectFill
         view.layer.addSublayer(layer)
         preview = layer
+        turn = CameraTurn(view: view, layer: layer)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         preview?.frame = view.bounds
+        turn?.update()
     }
 
     override func viewWillAppear(_ animated: Bool) {

@@ -165,12 +165,16 @@ targets:
         #   yellow `ReducedDataBanner` became a full-bleed header behind the status bar and the tab
         #   pills. Fixed with `ignoresSafeAreaEdges: []` on all three; see `RootView.swift`.
         #
-        # ⚠️ **STILL UNVERIFIED: landscape.** The orientation lock below is unchanged, deliberately.
-        # Unlocking it is a shipped-behaviour change that wants a walk through every screen in
-        # landscape, and this environment cannot rotate the simulator (Simulator has no
-        # accessibility permission to receive the ⌘← keystroke). See
-        # `docs/testing/ipad-resizable-window.md` — it is Tomas's call, with the evidence above.
+        # **Landscape is on for iPad only (1.0.9).** An iPad in a keyboard stand is on its side. An
+        # iPhone stays upright: a card, a binder page and the scanner's guide are all taller than
+        # wide. The cameras turn with the screen (`CameraTurn`), and the one page sized to the whole
+        # screen (`StreamView`) fits its card to the height.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UIRequiresFullScreen: true
         AppIdentifierPrefix: $(AppIdentifierPrefix)
         ITSAppUsesNonExemptEncryption: false

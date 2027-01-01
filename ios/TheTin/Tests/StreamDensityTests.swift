@@ -47,4 +47,22 @@ final class StreamDensityTests: XCTestCase {
         XCTAssertEqual(StreamDensity.one.cardRange(page: 7, cardCount: 100), 7..<8)
         XCTAssertEqual(StreamDensity.one.columns, 1)
     }
+
+    /// An iPad on its side: the card, its name and its buttons all fit between the bars.
+    func testACardFitsAPageThatIsWiderThanItIsTall() {
+        for page in [CGSize(width: 1194, height: 680), CGSize(width: 1080, height: 660), CGSize(width: 1366, height: 870)] {
+            let width = StreamDensity.cardWidth(onPage: page)
+            XCTAssertLessThanOrEqual(width / 0.717 + 200, page.height)
+            XCTAssertGreaterThan(width, 250)
+            XCTAssertEqual(StreamDensity.four.columns(onPage: page), 4)
+            XCTAssertEqual(StreamDensity.one.columns(onPage: page), 1)
+        }
+    }
+
+    func testAnUprightPageLooksAsItDid() {
+        for page in [CGSize.zero, CGSize(width: 393, height: 660), CGSize(width: 834, height: 1040)] {
+            XCTAssertEqual(StreamDensity.cardWidth(onPage: page), 420)
+            XCTAssertEqual(StreamDensity.four.columns(onPage: page), 2)
+        }
+    }
 }

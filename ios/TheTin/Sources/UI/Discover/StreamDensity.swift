@@ -19,6 +19,21 @@ enum StreamDensity: Int, CaseIterable, Identifiable {
     /// property of how you like to browse, not of which stream you happen to be in.
     static let storageKey = "streamDensity"
 
+    /// Columns on a page this size: an iPad on its side is too short for two rows of cards, so the
+    /// four stand in one.
+    func columns(onPage page: CGSize) -> Int {
+        self == .four && page.width > page.height ? 4 : columns
+    }
+
+    /// How wide the one card may be. 420 is `CardDetailView`'s cap. On a page wider than it is tall
+    /// the card also has to leave room under it for its name, price and buttons, and a card's width
+    /// sets its height.
+    static func cardWidth(onPage page: CGSize) -> CGFloat {
+        guard page.width > page.height else { return 420 }
+        return min(420, max(160, (page.height - underTheCard) * 0.717))
+    }
+    private static let underTheCard: CGFloat = 220
+
     /// Cards per page. Named rather than `rawValue` at call sites so the arithmetic reads.
     var pageSize: Int { rawValue }
 
