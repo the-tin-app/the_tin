@@ -47,6 +47,7 @@ struct DiscoverView: View {
             if let card = try? store.card(id: cardID.raw) {
                 CardDetailView(model: CardDetailModel(store: store, card: card, history: CatalogPriceHistory(store: store)),
                                store: store, collection: collection, wants: wants)
+                    .cardPageZoom(cardID.zoom)
             }
         }
         .navigationDestination(for: StreamRoute.self) { route in
@@ -232,6 +233,7 @@ private struct StreamPreviewRow: View {
                 .padding(.horizontal)
             }
         }
+        .cardZoomSpace()   // one per row: a card can be in two of them
     }
 }
 
@@ -278,6 +280,7 @@ private struct ConnectionsRow: View {
                                 }
                             }
                         }
+                        .cardZoomSpace()
                     }
                 }
                 .padding(.horizontal)
@@ -296,9 +299,10 @@ struct DiscoverTile: View {
     var store: CatalogStore?
 
     var body: some View {
-        NavigationLink(value: CardID(raw: card.id)) {
+        CardLink(card.id) {
             VStack(spacing: 4) {
                 CardImageView(card: card, quality: "low")
+                    .growsIntoCardPage()
                     .frame(width: 110)
                 Text(card.name).font(.caption).lineLimit(1)
                 PriceLabel(money: MoneyContext.current.market(usd: value, eur: eur))

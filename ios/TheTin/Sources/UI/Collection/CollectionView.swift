@@ -1615,7 +1615,7 @@ struct CollectionView: View {
                 CardDetailView(model: CardDetailModel(store: store, card: card, history: CatalogPriceHistory(store: store)),
                                store: store, collection: model, wants: wants,
                                highlight: cardID.highlight)
-                    .tinZoomDestination(.card(cardID), zoom, in: zoomSpace)
+                    .cardPageZoom(cardID.zoom)
             }
         }
         .onChange(of: model.catalogGeneration) { searchIndex.clear() }
@@ -1679,6 +1679,7 @@ struct CollectionView: View {
             }
             .padding(.vertical, 6)
         }
+        .cardZoomSpace()
         .environment(\.tinZoomNamespace, zoomSpace)
         .onAppear { zoom.route = nil }   // back from a screen: the next one may be opened by a link
         .accessibilityHidden(searching)
@@ -1723,7 +1724,7 @@ struct CollectionView: View {
         if !moves.isEmpty {
             TinSectionTitle(title: "Moved this week") { Button("Movers") { open(.movers) }.buttonStyle(.borderless) }
                 .tinRow()
-            TinMovesRow(rows: moves, card: { searchIndex.card(id: $0, store: store) }, open: { go(.card($0)) })
+            TinMovesRow(rows: moves, card: { searchIndex.card(id: $0, store: store) })
                 .tinRow()
         }
         if !drops.isEmpty {
@@ -1731,7 +1732,7 @@ struct CollectionView: View {
                 Button("Watching") { go(.door(.watching)) }.buttonStyle(.borderless)
             }
             .tinRow()
-            TinDropsRow(items: drops, open: { go(.card($0)) }).tinRow()
+            TinDropsRow(items: drops).tinRow()
         }
         TinSectionTitle(title: added.isEmpty ? "Newest cards" : "Added this week") { everythingButton }.tinRow()
         spreadRow(added.isEmpty ? model.allOwnedEntries : added, slots: 6, fraction: 0.18)
@@ -2219,7 +2220,7 @@ struct CollectionView: View {
             }
         } else {
             ForEach(matches) { entry in
-                NavigationLink(value: CardID(raw: entry.cardId, highlight: CardHighlight(entry: entry))) {
+                CardLink(copy: entry) {
                     CollectionEntryRow(
                         card: try? store.card(id: entry.cardId),
                         entry: entry,

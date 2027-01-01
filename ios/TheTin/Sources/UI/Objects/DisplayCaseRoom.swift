@@ -38,6 +38,7 @@ struct DisplayCaseRoom: View {
         }
         .background { ObjectColors.room.ignoresSafeArea() }
         .environment(\.colorScheme, .dark)
+        .cardZoomSpace()
         .opensAsObject($isOpen)
         .navigationTitle("Display cases")
         .navigationBarTitleDisplayMode(.inline)

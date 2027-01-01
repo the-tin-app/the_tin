@@ -95,13 +95,14 @@ struct OtherPrintsSection: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(prints.prefix(Self.limit)) { print in
-                        NavigationLink {
+                        CardPageLink(key: print.card.id) {
                             CardDetailView(model: CardDetailModel(store: store, card: print.card,
                                                                   history: CatalogPriceHistory(store: store)),
                                            store: store, collection: collection, wants: wants)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 CardImageView(card: print.card, quality: "low")
+                                    .growsIntoCardPage()
                                     .overlay(alignment: .topTrailing) {
                                         CardBadges(owned: owned.contains(print.card.id),
                                                    wanted: wants?.isWanted(print.card.id) == true)

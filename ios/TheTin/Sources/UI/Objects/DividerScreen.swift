@@ -184,6 +184,7 @@ struct CardTopRow: View {
             .offset(y: isUp || reduceMotion ? 0 : 70)
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .clipped()
+            .growsIntoCardPage()
             .accessibilityHidden(true)
     }
 }

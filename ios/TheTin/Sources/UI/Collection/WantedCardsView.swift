@@ -99,6 +99,7 @@ struct WantedCardsView: View {
                     .listStyle(.plain)
             }
         }
+        .cardZoomSpace()
         .searchable(text: $search, prompt: "Search wishlist")
         .toolbar {
             sortMenu
@@ -198,7 +199,7 @@ struct WantedCardsView: View {
     @ViewBuilder private func rows(_ cards: [CardRecord], prices: [String: PriceRecord],
                                    owned: [String: Int]) -> some View {
         ForEach(cards) { card in
-            NavigationLink(value: CardID(raw: card.id)) {
+            CardLink(card.id) {
                 WishlistRow(card: card, price: prices[card.id], entry: wants.entry(card.id),
                             inCollectedSet: goals?.isCollecting(card.setId) ?? false,
                             owned: owned[card.id] ?? 0)
@@ -399,6 +400,7 @@ private struct WishlistRow: View {
     var body: some View {
         HStack(spacing: 12) {
             CardImageView(card: card, quality: "low").frame(width: 44)
+                .growsIntoCardPage()
             RowWithTrailing(minGap: 8) { words } trailing: { priceLabel }
         }
         .accessibilityElement(children: .combine)

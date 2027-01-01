@@ -351,14 +351,13 @@ private struct MainTabView: View {
         tinPath.append(SharedBinderRoute(list: list))
     }
 
-    /// A tile, divider or card on the Tin tab.
+    /// A tile or divider on the Tin tab.
     private func openFromTin(_ route: TinRoute) {
         switch route {
         case .everything: tinPath.append(TinAllCardsRoute())
         case .portfolio: tinPath.append(PortfolioRoute())
         case .movers: selection = .movers
         case .divider(let id): tinPath.append(id)
-        case .card(let card): tinPath.append(card)
         case .binder(let id): tinPath.append(BinderRoute(id: id))
         case .door(.wishlist): tinPath.append(WantedRoute())
         case .door(.watching): tinPath.append(WatchingRoute())

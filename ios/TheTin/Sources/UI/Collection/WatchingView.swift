@@ -27,6 +27,7 @@ struct WatchingView: View {
         }
         .listStyle(.insetGrouped)
         .supportMoment(.wishlistDrop, when: !model.drops.isEmpty)
+        .cardZoomSpace()
         .navigationTitle("Watching")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -63,7 +64,7 @@ struct WatchingView: View {
         if !model.reached.isEmpty {
             Section("Reached your price") {
                 ForEach(model.reached) { item in
-                    NavigationLink(value: CardID(raw: item.id)) { reachedRow(item) }
+                    CardLink(item.id, key: "reached \(item.id)") { reachedRow(item).growsAsRow() }
                 }
             }
         }
@@ -136,7 +137,7 @@ struct WatchingView: View {
         if !model.drops.isEmpty {
             Section("Wishlist — biggest drops") {
                 ForEach(model.drops) { drop in
-                    NavigationLink(value: CardID(raw: drop.id)) { dropRow(drop) }
+                    CardLink(drop.id, key: "drop \(drop.id)") { dropRow(drop).growsAsRow() }
                 }
             }
         }
@@ -170,7 +171,7 @@ struct WatchingView: View {
         if !model.grails.isEmpty {
             Section {
                 ForEach(model.grails) { grail in
-                    NavigationLink(value: CardID(raw: grail.id)) { grailRow(grail) }
+                    CardLink(grail.id, key: "grail \(grail.id)") { grailRow(grail).growsAsRow() }
                 }
             } header: {
                 Text("Your grails")
@@ -218,4 +219,9 @@ struct WatchingView: View {
     private var historyMissing: Bool {
         model.tin?.delta7d == nil && !model.hasWeeklyPrices && model.grails.isEmpty
     }
+}
+
+private extension View {
+    /// These rows are words with no picture, so the row itself grows into the card's page.
+    func growsAsRow() -> some View { growsIntoCardPage(fill: Color(.secondarySystemGroupedBackground)) }
 }

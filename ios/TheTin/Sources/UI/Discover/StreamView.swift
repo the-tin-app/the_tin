@@ -71,6 +71,7 @@ struct StreamView: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { pageSize = $0 }
+        .cardZoomSpace()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { densityToggle }
@@ -153,9 +154,10 @@ struct StreamView: View {
     /// single tap now waits out the double-tap window before the push begins.
     @ViewBuilder
     private func gridCell(_ card: CardRecord) -> some View {
-        NavigationLink(value: CardID(raw: card.id)) {
+        CardLink(card.id) {
             VStack(spacing: 4) {
                 CardImageView(card: card, quality: "high")
+                    .growsIntoCardPage()
                     .overlay(alignment: .topTrailing) { heart(for: card) }
                     // ⚠️ The grid needs this too, and forgetting it made the thumbs-down INVISIBLE
                     // on iPad — `StreamDensity` is `@AppStorage`, so a device left in grid mode
@@ -198,6 +200,7 @@ struct StreamView: View {
         VStack(spacing: 16) {
             Spacer(minLength: 0)
             CardImageView(card: card, quality: "high")
+                .growsIntoCardPage(card.id)
                 // ⚠️ Capped, not `maxWidth: .infinity`. A card has a fixed aspect ratio, so an
                 // uncapped width sets the HEIGHT — on an iPad the ~1080pt container made the
                 // card ~1400pt tall, overflowing the screen with the top cut off and only the
@@ -239,7 +242,7 @@ struct StreamView: View {
             // way off this card. `CardID` resolves on whichever stack pushed the deck — Discover
             // registers the destination for both entry points (See all, and Browse's All Cards).
             HStack(spacing: 12) {
-                NavigationLink(value: CardID(raw: card.id)) {
+                CardLink(card.id) {
                     Label("Card details", systemImage: "info.circle")
                 }
                 // Not a `ShareLink` — see `ShareSheet`. Every one of them tested on a real iPad

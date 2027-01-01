@@ -54,6 +54,7 @@ struct CardFlipView: View {
             guard let new, let i = cards.firstIndex(where: { $0.id == new }) else { return }
             AccessibilityNotification.Announcement("Card \(i + 1) of \(cards.count)").post()
         }
+        .cardZoomSpace()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .bottom) {
@@ -78,6 +79,7 @@ private struct CardFlipPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 CardImageView(card: card, quality: "high")
+                    .growsIntoCardPage(card.id)
                     .frame(maxHeight: 380)
                     .shadow(color: .black.opacity(0.25), radius: 8, y: 5)
                     .frame(maxWidth: .infinity)
@@ -105,7 +107,7 @@ private struct CardFlipPage: View {
                         .font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
                 }
                 CardPlaySection(card: card)
-                NavigationLink {
+                CardPageLink(key: card.id) {
                     CardDetailView(model: CardDetailModel(store: store, card: card, history: CatalogPriceHistory(store: store)),
                                    store: store, collection: collection, wants: wants)
                 } label: {

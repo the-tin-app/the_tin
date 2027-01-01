@@ -28,7 +28,7 @@ struct TradeListView: View {
                 }
                 Section {
                     ForEach(model.tradeEntries) { entry in
-                        NavigationLink(value: CardID(raw: entry.cardId, highlight: CardHighlight(entry: entry))) {
+                        CardLink(copy: entry) {
                             let card = try? store.card(id: entry.cardId)
                             CollectionEntryRow(card: card,
                                                entry: entry,
@@ -62,6 +62,7 @@ struct TradeListView: View {
         }
         .listStyle(.plain)
         .overlay { if model.tradeEntries.isEmpty { emptyState } }
+        .cardZoomSpace()
         .navigationTitle("For Trade")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

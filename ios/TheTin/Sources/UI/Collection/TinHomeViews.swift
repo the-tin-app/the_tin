@@ -9,7 +9,6 @@ enum TinRoute: Hashable {
     /// A binder or a display case.
     case binder(String)
     case door(TinDoor)
-    case card(CardID)
 }
 
 /// Cards lying over each other, first one on top, spread across whatever width there is.
@@ -152,7 +151,6 @@ struct TinSectionTitle<Trailing: View>: View {
 struct TinMovesRow: View {
     let rows: [Movers.Row]
     let card: (String) -> CardRecord?
-    let open: (CardID) -> Void
     @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 104
 
     var body: some View {
@@ -161,11 +159,10 @@ struct TinMovesRow: View {
                 ForEach(rows) { row in
                     let record = card(row.cardId)
                     // Opens on the printing and condition this move belongs to, as Movers does.
-                    let id = CardID(raw: row.cardId,
-                                    highlight: CardHighlight(printing: row.printing, condition: row.condition))
-                    Button { open(id) } label: {
+                    CardLink(row.cardId, highlight: CardHighlight(printing: row.printing, condition: row.condition),
+                             key: "moved \(row.id)") {
                         VStack(alignment: .leading, spacing: 4) {
-                            CardImageView(card: record, quality: "low")
+                            CardImageView(card: record, quality: "low").growsIntoCardPage()
                             HStack(spacing: 2) {
                                 Text(change(row))
                                 Spacer(minLength: 2)
@@ -181,7 +178,6 @@ struct TinMovesRow: View {
                         .frame(width: min(width, 170))
                     }
                     .pressableTile()
-                    .tinZoomSource(.card(id), cornerRadius: 8)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(spoken(row, name: record?.name ?? row.cardId))
                     .accessibilityAddTraits(.isButton)
@@ -236,16 +232,15 @@ struct TinDropItem: Identifiable, Equatable {
 
 struct TinDropsRow: View {
     let items: [TinDropItem]
-    let open: (CardID) -> Void
     @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 178
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(items) { item in
-                    Button { open(CardID(raw: item.id)) } label: {
+                    CardLink(item.id, key: "drop \(item.id)") {
                         HStack(spacing: 10) {
-                            CardImageView(card: item.card, quality: "low").frame(width: 40)
+                            CardImageView(card: item.card, quality: "low").frame(width: 40).growsIntoCardPage()
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(price(item)).font(.subheadline.weight(.semibold)).monospacedDigit()
                                 Text(note(item)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -258,7 +253,6 @@ struct TinDropsRow: View {
                         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                     }
                     .pressableTile()
-                    .tinZoomSource(.card(CardID(raw: item.id)))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(item.card.name), \(price(item)), \(note(item))")
                     .accessibilityAddTraits(.isButton)

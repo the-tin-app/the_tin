@@ -44,6 +44,7 @@ struct DeckListView: View {
                 }
             }
         }
+        .cardZoomSpace()
         .navigationTitle(deck.map { "\($0.name) list" } ?? "Deck list")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { menu } }
@@ -115,9 +116,10 @@ struct DeckListView: View {
 
     private func row(_ line: DeckStatus.Line, card: CardRecord?) -> some View {
         HStack(spacing: 12) {
-            NavigationLink(value: CardID(raw: line.id)) {
+            CardLink(line.id) {
                 HStack(spacing: 12) {
                     CardImageView(card: card, quality: "low").frame(width: 44)
+                        .growsIntoCardPage()
                         // Not in the box yet: faded, the way an empty slot reads.
                         .opacity(line.here > 0 ? 1 : 0.45)
                     VStack(alignment: .leading, spacing: 2) {

@@ -158,7 +158,7 @@ struct DeckLayoutView<Actions: View>: View {
             if editsOnTap, let first = copies.first {
                 Button { edit(first) } label: { view }.accessibilityHint("Edit this entry")
             } else {
-                NavigationLink(value: CardID(raw: pile.cardId, highlight: copies.first.flatMap { CardHighlight(entry: $0) })) { view }
+                CardLink(pile.cardId, highlight: copies.first.flatMap { CardHighlight(entry: $0) }) { view }
             }
         }
         .buttonStyle(.plain)
@@ -187,6 +187,7 @@ private struct DeckPileView: View {
         let shown = max(1, min(4, pile.here))
         CardImageView(card: card, quality: "low")
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.2), lineWidth: 0.5) }
+            .growsIntoCardPage()
             .padding(.top, CGFloat(shown - 1) * 5)
             .background(alignment: .top) {
                 ForEach(0..<(shown - 1), id: \.self) { i in

@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Going from the Tin tab into a tile, a divider or a card: what you tapped grows into its screen and
+// Going from the Tin tab into a tile or a divider (cards have their own, `CardZoom`): what you tapped grows into its screen and
 // shrinks back into its place, instead of a new screen sliding over it (Tomas, 2026-12-31, on build
 // 67: "the hard push from screen to screen feels old"). It is the system's own zoom, so the edge
 // swipe still goes back. iOS 17 doesn't have it and slides as before; so does Reduce Motion.

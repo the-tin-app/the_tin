@@ -532,6 +532,7 @@ struct CardDetailView: View {
             }
             .padding()
         }
+        .cardZoomSpace()   // for its other prints
         .navigationTitle(model.card.name)
         .navigationBarTitleDisplayMode(.inline)
         // The header (art, name, number, artist) comes straight off `card`, so it draws on the

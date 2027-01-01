@@ -244,10 +244,14 @@ the whole row, so holding one divider lit up its neighbour. Order, rename and de
 `ArrangeDividersSheet`, behind the toolbar's arrows, for anyone who can't or won't drag. Move up and
 Move down are in a divider's menu in both places.
 
-**Screens grow out of what you tapped.** Tiles, dividers, shelves and cards on the tab open with
+**Screens grow out of what you tapped.** Tiles, dividers and shelves on the tab open with
 the system's zoom transition (`TinZoom`, iOS 18 and later). It's stock motion that says where you
 came from. Reduce Motion and iOS 17 get the ordinary push, and so
 does a screen opened by a link, which has nothing to grow out of.
+
+**So does a card, everywhere.** In any list, grid, binder, case or deck, the card's picture grows into
+its page and shrinks back into its place (`CardZoom`). New lists link with `CardLink` and mark the
+picture with `.growsIntoCardPage()`. A row with no picture, as on Watching, grows as a row.
 
 ### The four objects (signature components)
 Tomas, 1.0.9: "I want binders, display cases, dividers, decks, to each feel unique in how they are

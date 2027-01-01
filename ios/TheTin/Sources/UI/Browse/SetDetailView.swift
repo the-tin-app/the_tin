@@ -179,6 +179,7 @@ struct SetDetailView: View {
             }
             .padding()
         }
+        .cardZoomSpace()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarItems }
@@ -197,6 +198,7 @@ struct SetDetailView: View {
             if let card = try? store.card(id: cardID.raw) {
                 CardDetailView(model: CardDetailModel(store: store, card: card, history: history ?? CatalogPriceHistory(store: store)),
                                store: store, collection: collection, wants: wants)
+                    .cardPageZoom(cardID.zoom)
             }
         }
         // Plain `String` interpolation, so the inflection markup used on the button itself
@@ -274,7 +276,7 @@ struct SetDetailView: View {
             .accessibilityLabel(spoken(card, owned: owned, wanted: wanted))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         } else {
-            NavigationLink(value: CardID(raw: card.id)) {
+            CardLink(card.id) {
                 tile(card, owned: owned, wanted: wanted)
             }
             .buttonStyle(.plain)
@@ -285,6 +287,7 @@ struct SetDetailView: View {
     private func tile(_ card: CardRecord, owned: Bool, wanted: Bool) -> some View {
         VStack(spacing: 4) {
             CardImageView(card: card, quality: "low")
+                .growsIntoCardPage()
                 .overlay {
                     if selecting && picked.contains(card.id) {
                         RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 3)

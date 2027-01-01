@@ -61,7 +61,7 @@ struct SharedWantListView: View {
             Section {
                 ForEach(rows) { row in
                     if let card = row.card {
-                        NavigationLink(value: CardID(raw: card.id)) { rowView(row) }
+                        CardLink(card.id) { rowView(row) }
                     } else {
                         rowView(row)
                     }
@@ -69,6 +69,7 @@ struct SharedWantListView: View {
             }
         }
         .listStyle(.plain)
+        .cardZoomSpace()
         .navigationTitle(rows.count == 1 ? "1 card wanted" : "\(rows.count) cards wanted")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -76,6 +77,7 @@ struct SharedWantListView: View {
     private func rowView(_ row: Row) -> some View {
         HStack(spacing: 12) {
             CardImageView(card: row.card, quality: "low")
+                .growsIntoCardPage()
                 .frame(width: 44)
             RowWithTrailing(minGap: 8) { words(row) } trailing: { ownership(row) }
         }

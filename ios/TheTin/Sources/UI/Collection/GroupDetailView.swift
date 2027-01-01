@@ -31,6 +31,7 @@ struct CollectionEntryRow: View {
         HStack(spacing: 12) {
             if let card {
                 CardImageView(card: card, quality: "low").frame(width: 44)
+                    .growsIntoCardPage()
                 RowWithTrailing {
                     VStack(alignment: .leading) {
                         Text(card.name).rowName(lines: 2)
@@ -139,6 +140,7 @@ struct GroupDetailView: View {
             else if showsGrid { gridBody }
             else { listBody.modifier(DividerListStyle(isDivider: isDivider)) }
         }
+        .cardZoomSpace()
         .opensAsObject($isOpen)
         .navigationDestination(isPresented: $flipping) {
             GroupPagerView(model: model, store: store, groupId: group?.id)
@@ -845,7 +847,7 @@ struct GroupDetailView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Edit this entry")
             } else {
-                NavigationLink(value: CardID(raw: entry.cardId, highlight: CardHighlight(entry: entry))) { content }
+                CardLink(copy: entry) { content }
             }
         }
         .tag(entry.id)
@@ -946,7 +948,7 @@ struct GroupDetailView: View {
                 Button { editingEntry = entry } label: { content }
                     .accessibilityHint("Edit this entry")
             } else {
-                NavigationLink(value: CardID(raw: entry.cardId, highlight: CardHighlight(entry: entry))) { content }
+                CardLink(copy: entry) { content }
             }
         }
         .buttonStyle(.plain)
@@ -1028,6 +1030,7 @@ private struct EntryTile: View {
     var body: some View {
         VStack(spacing: 4) {
             CardImageView(card: card, quality: "low")
+                .growsIntoCardPage()
                 .overlay(alignment: .topTrailing) {
                     if entry.qty > 1 {
                         Text("×\(entry.qty)")

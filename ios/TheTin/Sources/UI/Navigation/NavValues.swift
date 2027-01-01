@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// Distinct navigation value types. Pushing raw `String` for both sets and cards
 /// collided two `navigationDestination(for: String.self)` in one NavigationStack,
@@ -38,9 +38,12 @@ struct CardHighlight: Hashable {
 /// `highlight` is DEFAULTED so a route that knows nothing about the copy stays `CardID(raw:)`.
 /// Only the Tin's and Movers' `navigationDestination(for: CardID.self)` forward it — the routes
 /// into the other four never carry one.
+///
+/// `zoom` is the picture that was tapped, when one was. Lists make these with `CardLink`.
 struct CardID: Hashable {
     let raw: String
     var highlight: CardHighlight? = nil
+    var zoom: CardZoom? = nil
 }
 struct DexID: Hashable { let raw: Int }
 

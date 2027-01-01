@@ -68,6 +68,7 @@ struct BinderPagesView: View {
                 ContentUnavailableView("This was deleted", systemImage: "book.closed")
             }
         }
+        .cardZoomSpace()
         .opensAsObject($isOpen)
         .navigationTitle(binder?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
@@ -265,6 +266,7 @@ struct BinderLooseCards: View {
                 }
                 ForEach(cards) { row($0) }
             }
+            .cardZoomSpace()
             .navigationTitle("Without a \(place.spotWord)")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -272,9 +274,9 @@ struct BinderLooseCards: View {
 
     private func row(_ e: CollectionEntry) -> some View {
         let card = try? store.card(id: e.cardId)
-        return NavigationLink(value: CardID(raw: e.cardId, highlight: CardHighlight(entry: e))) {
+        return CardLink(copy: e) {
             HStack {
-                CardImageView(card: card, quality: "low").frame(width: 36)
+                CardImageView(card: card, quality: "low").frame(width: 36).growsIntoCardPage()
                 Text(card?.name ?? e.cardId)
                 Spacer()
                 if e.qty > 1 { Text("×\(e.qty)").foregroundStyle(.secondary) }
@@ -434,7 +436,7 @@ struct PocketButton<Cell: View>: View {
 
     var body: some View {
         if let copy = pocket.copy {
-            NavigationLink(value: CardID(raw: copy.cardId, highlight: CardHighlight(entry: copy))) { cell }
+            CardLink(copy.cardId, highlight: CardHighlight(entry: copy), key: "\(copy.id) \(pocket.index)") { cell }
                 .buttonStyle(.plain)
                 .contextMenu { actions }
                 .accessibilityHint("Opens the card")
@@ -474,6 +476,7 @@ struct BinderPocketCell: View {
                     .overlay { Image(systemName: "plus").font(.caption).foregroundStyle(.tertiary) }
             } else {
                 CardImageView(card: card, quality: "low")
+                    .growsIntoCardPage()
                     .opacity(pocket.isMissing ? 0.28 : 1)
                     .overlay {
                         if pocket.isMissing {

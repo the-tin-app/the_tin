@@ -47,6 +47,7 @@ struct GroupPagerView: View {
             let i = old.firstIndex(of: current) ?? 0
             pageId = i < new.count ? new[i] : new.last
         }
+        .cardZoomSpace()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .bottom) { positionLabel }
@@ -102,6 +103,7 @@ private struct EntryCardPage: View {
         ScrollView {
             VStack(spacing: 14) {
                 CardImageView(card: card, quality: "high")
+                    .growsIntoCardPage(entry.id)
                     .frame(maxHeight: 380)
                     .shadow(color: .black.opacity(0.25), radius: 8, y: 5)
 
@@ -217,7 +219,7 @@ private struct EntryCardPage: View {
                     Button(g.name) { Task { await model.moveEntry(entry, toGroup: g.id) } }
                 }
             } label: { Label("Move to…", systemImage: "arrow.turn.up.right") }
-            NavigationLink(value: CardID(raw: entry.cardId, highlight: CardHighlight(entry: entry))) {
+            CardLink(copy: entry) {
                 Label("Card details", systemImage: "info.circle")
             }
             Divider()

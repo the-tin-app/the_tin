@@ -61,6 +61,7 @@ private struct ShelfRow: View {
                 .padding(.horizontal)
             }
         }
+        .cardZoomSpace()
         // The ids are already chosen; only the records are read, and only for this row. Off-main
         // because `cards(ids:)` is a disk read and this runs while the user is scrolling.
         .task(id: shelf.id) {

@@ -65,9 +65,10 @@ struct PokemonDetailView: View {
             .padding(.top, 8)
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(model.displayed(owned: owned, wanted: wanted)) { card in
-                    NavigationLink(value: CardID(raw: card.id)) {
+                    CardLink(card.id) {
                         VStack(spacing: 4) {
                             CardImageView(card: card, quality: "low")
+                                .growsIntoCardPage()
                                 .overlay(alignment: .topTrailing) {
                                     CardBadges(owned: owned.contains(card.id), wanted: wanted.contains(card.id))
                                 }
@@ -90,6 +91,7 @@ struct PokemonDetailView: View {
             }
             .padding()
         }
+        .cardZoomSpace()
         .navigationTitle(model.mon.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -120,6 +122,7 @@ struct PokemonDetailView: View {
             if let card = try? store.card(id: cardID.raw) {
                 CardDetailView(model: CardDetailModel(store: store, card: card, history: history ?? CatalogPriceHistory(store: store)),
                                store: store, collection: collection, wants: wants)
+                    .cardPageZoom(cardID.zoom)
             }
         }
     }

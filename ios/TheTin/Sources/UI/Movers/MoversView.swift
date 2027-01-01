@@ -79,9 +79,8 @@ struct MoversView: View {
                     ForEach(summary.rows) { row in
                         // Opens on the copy that moved the tin most, so the card shows the
                         // printing (and tints the condition) this row's number came from.
-                        NavigationLink(value: CardID(raw: row.cardId,
-                                                     highlight: CardHighlight(printing: row.printing,
-                                                                              condition: row.condition))) {
+                        CardLink(row.cardId, highlight: CardHighlight(printing: row.printing,
+                                                                      condition: row.condition)) {
                             MoverRow(row: row, card: try? store.card(id: row.cardId))
                         }
                     }
@@ -95,10 +94,8 @@ struct MoversView: View {
                     ForEach(market) { row in
                         // The row quotes whichever printing moved most; opening on the card's
                         // default printing instead is how "+38%" became "+1.2%" one tap later.
-                        NavigationLink(value: CardID(raw: row.cardId,
-                                                     highlight: CardHighlight(
-                                                        printing: row.printing.flatMap(CardVariant.init(rawValue:)),
-                                                        condition: nil))) {
+                        CardLink(row.cardId, highlight: CardHighlight(
+                            printing: row.printing.flatMap(CardVariant.init(rawValue:)), condition: nil)) {
                             MarketMoverRow(row: row, card: try? store.card(id: row.cardId),
                                            owned: ownedIds.contains(row.cardId),
                                            wanted: wants?.isWanted(row.cardId) ?? false)
@@ -117,6 +114,7 @@ struct MoversView: View {
         // never run and the segment would open empty — the same bug in a new place.
         .task(id: "\(periodRaw)|\(longRaw)|\(scope.rawValue)|\(model.catalogGeneration)") { await loadMarket() }
         .task(id: "\(longRaw)|\(model.catalogGeneration)|\(model.entries.count)") { await loadLongDeltas() }
+        .cardZoomSpace()
         .navigationTitle("Movers")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: CardID.self) { cardID in
@@ -125,6 +123,7 @@ struct MoversView: View {
                                                       history: CatalogPriceHistory(store: store)),
                                store: store, collection: model, wants: wants,
                                highlight: cardID.highlight)
+                    .cardPageZoom(cardID.zoom)
             }
         }
     }
@@ -293,6 +292,7 @@ private struct MarketMoverRow: View {
     var body: some View {
         HStack(spacing: 12) {
             CardImageView(card: card, quality: "low").frame(width: 44)
+                .growsIntoCardPage()
                 .overlay(alignment: .topTrailing) {
                     if owned || wanted { CardBadges(owned: owned, wanted: wanted).scaleEffect(0.85) }
                 }
@@ -330,6 +330,7 @@ private struct MoverRow: View {
     var body: some View {
         HStack(spacing: 12) {
             CardImageView(card: card, quality: "low").frame(width: 44)
+                .growsIntoCardPage()
             RowWithTrailing {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(card?.name ?? row.cardId).rowName(lines: 1)

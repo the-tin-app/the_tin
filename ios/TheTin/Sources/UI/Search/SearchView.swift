@@ -158,6 +158,7 @@ struct SearchView: View {
         .searchable(text: $model.text, prompt: "Name, set, move, 58/112")
         // Resolved once per appearance: `AppConfig.recentCardIds` is a plain UserDefaults array.
         .task { model.loadRecents() }
+        .cardZoomSpace()
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: SetID.self) { setID in
@@ -171,6 +172,7 @@ struct SearchView: View {
             if let card = try? store.card(id: cardID.raw) {
                 CardDetailView(model: CardDetailModel(store: store, card: card, history: history ?? CatalogPriceHistory(store: store)),
                                store: store, collection: collection, wants: wants)
+                    .cardPageZoom(cardID.zoom)
             }
         }
     }
@@ -212,9 +214,10 @@ struct SearchView: View {
     /// current query's results, and a recents row would silently show no price at all.
     private func row(_ card: CardRecord, owned: Set<String>, price: Double?, eur: Double?,
                      translated: String? = nil) -> some View {
-        NavigationLink(value: CardID(raw: card.id)) {
+        CardLink(card.id) {
             HStack(spacing: 12) {
                 CardImageView(card: card, quality: "low").frame(width: 44)
+                    .growsIntoCardPage()
                     // Search was the ONE card surface in the app without these — the set grids,
                     // Discover tiles, Movers rows, the scan tray and the wishlist all badge
                     // ownership, and the screen built for "do I already own this?" made you tap
