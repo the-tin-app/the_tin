@@ -1363,14 +1363,6 @@ struct CollectionView: View {
     @Namespace private var zoomSpace
     @State private var deletingGroup: CardGroup?
     @State private var searchText = ""
-    /// The price date last seen on Watching, driving that row's dot.
-    ///
-    /// ⚠️ `@AppStorage`, NOT `AppConfig.watchingLastSeenAsOf`. The value was always written
-    /// correctly; a plain `UserDefaults` read is invisible to SwiftUI, so this list never
-    /// re-rendered to notice and the dot survived visiting the screen. It only appeared to work
-    /// when something *else* invalidated the view — adding a hunt mutates the `@Observable`
-    /// wants model, which is exactly the case it was first tested with (2026-08-01).
-    @AppStorage("watchingLastSeenAsOf") private var watchingLastSeenAsOf: String?
     @State private var editingEntry: CollectionEntry?
     @State private var editingSealed: SealedEntry?
     @Environment(\.hidesPrices) private var hidesPrices
@@ -1882,9 +1874,11 @@ struct CollectionView: View {
             HStack(alignment: .top, spacing: 8) {
                 ForEach(row) { door in
                     Button { go(.door(door)) } label: {
-                        TinDoorTile(door: door, count: doors.count(door),
-                                    dot: door == .watching && WatchingModel.hasUnseen(
-                                        asOf: model.priceAsOf, lastSeen: watchingLastSeenAsOf))
+                        if door == .watching, let wants {
+                            WatchingDoorTile(wishlist: wants.entries, catalog: model.catalogGeneration, store: store)
+                        } else {
+                            TinDoorTile(door: door, count: doors.count(door))
+                        }
                     }
                     .pressableTile()
                     .tinZoomSource(.door(door))

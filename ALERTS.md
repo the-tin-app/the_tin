@@ -96,6 +96,12 @@ If any of those no longer feels right, that is a product call; the code is small
 
 - **Settings → App → Price alerts** toggle, off by default. Turning it on is what asks for
   notification permission; refusal leaves it off with a pointer to iOS Settings.
+- While alerts are off, or iOS won't allow notifications, the wishlist edit sheet says so under the
+  target price and offers the same switch (or iOS Settings). With alerts on it says nothing
+  (`PriceAlertHint`).
+- With or without alerts, the Watching screen lists every wishlist card at or under its target first,
+  as "Reached your price". Its tile's dot lights for a card there, or a drop, that wasn't on the
+  screen at the last visit; what was there is kept on the phone (`watchingSeen`).
 - On a token, the app `PUT`s it to `/push/register`; turning off sends `DELETE` (retried next
   foreground if the network failed). Registration renews at most once a day.
 - A silent push, a foreground, or a background task all end in the same place: the catalog install

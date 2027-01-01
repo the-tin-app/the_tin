@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// What you said you care about, and what it has been doing. Hunting leads because it is what
-/// you are actually buying; everything under it is information, not a prompt.
+/// What you said you care about, and what it has been doing. Cards at the price you set lead: that
+/// is the one thing here you asked to be told. Then hunting, because it is what you are actually
+/// buying; everything under it is information, not a prompt.
 ///
 /// ⚠️ On the **casual** tier — which is every simulator, because App Attest can't run there —
-/// `price_history` and `price_delta` are empty, so only the hunting section renders. That is the
+/// `price_history` and `price_delta` are empty, so only the first two sections render. That is the
 /// honest degradation and it is deliberate: a section drawing a flat line would read as a real
 /// trend. The footer says so in words, because a short screen otherwise reads as "nothing moved",
 /// which is a different and false claim.
@@ -16,6 +17,7 @@ struct WatchingView: View {
     var body: some View {
         List {
             if model.loaded && isEmpty { empty }
+            reachedSection
             huntingSection
             tinSection
             dropsSection
@@ -27,10 +29,10 @@ struct WatchingView: View {
         .supportMoment(.wishlistDrop, when: !model.drops.isEmpty)
         .navigationTitle("Watching")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.load(store: store, wants: wants) }
-        // Visiting IS what clears the dot, so this writes on the way in, not on the way out.
-        .onChange(of: model.asOf) { _, asOf in
-            if let asOf { AppConfig.watchingLastSeenAsOf = asOf }
+        .task {
+            await model.load(store: store, wants: wants)
+            // Visiting IS what clears the dot, so this writes on the way in, not on the way out.
+            AppConfig.watchingSeen = model.news.stored
         }
     }
 
@@ -40,7 +42,7 @@ struct WatchingView: View {
     /// draw, and the screen rendered as a bare footer with no heading. Caught on the simulator,
     /// not by a test, because the disagreement is between two view conditions.
     private var isEmpty: Bool {
-        model.hunting.isEmpty && model.drops.isEmpty && model.grails.isEmpty
+        model.reached.isEmpty && model.hunting.isEmpty && model.drops.isEmpty && model.grails.isEmpty
             && model.tin?.delta7d == nil
     }
 
@@ -54,6 +56,32 @@ struct WatchingView: View {
     }
 
     // MARK: Sections
+
+    /// Market and target in the currency the target was typed in, cents and all: rounded, a card at
+    /// $12.40 and a target of $12.50 would read as the same number.
+    @ViewBuilder private var reachedSection: some View {
+        if !model.reached.isEmpty {
+            Section("Reached your price") {
+                ForEach(model.reached) { item in
+                    NavigationLink(value: CardID(raw: item.id)) { reachedRow(item) }
+                }
+            }
+        }
+    }
+
+    private func reachedRow(_ item: WatchingModel.ReachedItem) -> some View {
+        let ctx = MoneyContext.current
+        return HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.card.name).font(.headline).lineLimit(1)
+                Text("You're watching for \(ctx.text(ctx.typed(item.target, item.currency)))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            MoneyText(money: ctx.money(item.market, item.currency))
+                .foregroundStyle(Color.statusPositive)
+        }
+    }
 
     /// A LINK to the hunt, not the hunt itself.
     ///
@@ -106,26 +134,30 @@ struct WatchingView: View {
         if !model.drops.isEmpty {
             Section("Wishlist — biggest drops") {
                 ForEach(model.drops) { drop in
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(drop.card.name).font(.headline).lineLimit(1)
-                            Text(MoneyContext.current.typed(drop.targetUsd, drop.targetCurrency).map {
-                                "You're watching for \(MoneyContext.current.text($0, fraction: 0))"
-                            } ?? "No target set")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            if let market = MoneyContext.current.market(usd: drop.marketUsd, eur: drop.marketEur) {
-                                MoneyText(money: market)
-                            }
-                            // Always a real drop here (past DiscoverConstants.dealsMaxPct7d),
-                            // so this can never be the flat case.
-                            Text(HuntRow.delta(drop.pct7d).text)
-                                .font(.caption).foregroundStyle(Color.statusPositive)
-                        }
-                    }
+                    NavigationLink(value: CardID(raw: drop.id)) { dropRow(drop) }
                 }
+            }
+        }
+    }
+
+    private func dropRow(_ drop: WatchingModel.DropItem) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(drop.card.name).font(.headline).lineLimit(1)
+                Text(MoneyContext.current.typed(drop.targetUsd, drop.targetCurrency).map {
+                    "You're watching for \(MoneyContext.current.text($0, fraction: 0))"
+                } ?? "No target set")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                if let market = MoneyContext.current.market(usd: drop.marketUsd, eur: drop.marketEur) {
+                    MoneyText(money: market)
+                }
+                // Always a real drop here (past DiscoverConstants.dealsMaxPct7d),
+                // so this can never be the flat case.
+                Text(HuntRow.delta(drop.pct7d).text)
+                    .font(.caption).foregroundStyle(Color.statusPositive)
             }
         }
     }
@@ -134,22 +166,26 @@ struct WatchingView: View {
         if !model.grails.isEmpty {
             Section {
                 ForEach(model.grails) { grail in
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(grail.card.name).font(.headline).lineLimit(1)
-                            Text("Up \(grail.trend.upWeeks) of the last \(grail.trend.totalWeeks) weeks")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if let market = MoneyContext.current.market(usd: grail.marketUsd, eur: grail.marketEur) {
-                            MoneyText(money: market)
-                        }
-                    }
+                    NavigationLink(value: CardID(raw: grail.id)) { grailRow(grail) }
                 }
             } header: {
                 Text("Your grails")
             } footer: {
                 Text("Two years of weekly history — the long view, not this week's noise.")
+            }
+        }
+    }
+
+    private func grailRow(_ grail: WatchingModel.GrailItem) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(grail.card.name).font(.headline).lineLimit(1)
+                Text("Up \(grail.trend.upWeeks) of the last \(grail.trend.totalWeeks) weeks")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let market = MoneyContext.current.market(usd: grail.marketUsd, eur: grail.marketEur) {
+                MoneyText(money: market)
             }
         }
     }
@@ -163,7 +199,7 @@ struct WatchingView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let asOf = model.asOf { AsOfLabel(date: asOf) }
                 if historyMissing {
-                    Text("Weekly movement, wishlist drops and grail trends need price history, which isn't in the card data on this device. Hunting only needs today's price.")
+                    Text("Weekly movement, wishlist drops and grail trends need price history, which isn't in the card data on this device. Hunting and the prices you set only need today's price.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -174,6 +210,6 @@ struct WatchingView: View {
     /// True on the casual tier: no delta rows and no history rows, so three sections are empty
     /// for a reason that is not "the market was quiet".
     private var historyMissing: Bool {
-        model.tin?.delta7d == nil && model.drops.isEmpty && model.grails.isEmpty
+        model.tin?.delta7d == nil && !model.hasWeeklyPrices && model.grails.isEmpty
     }
 }

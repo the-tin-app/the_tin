@@ -127,6 +127,19 @@ enum PriceAlerts {
     static let enabledKey = "priceAlertsEnabled"
 }
 
+/// What to say beside a target when reaching it would go unannounced. nil while alerts are on.
+enum PriceAlertHint: Equatable {
+    /// The app's own switch is off.
+    case turnOn
+    /// iOS won't let the app notify, whatever its switch says, and only iOS Settings changes that.
+    case openSettings
+
+    static func of(isEnabled: Bool, authorization: NotificationStatus) -> PriceAlertHint? {
+        if authorization == .denied { return .openSettings }
+        return isEnabled ? nil : .turnOn
+    }
+}
+
 /// Runs after every catalog install (AppModel's install funnel): snapshot wishlist prices, diff
 /// against the last snapshot, and post local notifications for target crossings if opted in.
 /// Opens its own read connection, so it needs no live store and works from a background wake.

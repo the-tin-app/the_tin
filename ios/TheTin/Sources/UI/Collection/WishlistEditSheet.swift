@@ -17,6 +17,11 @@ struct WishlistEditSheet: View {
     /// hunt with no budget, so a one-tap "hunt this" would silently store nothing.
     var armHunt: Bool = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppModel.self) private var app: AppModel?
+    /// Price alerts were switched on from this sheet, so it says so where it said they were off.
+    @State private var turnedOnAlerts = false
 
     @State private var priority: WantPriority = .normal
     @State private var targetText = ""
@@ -95,13 +100,11 @@ struct WishlistEditSheet: View {
                     Picker("Currency", selection: $targetCurrency) {
                         ForEach(Currency.allCases) { Text($0.label).tag($0) }
                     }
+                    alertButton
                 } header: {
                     Text("Price target (\(targetCurrency.code))")
                 } footer: {
-                    // The alert compares with the price in this currency only, so say which.
-                    Text(targetCurrency == .eur
-                         ? "Compared with Cardmarket's euro price."
-                         : "Compared with the dollar market price.")
+                    Text(targetNote)
                 }
                 Section("Notes") {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(1...4)
@@ -127,6 +130,45 @@ struct WishlistEditSheet: View {
                 }
             }
             .onAppear(perform: load)
+            // Again on the way back from iOS Settings, where notifications may have been allowed.
+            .task(id: scenePhase) { await app?.pushAlerts.refreshAuthorization() }
+        }
+    }
+
+    // MARK: Price alerts
+
+    /// A target with alerts off is reached in silence, which is worth saying where it is set.
+    private var alertHint: PriceAlertHint? {
+        guard PushAlertsFeature.available, let alerts = app?.pushAlerts else { return nil }
+        return PriceAlertHint.of(isEnabled: alerts.isEnabled, authorization: alerts.authorization)
+    }
+
+    /// The same switch as Settings, so iOS asks for permission here exactly as it does there.
+    @ViewBuilder private var alertButton: some View {
+        if alertHint == .turnOn {
+            Button("Turn on price alerts") {
+                Task {
+                    await app?.pushAlerts.setEnabled(true)
+                    guard alertHint == nil else { return }
+                    turnedOnAlerts = true
+                    SpokenAloud.say("Price alerts are on.")
+                }
+            }
+        } else if alertHint == .openSettings {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+        }
+    }
+
+    private var targetNote: String {
+        // The alert compares with the price in this currency only, so say which.
+        let compared = targetCurrency == .eur ? "Compared with Cardmarket's euro price."
+                                              : "Compared with the dollar market price."
+        switch alertHint {
+        case .turnOn?: return compared + " Price alerts are off, so you won't be told when it gets there."
+        case .openSettings?: return compared + " Notifications are off for The Tin in iOS Settings, so you won't be told when it gets there."
+        case nil: return turnedOnAlerts ? compared + " Price alerts are on." : compared
         }
     }
 
