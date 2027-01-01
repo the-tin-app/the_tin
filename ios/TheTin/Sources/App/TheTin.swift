@@ -35,7 +35,7 @@ struct TheTin: App {
     init() {
         // One flag, defined next to the scheduler that has to agree with it — a second local copy
         // here is what let `register` skip under test while the submit below did not.
-        let isTesting = BackgroundRefresh.isTesting
+        let isTesting = BackgroundRefresh.isTesting || ZoomFilmRoot.on
         // Tips are suppressed under XCTest: a popover over the control a UI test is driving is a
         // flake, and the display-rule store is per-container state a test host shouldn't inherit.
         if !isTesting {
@@ -66,6 +66,7 @@ struct TheTin: App {
 
     var body: some Scene {
         WindowGroup {
+            if ZoomFilmRoot.on { ZoomFilmRoot() } else {
             RootView(model: model)
                 .preferredColorScheme(appearance.colorScheme)
                 .task { await model.start() }
@@ -90,6 +91,7 @@ struct TheTin: App {
                     guard let url = activity.webpageURL else { return }
                     model.handleDeepLink(url)
                 }
+            }
         }
         .onChange(of: scenePhase) {
             if scenePhase == .background {
