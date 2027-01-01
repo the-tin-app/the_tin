@@ -104,6 +104,9 @@ struct CardImageView: View {
         guard let data = await ImageCache.shared.image(for: url) else { return }
         let decodedImage = await Task.detached(priority: .utility) { UIImage(data: data) }.value
         guard let decodedImage else { return }
+        // The small copy is already up (`inMemory`): sharpen it in place. Fading between two pictures of
+        // one card washes it out for a moment.
+        let fades = !reduceMotion && inMemory(card) == nil
         // Cache BEFORE the cancellation check, deliberately. Fast scrolling cancels a tile's task
         // the moment it leaves the screen, and this guard used to sit ahead of the write — so a
         // decode that had already finished was thrown away, then paid for again on the way back
@@ -112,10 +115,10 @@ struct CardImageView: View {
         Self.decoded.setObject(decodedImage, forKey: url as NSURL,
                                cost: decodedImage.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
         guard !Task.isCancelled else { return }
-        if reduceMotion {
-            image = Image(uiImage: decodedImage)
-        } else {
+        if fades {
             withAnimation(.easeOut(duration: 0.25)) { image = Image(uiImage: decodedImage) }
+        } else {
+            image = Image(uiImage: decodedImage)
         }
     }
 
