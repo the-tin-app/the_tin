@@ -130,10 +130,7 @@ struct SavedBinderCover: View {
         }
     }
 
-    static func color(_ binder: Place) -> Color {
-        if let i = binder.cover?.color, DividerPalette.colors.indices.contains(i) { return DividerPalette.colors[i] }
-        return DividerPalette.color(for: binder.id)
-    }
+    static func color(_ binder: Place) -> Color { binder.paper }
 }
 
 /// The open binder that pages lie in: its cover round the edge, and the pages still to come.

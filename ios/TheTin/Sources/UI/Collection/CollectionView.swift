@@ -122,15 +122,54 @@ final class CollectionModel {
         }
     }
 
+    // MARK: Colors (TinColors)
+
+    /// As saved, where a color nobody picked is missing. `groups` and `places` always have one.
+    private var savedGroups: [CardGroup] = []
+    private var savedPlaces: [Place] = []
+
+    private func receive(_ now: [CardGroup]) {
+        savedGroups = now
+        groups = TinColors.filled(now)
+        recomputeSmartMembers()
+    }
+
+    private func receive(_ now: [Place]) {
+        savedPlaces = now
+        places = TinColors.filled(now).sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    /// Before a divider or deck box changes or goes: the others keep the colors they have.
+    private func keepGroupColors(_ change: (inout [CardGroup]) -> Void) async {
+        var next = savedGroups
+        change(&next)
+        for g in TinColors.keeping(groups, in: next) { try? await repository.updateGroup(g) }
+    }
+
+    private func keepPlaceColors(_ change: (inout [Place]) -> Void) async {
+        var next = savedPlaces
+        change(&next)
+        for p in TinColors.keeping(places, in: next) { try? await repository.savePlace(p) }
+    }
+
+    /// A binder or case about to be made, with a color none of the others has. One that arrives with
+    /// a color of its own, from a shared link, keeps it unless it's taken.
+    func tinted(_ new: Place) -> Place {
+        var p = new
+        if places.contains(where: { $0.tintKind == p.tintKind && $0.tint == p.tint }) { p.tint = nil }
+        p.tint = TinColors.filled(places + [p]).last?.tint
+        return p
+    }
+
     func start() async {
         guard streamTasks.isEmpty else { return }
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.groupsStream() else { return }
-            for await groups in stream { self?.groups = groups; self?.recomputeSmartMembers() }
+            for await groups in stream { self?.receive(groups) }
         })
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.placesStream() else { return }
-            for await places in stream { self?.places = places.sorted { $0.sortOrder < $1.sortOrder } }
+            for await places in stream { self?.receive(places) }
         })
         streamTasks.append(Task { [weak self] in
             guard let stream = self?.repository.entriesStream() else { return }
@@ -270,15 +309,19 @@ final class CollectionModel {
     }
 
     func saveGroup(_ group: CardGroup) async {
+        await keepGroupColors { all in
+            if let i = all.firstIndex(where: { $0.id == group.id }) { all[i] = group }
+        }
         await write("save the divider") { try await repository.updateGroup(group) }
     }
 
-    func createSmartGroup(name: String, rule: DividerRule, tag: String? = nil) async -> String {
+    func createSmartGroup(name: String, rule: DividerRule, tag: String? = nil, color: Int? = nil) async -> String {
         let id = await createGroup(name: name)
         guard !id.isEmpty, var g = groups.first(where: { $0.id == id }) ?? Optional(CardGroup(
             id: id, name: name, sortOrder: (groups.map(\.sortOrder).max() ?? 0) + 1, createdAt: Date())) else { return id }
         g.rule = rule
         g.ruleTag = tag
+        if let color { g.color = color }
         await saveGroup(g)
         return id
     }
@@ -544,6 +587,7 @@ final class CollectionModel {
             guard let off = await takeDownRecords(removing) else { return }
             affected = affected.map { e in off.first { $0.id == e.id } ?? e }
         }
+        await keepGroupColors { $0.removeAll { $0.id == id } }
         let ok = await write("delete the divider") {
             try await repository.deleteGroup(id: id, keepingEntries: keepingEntries)
         }
@@ -561,6 +605,7 @@ final class CollectionModel {
         let out = DeckFiling.move(entries(in: deck.id).map { DeckStatus.Pick(entryId: $0.id, qty: $0.qty) },
                                   to: "", entries: entries)
         let inBox = allEntries.filter { $0.groupId == deck.id }   // sold copies too; read before the write refiles them
+        await keepGroupColors { $0.removeAll { $0.id == deck.id } }
         let ok = await write("disband the deck") {
             if !out.isEmpty { try await repository.applyEntryEdits(updated: out.changed, deletedIds: out.deleted) }
             // `keepingEntries`: sold copies recorded in this box stay on file too.
@@ -846,17 +891,22 @@ final class CollectionModel {
 
     @discardableResult
     func savePlace(_ place: Place) async -> Bool {
-        await write("save the place") { try await repository.savePlace(place) }
+        await keepPlaceColors { all in
+            if let i = all.firstIndex(where: { $0.id == place.id }) { all[i] = place } else { all.append(place) }
+        }
+        return await write("save the place") { try await repository.savePlace(place) }
     }
 
     func createPlace(name: String, kind: PlaceKind, shape: BinderShape?) async -> Place? {
-        let p = Place(id: UUID().uuidString, name: name, kind: kind, shape: kind.hasPockets ? (shape ?? .default) : nil,
-                      sortOrder: (places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date())
+        let p = tinted(Place(id: UUID().uuidString, name: name, kind: kind,
+                             shape: kind.hasPockets ? (shape ?? .default) : nil,
+                             sortOrder: (places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date()))
         return await savePlace(p) ? p : nil
     }
 
     /// Cards there keep everything else; they just no longer say where they are.
     func deletePlace(id: String) async {
+        await keepPlaceColors { $0.removeAll { $0.id == id } }
         await write("delete the place") { try await repository.deletePlace(id: id) }
     }
 
@@ -1317,8 +1367,8 @@ extension EnvironmentValues {
     @Entry var flipThroughCards: ((String?) -> Void)? = nil
 }
 
-/// Muted index-card tones for divider tabs, stable per group id (djb2 — Swift's Hasher is
-/// seeded per launch, so it can't pick a persistent color).
+/// Muted index-card tones for everything the tin holds. Which one a thing has when nobody picked it
+/// is `TinColors`; `TinColors.names` names them in this order.
 enum DividerPalette {
     static let colors: [Color] = [
         Color(red: 0.91, green: 0.84, blue: 0.64),  // manila
@@ -1329,23 +1379,33 @@ enum DividerPalette {
         Color(red: 0.85, green: 0.80, blue: 0.71),  // sand
         Color(red: 0.58, green: 0.77, blue: 0.75),  // teal
         Color(red: 0.86, green: 0.67, blue: 0.75),  // rose
+        Color(red: 0.95, green: 0.74, blue: 0.50),  // apricot
+        Color(red: 0.55, green: 0.64, blue: 0.82),  // denim
+        Color(red: 0.66, green: 0.70, blue: 0.40),  // moss
+        Color(red: 0.74, green: 0.62, blue: 0.52),  // cocoa
     ]
     /// Steel tone for the "Everything" stack — the tin itself, not a paper divider.
     static let steel = Color(red: 0.72, green: 0.74, blue: 0.77)
 
-    static func color(for id: String) -> Color {
-        var h: UInt64 = 5381
-        for b in id.utf8 { h = (h &* 33) &+ UInt64(b) }
-        return colors[Int(h % UInt64(colors.count))]
+    /// For something that isn't in the tin, like a shared binder being looked at.
+    static func color(for id: String) -> Color { colors[TinColors.own(id)] }
+
+    static func color(_ tint: Int?, for id: String) -> Color {
+        guard let tint, colors.indices.contains(tint) else { return color(for: id) }
+        return colors[tint]
     }
 }
 
+extension Tinted {
+    /// The color it is drawn in. What `CollectionModel` hands out always has one (`TinColors.filled`).
+    var paper: Color { DividerPalette.color(tint, for: id) }
+}
 
 /// The Collection tab: your newest cards, what the tin is worth, the screens beside it, then the
 /// dividers two by two (`TinLayout.cards`), or the week's news before the dividers (`.news`).
 /// Binders, display cases and deck boxes stand under the dividers. What isn't used isn't shown.
-/// Hold a divider for its menu, or hold and drag to move it (`DividerGrid`); the arrows button opens
-/// `ArrangeDividersSheet`, which does the same without a long press.
+/// Hold a divider for its menu, or hold and drag to move it (`DividerStack`), or tap Reorder and pull
+/// them by their handles; the arrows button opens `ArrangeDividersSheet`, the same in a plain list.
 ///
 /// A ScrollView, not a List: a List lifts its whole row for a context menu, so holding one of two
 /// dividers side by side lit up both (Tomas, 2026-12-31, on build 67). Search results are still a
@@ -1424,6 +1484,8 @@ struct CollectionView: View {
     @State private var deletingPlace: Place?
     /// What was tapped, so its screen grows out of it. See `TinZoom`.
     @State private var zoom = TinZoom()
+    /// The dividers have handles out, to be pulled into another order.
+    @State private var arranging = false
     @Namespace private var zoomSpace
     @State private var deletingGroup: CardGroup?
     @State private var searchText = ""
@@ -1431,6 +1493,7 @@ struct CollectionView: View {
     @State private var editingSealed: SealedEntry?
     @Environment(\.hidesPrices) private var hidesPrices
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var searchIndex = CardSearchIndex()
 
     /// Sheets that make something new or arrange what's there. One at a time, so one `.sheet`.
@@ -1447,11 +1510,16 @@ struct CollectionView: View {
         .fullScreenCover(isPresented: $showingLabelScanner) { labelScannerCover }
         .navigationTitle("The Tin")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: model.dividers.count) { if model.dividers.count < 2 { arranging = false } }
+        .onChange(of: searchText) { arranging = false }
         // ONE toolbar for this screen, every item explicitly placed. Items used to arrive from two
         // separate `.toolbar` modifiers — these, plus a gear applied by `RootView` — and on
         // iPadOS 18 the gear was dropped rather than collapsed, stranding Settings.
         .toolbar {
-            if !model.dividers.isEmpty {
+            if arranging {
+                // Up here too: in a tall tin the one by the title scrolls away.
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { setArranging(false) }.fontWeight(.semibold) }
+            } else if !model.dividers.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { tinSheet = .arrange } label: { Image(systemName: "arrow.up.arrow.down") }
                         .accessibilityLabel("Arrange dividers")
@@ -1959,15 +2027,42 @@ struct CollectionView: View {
     private var dividersTitle: some View {
         VStack(alignment: .leading, spacing: 4) {
             TinSectionTitle(title: "Dividers") {
-                Menu { newMenuItems } label: { Label("New", systemImage: "plus").labelStyle(.titleAndIcon) }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Add a card, or a new divider, deck box, binder or display case")
+                // Words, unless the type is too large for both.
+                ViewThatFits(in: .horizontal) {
+                    dividerButtons.labelStyle(.titleAndIcon)
+                    dividerButtons.labelStyle(.iconOnly)
+                }
+            }
+            if arranging {
+                Text("Pull a divider up or down by its handle.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             if model.dividers.isEmpty {
                 Text("File your cards behind dividers, or start a deck box, a binder or a display case.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var dividerButtons: some View {
+        HStack(spacing: 18) {
+            if arranging {
+                Button("Done") { setArranging(false) }.fontWeight(.semibold)
+            } else {
+                if model.dividers.count > 1 {
+                    Button { setArranging(true) } label: { Label("Reorder", systemImage: "line.3.horizontal") }
+                        .accessibilityLabel("Reorder dividers")
+                }
+                Menu { newMenuItems } label: { Label("New", systemImage: "plus") }
+                    .accessibilityLabel("Add a card, or a new divider, deck box, binder or display case")
+            }
+        }
+        .buttonStyle(.borderless)
+        .fixedSize()
+    }
+
+    private func setArranging(_ on: Bool) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { arranging = on }
     }
 
     @ViewBuilder private var newMenuItems: some View {
@@ -2087,8 +2182,9 @@ struct CollectionView: View {
         let groups = model.dividers
         if !groups.isEmpty {
             OpenTin {
-                DividerGrid(groups: groups, reorder: { await model.reorderGroups(ids: $0) }) { group, behind, index in
-                    dividerStrip(group, behind: behind, index: index, compact: compact)
+                DividerStack(groups: groups, arranging: arranging, reorder: { await model.reorderGroups(ids: $0) }) { group, behind, index in
+                    // Without the card tops while they are being put in order, so more of them fit.
+                    dividerStrip(group, behind: behind, index: index, compact: compact || arranging)
                 }
             }
             .tinRow()
@@ -2098,10 +2194,10 @@ struct CollectionView: View {
     private func dividerStrip(_ group: CardGroup, behind: CardGroup?, index: Int, compact: Bool) -> some View {
         let entries = newestFirst(group)
         return Button { go(.divider(group.id)) } label: {
-            TinStrip(name: group.name, color: DividerPalette.color(for: group.id),
-                     behind: behind.map { DividerPalette.color(for: $0.id) }, index: index,
+            TinStrip(name: group.name, color: group.paper,
+                     behind: behind?.paper, index: index,
                      cards: compact ? [] : riffleCards(entries, limit: 8), count: entries.cardCount,
-                     value: model.groupValue(group.id).total, compact: compact)
+                     value: model.groupValue(group.id).total, compact: compact, arranging: arranging)
         }
         .buttonStyle(TinStripStyle())
         .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 8))

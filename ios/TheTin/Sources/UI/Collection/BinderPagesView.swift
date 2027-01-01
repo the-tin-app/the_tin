@@ -546,7 +546,7 @@ struct SharedBinderView: View {
                 } else {
                     Button("Add to my binders") {
                         Task {
-                            let new = list.place(sortOrder: (model.places.map(\.sortOrder).max() ?? -1) + 1)
+                            let new = model.tinted(list.place(sortOrder: (model.places.map(\.sortOrder).max() ?? -1) + 1))
                             if await model.savePlace(new) { added = new.id }
                         }
                     }

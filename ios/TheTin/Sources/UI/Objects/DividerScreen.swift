@@ -66,7 +66,7 @@ struct DividerTabs: View {
     @ViewBuilder private func tab(_ group: CardGroup, front: Bool) -> some View {
         // The one you picked comes up out of the row; the rest stay where they stood.
         let up = !front || isOpen || reduceMotion
-        FolderTab(name: group.name, color: DividerPalette.color(for: group.id),
+        FolderTab(name: group.name, color: group.paper,
                   font: front ? .system(.title3, design: .serif) : .system(.footnote, design: .serif))
             .padding(.top, front ? 0 : 8)
             .offset(y: up ? 0 : 16)

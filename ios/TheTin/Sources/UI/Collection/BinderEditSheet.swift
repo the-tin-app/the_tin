@@ -17,9 +17,9 @@ struct BinderEditSheet: View {
 
     init(model: CollectionModel, store: CatalogStore, binder: Place?) {
         self.model = model; self.store = store; self.binder = binder
-        _draft = State(initialValue: binder ?? Place(
+        _draft = State(initialValue: binder ?? model.tinted(Place(
             id: UUID().uuidString, name: "", kind: .binder, shape: .default,
-            sortOrder: (model.places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date(), digital: true))
+            sortOrder: (model.places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date(), digital: true)))
     }
 
     private var rows: Binding<Int> { side(\.rows) }
@@ -87,9 +87,7 @@ struct BinderEditSheet: View {
         Section("Cover") {
             HStack(alignment: .top, spacing: 16) {
                 SavedBinderCover(binder: named(draft), store: store).frame(width: 110)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 4) {
-                    ForEach(DividerPalette.colors.indices, id: \.self) { swatch($0) }
-                }
+                ColorSwatches(chosen: draft.tint) { i in change { $0.color = i } }
             }
             NavigationLink("Use a card's art") {
                 BinderCoverCardPicker(store: store, planned: planned) { id in change { $0.cardId = id; $0.photo = nil } }
@@ -99,21 +97,6 @@ struct BinderEditSheet: View {
                 Button("Plain cover") { change { $0.cardId = nil; $0.photo = nil } }
             }
         }
-    }
-
-    private static let colorNames = ["Manila", "Sky", "Sage", "Clay", "Plum", "Sand", "Teal", "Rose"]
-
-    private func swatch(_ i: Int) -> some View {
-        let chosen = SavedBinderCover.color(draft) == DividerPalette.colors[i]
-        return Button { change { $0.color = i } } label: {
-            Circle().fill(DividerPalette.colors[i]).frame(width: 32, height: 32)
-                .overlay { if chosen { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.black.opacity(0.7)) } }
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)   // without it, one tap in a Form row fires every button in the row
-        .accessibilityLabel(Self.colorNames.indices.contains(i) ? Self.colorNames[i] : "Color \(i + 1)")
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     private var planned: [String] {
@@ -562,7 +545,7 @@ struct BinderImportSheet: View {
         list.name = BinderList.cleanName(name)
         working = true
         Task {
-            let ok = await model.savePlace(list.place(sortOrder: (model.places.map(\.sortOrder).max() ?? -1) + 1))
+            let ok = await model.savePlace(model.tinted(list.place(sortOrder: (model.places.map(\.sortOrder).max() ?? -1) + 1)))
             working = false
             if ok { dismiss() }
         }

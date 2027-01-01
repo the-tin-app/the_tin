@@ -94,10 +94,13 @@ gold card inside it.
   rare.
 
 ### Tertiary
-- **The eight group covers** — Manila (#E8D6A3), Sky (#A8C7E0), Sage (#B5C9A8), Clay
-  (#D9A699), Plum (#BAA3C9), Sand (#D9CCB5), Teal (#94C4BF), Rose (#DBABBF): muted
-  pastel cover colors assigned to collection groups. The one place broad color is
-  allowed; they read as binder covers, not UI chrome.
+- **The twelve paper tones** — Manila (#E8D6A3), Sky (#A8C7E0), Sage (#B5C9A8), Clay
+  (#D9A699), Plum (#BAA3C9), Sand (#D9CCB5), Teal (#94C4BF), Rose (#DBABBF),
+  Apricot (#F2BD80), Denim (#8CA3D1), Moss (#A8B266), Cocoa (#BD9E85): muted colors for
+  dividers, binders, display cases and deck boxes. The one place broad color is
+  allowed; they read as binder covers, not UI chrome. Two of a kind never share one unless the
+  owner picked it or there are more than twelve, and nothing changes color by itself
+  (`TinColors`).
 - **Semantic accents**: system green = owned, system pink = wishlist/support heart,
   system teal = NM price series, system orange = PSA 10 series, system gray = cost
   basis. Keyed consistently — a series color never changes meaning between chart and
@@ -206,7 +209,7 @@ custom pieces documented here.
 ### Cards / Containers
 - **Corner style:** 12px radius for content tiles (dominant), 8px for smaller nested
   elements, capsule for meters and badges.
-- **Group covers:** flat pastel fill from the eight-cover deck, no border, no shadow.
+- **Group covers:** flat fill from the twelve paper tones, no border, no shadow.
 - **Card imagery:** the card itself is the container — shown at full bleed with its own
   corner radius, never framed in a decorated card.
 
@@ -239,7 +242,9 @@ Dividers adds a card or makes the first of each, and the More menu lists every s
 **One number.** Only the total wears the rounded money face; a divider's value is caption-sized.
 
 **Hold one thing, lift one thing.** Holding a divider opens its menu; holding and dragging moves
-it, as on the Home Screen (`DividerGrid`). The tab is a `ScrollView`, never a `List`: a List lifts
+it, as on the Home Screen. Reorder, beside New, brings handles out to pull them by
+(`DividerStack`). While one is held the others are only drawn aside, and the new order is laid out
+when you let go: moving the strips themselves under a finger sent them back and forth. The tab is a `ScrollView`, never a `List`: a List lifts
 the whole row, so holding one divider lit up its neighbour. Order, rename and delete also live in
 `ArrangeDividersSheet`, behind the toolbar's arrows, for anyone who can't or won't drag. Move up and
 Move down are in a divider's menu in both places.
@@ -384,7 +389,7 @@ where nothing reads it.
 - **Do** keep data provenance visible: prices carry "as of [date]" in caption2
   secondary, digits monospaced.
 - **Do** confine brand color to the tin glyph and app icon (The Plain Tin Rule) and
-  broad color to the eight group covers. Material colors stay inside the four objects.
+  broad color to the twelve paper tones. Material colors stay inside the four objects.
 - **Do** honor Dynamic Type, VoiceOver labels, and Reduce Motion in every new view —
   the tin loading view is the reference implementation.
 - **Do** build a card row's end with `RowWithTrailing`, and its name with `rowName(lines:)`: beside

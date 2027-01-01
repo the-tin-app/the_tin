@@ -1,15 +1,26 @@
 import Foundation
 
-/// The arithmetic of moving a divider: dragged to a new spot (`DividerGrid`), or a place at a time.
+/// The arithmetic of moving a divider: pulled to a new place (`DividerStack`), or a place at a time.
 enum DividerOrder {
-    /// The place in the order under a point, in a grid of equal cells filled row by row. A point past
-    /// the last divider means the end.
-    static func index(x: Double, y: Double, width: Double, height: Double, count: Int, columns: Int) -> Int {
-        guard count > 0, columns > 0, width > 0, height > 0 else { return 0 }
-        let rows = (count + columns - 1) / columns
-        let col = min(max(Int(x / width * Double(columns)), 0), columns - 1)
-        let row = min(max(Int(y / height * Double(rows)), 0), rows - 1)
-        return min(row * columns + col, count - 1)
+    /// The place under a point, `y` down a stack of equally tall strips. It takes a little more than
+    /// crossing the line to leave the place it's in (`now`), or a finger resting on the line would
+    /// send the strips back and forth.
+    static func slot(at y: Double, height: Double, count: Int, now: Int) -> Int {
+        guard count > 0, height > 0 else { return now }
+        let at = y / height * Double(count)
+        if abs(at - (Double(now) + 0.5)) < 0.5 + grip { return now }
+        return min(max(Int(at.rounded(.down)), 0), count - 1)
+    }
+
+    /// How far past the line, in strips.
+    static let grip = 0.15
+
+    /// How many places a strip stands aside while the one from `from` is held over `to`.
+    static func shift(at i: Int, from: Int, to: Int) -> Int {
+        if i == from { return to - from }
+        if from < i, i <= to { return -1 }
+        if to <= i, i < from { return 1 }
+        return 0
     }
 
     /// `ids` with one of them at `index`, the others keeping their order.

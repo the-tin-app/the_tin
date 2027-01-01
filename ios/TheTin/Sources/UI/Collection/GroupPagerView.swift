@@ -15,7 +15,7 @@ struct GroupPagerView: View {
 
     private var group: CardGroup? { groupId.flatMap { id in model.groups.first { $0.id == id } } }
     private var title: String { group?.name ?? "Everything" }
-    private var color: Color { group.map { DividerPalette.color(for: $0.id) } ?? DividerPalette.steel }
+    private var color: Color { group?.paper ?? DividerPalette.steel }
     private var entries: [CollectionEntry] {
         groupId.map { model.entries(in: $0).sorted { $0.addedAt > $1.addedAt } } ?? model.allOwnedEntries
     }

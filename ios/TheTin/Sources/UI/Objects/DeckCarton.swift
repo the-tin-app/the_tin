@@ -26,8 +26,7 @@ struct DeckBoxFront: View {
     }
 
     static func color(_ box: DeckBox?, deckId: String) -> Color {
-        guard let i = box?.color, DividerPalette.colors.indices.contains(i) else { return DividerPalette.color(for: deckId) }
-        return DividerPalette.colors[i]
+        DividerPalette.color(box?.color, for: deckId)
     }
 
     var body: some View {
