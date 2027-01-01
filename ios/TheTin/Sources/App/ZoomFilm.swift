@@ -98,6 +98,10 @@ struct ZoomFilmRoot: View {
 /// Temporary: what the drag was told, for the film.
 @MainActor @Observable final class DragLog {
     static let shared = DragLog()
-    var enter = 0, exit = 0, over = 0, moves = 0, drops = 0
+    var enter = 0
+    var exit = 0
+    var over = 0
+    var moves = 0
+    var drops = 0
     var text: String { "draglog enter \(enter) exit \(exit) over \(over) moves \(moves) drops \(drops)" }
 }

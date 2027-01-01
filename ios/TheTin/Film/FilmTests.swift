@@ -74,7 +74,7 @@ final class FilmTests: XCTestCase {
     }
 
     func test2News() {
-        launch(["-tinLayout", "news"]); show()
+        launch(["-tinHomeLayout", "news"]); show()
         drag("Eevees", to: "Trainers", "news-down")
     }
 }
