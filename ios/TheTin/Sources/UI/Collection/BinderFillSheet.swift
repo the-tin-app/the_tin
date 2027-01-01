@@ -32,9 +32,9 @@ struct BinderFillSheet: View {
 
     private var target: Place {
         if let p = binders.first(where: { $0.id == binderId }) { return p }
-        return Place(id: newBinderId, name: newName.trimmingCharacters(in: .whitespaces), kind: .binder,
+        return model.tinted(Place(id: newBinderId, name: newName.trimmingCharacters(in: .whitespaces), kind: .binder,
                      shape: BinderShape(rows: rows, cols: cols),
-                     sortOrder: (model.places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date())
+                     sortOrder: (model.places.map(\.sortOrder).max() ?? -1) + 1, createdAt: Date()))
     }
 
     var body: some View {

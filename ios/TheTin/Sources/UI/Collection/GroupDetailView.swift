@@ -520,7 +520,7 @@ struct GroupDetailView: View {
     }
 
     private var title: String { group?.name ?? "Everything" }
-    private var color: Color { group.map { DividerPalette.color(for: $0.id) } ?? DividerPalette.steel }
+    private var color: Color { group?.paper ?? DividerPalette.steel }
     private var tier: CatalogTier { CatalogTier(rawValue: AppConfig.catalogTier) ?? .average }
 
     /// This stack's portfolio series — the divider's own, or the whole tin's for "Everything".
@@ -551,7 +551,7 @@ struct GroupDetailView: View {
     /// The top of an open divider: every divider's tab with this one in front, its own sheet with the
     /// value, and one row for looking at it other ways.
     @ViewBuilder private func dividerTop(_ group: CardGroup) -> some View {
-        let color = DividerPalette.color(for: group.id)
+        let color = group.paper
         let value = model.groupValue(group.id)
         DividerTabs(dividers: bringForward == nil ? [group] : model.dividers, current: group.id, isOpen: isOpen,
                     bringForward: { bringForward?($0) })

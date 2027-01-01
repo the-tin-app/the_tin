@@ -43,7 +43,7 @@ struct ArrangeDividersSheet: View {
         let n = model.entries(in: group.id).cardCount
         return HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: 4)
-                .fill(DividerPalette.color(for: group.id))
+                .fill(group.paper)
                 .frame(width: 18, height: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {

@@ -35,6 +35,8 @@ struct TinStrip: View {
     let value: Money
     /// News first: no card tops, so the week's news and the tin share a screen.
     var compact = false
+    /// Being put in order: a handle to pull it by, where the value was.
+    var arranging = false
     @Environment(\.hidesPrices) private var hidesPrices
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .footnote) private var tips: CGFloat = 24
@@ -53,7 +55,7 @@ struct TinStrip: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(DividerSpeech.label(name: name, count: count, value: hidesPrices ? nil : value))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(arranging ? [] : .isButton)
     }
 
     /// Staggered, the way index tabs are cut. All at the front once the names need the width.
@@ -82,7 +84,11 @@ struct TinStrip: View {
             Text(count == 0 ? "Empty" : "\(count) \(count == 1 ? "card" : "cards")")
                 .font(.footnote).foregroundStyle(.black.opacity(0.65))
             if !largeType { Spacer(minLength: 4) }
-            if !hidesPrices {
+            if arranging {
+                Image(systemName: "line.3.horizontal")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.black.opacity(0.6))
+                    .frame(maxWidth: largeType ? .infinity : nil, alignment: .trailing)
+            } else if !hidesPrices {
                 Text(MoneyContext.current.text(value, fraction: 0))
                     .font(.subheadline.weight(.semibold)).monospacedDigit()
                     .foregroundStyle(.black.opacity(0.78))

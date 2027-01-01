@@ -100,7 +100,7 @@ struct PocketPlan: Codable, Equatable {
 
 /// What a binder looks like on the shelf. A photo wins over a card, a card over the plain color.
 struct BinderCover: Codable, Equatable {
-    /// Index into `DividerPalette.colors`; nil = the color its id picks.
+    /// Index into `TinColors.names`; nil = nobody picked one, and it gets one no other binder has.
     var color: Int? = nil
     /// Art from any card in the catalog.
     var cardId: String? = nil
