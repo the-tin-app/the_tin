@@ -576,7 +576,7 @@ final class CollectionModel {
     }
 
     /// A new card filed behind a divider that names a place goes there (opt-in per divider).
-    private func homePlace(behind groupId: String) -> PlaceRef? {
+    func homePlace(behind groupId: String) -> PlaceRef? {
         guard let placeId = groups.first(where: { $0.id == groupId })?.defaultPlaceId,
               places.physical.contains(where: { $0.id == placeId }) else { return nil }
         return PlaceRef(placeId: placeId)

@@ -494,6 +494,7 @@ private struct AppToasts: ViewModifier {
                         let along = model.wants?.undoable.flatMap { $0.goesWith == undoable.id ? $0 : nil }
                         UndoToast(undoable: undoable.offer(with: along)) {
                             if along != nil { model.wants?.undoRemoval() }
+                            model.addedCards.forget(undo: undoable.id)
                             Task { await collection.undoLastDelete() }
                         }
                         .transition(toastTransition)
