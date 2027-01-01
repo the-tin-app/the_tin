@@ -1,5 +1,15 @@
 import Foundation
 
+/// What the two servers the card data comes from are called, on screen. Never "backup": in this
+/// app that is the owner's own copy of their tin in iCloud, and a green "Backup" row that meant a
+/// server read as proof that their cards were safe.
+enum CardDataServer: String, CaseIterable {
+    case main = "Main price server"
+    case spare = "Spare price server"
+    /// As the activity lines name it.
+    var short: String { self == .main ? "main server" : "spare server" }
+}
+
 /// Local breadcrumb trail of catalog update operations — which source served what, when, and
 /// what failed. Surfaced in Settings so a bad update can be diagnosed from the device instead
 /// of server-side forensics (2026-07-18 tier-downgrade incident). Newest first, capped.

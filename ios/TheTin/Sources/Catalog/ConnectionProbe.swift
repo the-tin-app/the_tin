@@ -1,6 +1,6 @@
 import Foundation
 
-/// A point-in-time snapshot of both catalog backends, for the Settings > Connection section.
+/// A point-in-time snapshot of both catalog backends, for the Settings > Card data section.
 /// Deliberately probed on demand (Settings appear + manual refresh), never polled.
 struct ConnectionStatus: Equatable {
     var selfHostConfigured = false

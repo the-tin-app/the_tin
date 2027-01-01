@@ -117,7 +117,7 @@ rendezvous code so two phones at a table can swap links without pasting.
 
 ## Read-only web viewer — built 2026-12-23 (`feat/web-viewer`)
 
-**Settings → Data → "Share a view-only link to your tin"** makes a third living link, kind
+**Settings → "Share a view-only link to your tin"** makes a third living link, kind
 `collection`: every unsold card, grouped by divider in the app's order, with quantity, condition
 and grade. The `/l/<id>#<key>` page renders it with divider headings ("A tin of 240 cards").
 

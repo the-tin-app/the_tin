@@ -1,9 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings sheet. Shows app version, live connection status to the self-hosted server and the
-/// R2 backup, the data-tier picker (with per-tier contents + download size), plus the
-/// existing Support / Data / Storage sections.
+/// Settings sheet. What keeps the owner's own tin safe comes first (iCloud Backup, sync, export);
+/// then how the app looks and behaves, the scanner pack and the card data with its two servers;
+/// then Support, printing and Storage.
 struct SettingsView: View {
     @Bindable var app: AppModel
     let pack: ScannerPackModel
@@ -47,14 +47,12 @@ struct SettingsView: View {
     /// Split out of `body`: with the scanner-pack section added, one ten-section `List` literal
     /// tipped the type-checker into "unable to type-check this expression in reasonable time".
     @ViewBuilder private var sections: some View {
+        safekeepingSections
         appSection
         discoverSection
-        connectionSection
-        tierSection
         scannerPackSection
-        activitySection
+        cardDataSections
         supportSection
-        dataSection
         printoutSection
         labelsSection
         storageSection
@@ -62,6 +60,13 @@ struct SettingsView: View {
         #if DEBUG
         debugSection
         #endif
+    }
+
+    /// The catalog: how much of it to download, where it comes from, and how that has gone.
+    @ViewBuilder private var cardDataSections: some View {
+        tierSection
+        connectionSection
+        activitySection
     }
 
     var body: some View {
@@ -331,15 +336,16 @@ struct SettingsView: View {
 
     private var connectionSection: some View {
         Section {
-            StatusRow(title: "Self-hosted", systemImage: "server.rack",
+            LabeledContent("Card catalog", value: model.catalogText)
+            StatusRow(title: CardDataServer.main.rawValue, systemImage: "server.rack",
                       ok: model.connection.map { $0.selfHostAlive && $0.selfHostAuthOK },
                       detail: selfHostDetail)
-            StatusRow(title: "Backup", systemImage: "externaldrive.badge.icloud",
+            StatusRow(title: CardDataServer.spare.rawValue, systemImage: "externaldrive",
                       ok: model.connection.map { $0.backupReachable }, detail: backupDetail)
-            LabeledContent("Active source", value: activeSourceText)
+            LabeledContent("In use", value: activeSourceText)
         } header: {
             HStack {
-                Text("Connection")
+                Text("Card data")
                 Spacer()
                 if model.probing {
                     ProgressView()
@@ -350,7 +356,7 @@ struct SettingsView: View {
             }
         } footer: {
             if onBackupSource {
-                Text("The backup source carries the same catalog as the self-hosted one, including your chosen size.")
+                Text("The spare price server has the same card data as the main one, including your chosen size.")
             }
         }
     }
@@ -368,7 +374,7 @@ struct SettingsView: View {
         guard c.selfHostAlive else { return "Unreachable" }
         var parts: [String] = []
         if let ms = c.selfHostLatencyMs { parts.append("\(ms) ms") }
-        parts.append(c.selfHostAuthOK ? Self.versionText(c.selfHostVersion) : "auth failed — using backup")
+        parts.append(c.selfHostAuthOK ? Self.versionText(c.selfHostVersion) : "sign-in failed, using the spare")
         return parts.joined(separator: " · ")
     }
 
@@ -379,8 +385,8 @@ struct SettingsView: View {
 
     private var activeSourceText: String {
         switch app.activeSource {
-        case .selfHosted: return "Self-hosted"
-        case .backup: return "Backup"
+        case .selfHosted: return CardDataServer.main.rawValue
+        case .backup: return CardDataServer.spare.rawValue
         case nil: return "—"
         }
     }
@@ -433,7 +439,7 @@ struct SettingsView: View {
             Text(msg).foregroundStyle(Color.statusNegative)
         case .idle:
             if onBackupSource {
-                Text("The backup source carries your chosen size too.\(installedTierNote)")
+                Text("The spare price server has your chosen size too.\(installedTierNote)")
             } else {
                 Text("Just a download-size choice — every option is free. Change it anytime.")
             }
@@ -696,11 +702,53 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder private var dataSection: some View {
-        Section("Data") {
-            LabeledContent("Card catalog", value: model.catalogText)
-            Button("Collection report (PDF)") { showingReport = true }
-                .disabled(app.collection?.entries.isEmpty ?? true)
+    // MARK: Your tin, kept safe
+
+    /// First in the list: the copy of your tin in your own iCloud, your other devices, and the files
+    /// you can take with you. Below everything else, the only "Backup" in sight was a server's.
+    @ViewBuilder private var safekeepingSections: some View {
+        if let backup = app.backup { backupSection(backup) }
+        if let sync = app.sync { SyncSettingsSection(sync: sync, ui: syncUI) }
+        filesSection
+        if TinViewLinkFeature.available, let collection = app.collection, let store = app.store {
+            CollectionShareSection(shares: app.liveShares, collection: collection, store: store, ui: collectionShareUI)
+        }
+    }
+
+    private func backupSection(_ backup: BackupService) -> some View {
+        Section {
+            LabeledContent("iCloud Backup", value: Self.backupStatusText(backup.status))
+            // One backup file, last writer wins — so a second device holding older data
+            // would quietly overwrite the newer one. It refuses now and says so here.
+            if let conflict = backup.conflict {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("A newer backup from another device",
+                          systemImage: "exclamationmark.icloud")
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(conflict.entryCount) entries, backed up \(conflict.exportedAt.formatted(date: .abbreviated, time: .shortened)). This device hasn't taken it on, so it isn't backing up — that would overwrite it.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Button("Restore the newer backup") {
+                    Task {
+                        do { try await backup.acceptConflict() }
+                        catch { restoreError = error.localizedDescription }
+                    }
+                }
+                Button("Back up this device instead", role: .destructive) {
+                    Task { await backup.overwriteConflict() }
+                }
+            }
+            Button("Back Up Now") { Task { await backup.backUpNow() } }
+            Button("Restore from backup…") { Task { await prepareManualRestore(backup) } }
+        } header: {
+            Text("Keep your tin safe")
+        } footer: {
+            Text("A copy of your tin in your own iCloud, updated as your tin changes.")
+        }
+    }
+
+    private var filesSection: some View {
+        Section("Export and import") {
             Button {
                 Task { exportDoc = await makeExportDocument() }
             } label: {
@@ -716,36 +764,9 @@ struct SettingsView: View {
             if importInFlight {
                 HStack(spacing: 6) { ProgressView(); Text("Importing…") }
             }
-            if let backup = app.backup {
-                LabeledContent("iCloud Backup", value: Self.backupStatusText(backup.status))
-                // One backup file, last writer wins — so a second device holding older data
-                // would quietly overwrite the newer one. It refuses now and says so here.
-                if let conflict = backup.conflict {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("A newer backup from another device",
-                              systemImage: "exclamationmark.icloud")
-                            .font(.subheadline.weight(.semibold))
-                        Text("\(conflict.entryCount) entries, backed up \(conflict.exportedAt.formatted(date: .abbreviated, time: .shortened)). This device hasn't taken it on, so it isn't backing up — that would overwrite it.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Button("Restore the newer backup") {
-                        Task {
-                            do { try await backup.acceptConflict() }
-                            catch { restoreError = error.localizedDescription }
-                        }
-                    }
-                    Button("Back up this device instead", role: .destructive) {
-                        Task { await backup.overwriteConflict() }
-                    }
-                }
-                Button("Back Up Now") { Task { await backup.backUpNow() } }
-                Button("Restore from backup…") { Task { await prepareManualRestore(backup) } }
-            }
+            Button("Collection report (PDF)") { showingReport = true }
+                .disabled(app.collection?.entries.isEmpty ?? true)
         }
-        if TinViewLinkFeature.available, let collection = app.collection, let store = app.store {
-            CollectionShareSection(shares: app.liveShares, collection: collection, store: store, ui: collectionShareUI)
-        }
-        if let sync = app.sync { SyncSettingsSection(sync: sync, ui: syncUI) }
     }
 
     private static func backupStatusText(_ status: BackupService.Status) -> String {

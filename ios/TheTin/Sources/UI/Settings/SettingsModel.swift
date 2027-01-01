@@ -8,7 +8,7 @@ final class SettingsModel {
     /// Installed catalog version, read from its on-disk state file. (The scanner pack has its own
     /// Settings section, driven live by `ScannerPackModel` — it needs actions, not just a label.)
     private(set) var catalogText: String = "…"
-    /// Live connection snapshot for the Connection section (nil until the first probe returns).
+    /// Live connection snapshot for the Card data section (nil until the first probe returns).
     private(set) var connection: ConnectionStatus?
     private(set) var probing = false
     private let cache: ImageCache
