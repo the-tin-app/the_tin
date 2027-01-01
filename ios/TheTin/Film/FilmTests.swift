@@ -49,10 +49,7 @@ final class FilmTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ", ")).firstMatch
     }
 
-    private func order(_ when: String) {
-        let found = names.map { ($0, strip($0)) }.filter { $0.1.exists }
-        print("WHERE", when, found.sorted { $0.1.frame.minY < $1.1.frame.minY }.map { "\($0.0)@\(Int($0.1.frame.minY))" })
-    }
+    private func order(_ when: String) { places(when) }
 
     private func show() {
         for _ in 0..<6 where !(strip("Doubles").exists && strip("Doubles").frame.maxY < app.frame.maxY - 90) { app.swipeUp(velocity: .slow); sleep(1) }
@@ -81,9 +78,16 @@ final class FilmTests: XCTestCase {
         places("just after " + name); sleep(2); places("settled " + name)
     }
 
+    /// One look at the whole screen: asking element by element took a minute.
     private func places(_ when: String) {
-        let found = (names + (1...9).map { "Extra \($0)" }).map { ($0, strips($0)) }.filter { $0.1.exists }
-        print("WHERE", when, found.sorted { $0.1.frame.minY < $1.1.frame.minY }.map { "\($0.0)@\(Int($0.1.frame.minY))" })
+        let all = names + (1...9).map { "Extra \($0)" }
+        var found: [(String, CGFloat)] = []
+        func walk(_ e: XCUIElementSnapshot) {
+            if let n = all.first(where: { e.label.hasPrefix($0 + ", ") }), !found.contains(where: { $0.0 == n }) { found.append((n, e.frame.minY)) }
+            e.children.forEach(walk)
+        }
+        if let top = try? app.snapshot() { walk(top) }
+        print("WHERE", when, found.sorted { $0.1 < $1.1 }.map { "\($0.0)@\(Int($0.1))" }, Date().timeIntervalSince1970)
     }
 
     private func button(_ label: String) { app.buttons[label].firstMatch.tap(); sleep(1) }

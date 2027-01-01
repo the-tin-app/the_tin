@@ -133,6 +133,7 @@ jobs:
           xcodebuild test-without-building -project TheTin.xcodeproj -scheme TheTinFilm -destination "id=$UDID" \
             -clonedSourcePackagesDirPath "$SPM_DIR" -parallel-testing-enabled NO 2>&1 | tee build/film.log \
             | grep --line-buffered -E "^(Test Case|MARK|WHERE|TREE|.*error: |\*\* )" || true
+          grep -E "idle|animations|^ +t = " build/film.log | head -120 || true
           kill -INT $REC; wait $REC || true
           ls -la build/film.mov
           grep -oE "MARK [^ ]+ [0-9.]+" build/film.log > build/marks.txt || true
