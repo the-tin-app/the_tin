@@ -11,7 +11,7 @@ final class RowWithTrailingTests: XCTestCase {
         return try XCTUnwrap(renderer.uiImage)
     }
 
-    private var name: some View {
+    private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Charizard ex from a set with a long name").lineLimit(1)
             Text("×1 · Holo · NM").font(.caption)
@@ -22,13 +22,13 @@ final class RowWithTrailingTests: XCTestCase {
         for size in [DynamicTypeSize.xSmall, .large, .xxxLarge] {
             let before = HStack(spacing: 12) {
                 Color.gray.frame(width: 44, height: 61)
-                name
+                words
                 Spacer(minLength: 8)
                 Text("$831.25").font(.caption.bold())
             }
             let after = HStack(spacing: 12) {
                 Color.gray.frame(width: 44, height: 61)
-                RowWithTrailing(minGap: 8) { name } trailing: { Text("$831.25").font(.caption.bold()) }
+                RowWithTrailing(minGap: 8) { words } trailing: { Text("$831.25").font(.caption.bold()) }
             }
             XCTAssertEqual(try picture(before, size).pngData(), try picture(after, size).pngData(), "\(size)")
         }
