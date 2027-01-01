@@ -913,11 +913,16 @@ final class CollectionModel {
     /// Record that a copy has gone. Not a delete: the row keeps its card, its condition, its
     /// cost basis and its acquisition detail, and stops counting toward what you own.
     ///
+    /// `copies`: how many of the row went; nil is all of them. Part of a stack is split off first
+    /// (`CopySplit.take`): what stays keeps the row, its photos, ID and history, and the price paid
+    /// and grading fee are shared out between the two.
+    ///
     /// Undoable through the same six-second toast as a delete, because the two gestures sit next
     /// to each other and one of them used to be the only option.
-    func markSold(_ entry: CollectionEntry, on date: Date, for amount: Double?,
+    func markSold(_ entry: CollectionEntry, copies: Int? = nil, on date: Date, for amount: Double?,
                   currency: Currency = .usd) async {
-        var sold = entry
+        let split = CopySplit.take(copies ?? entry.qty, from: entry, newId: UUID().uuidString)
+        var sold = split.part
         sold.soldAt = date
         sold.soldFor = amount
         // The amount is typed in the copy's own currency once it has one; a copy with no amounts
@@ -926,10 +931,19 @@ final class CollectionModel {
         // The copy is gone, so it can't still be on offer — leaving the flag would keep it on a
         // trade list you'd bring to a meetup.
         sold.forTrade = nil
-        let ok = await write("record that sale") { try await repository.updateEntry(sold) }
+        // Both halves in one write, so nothing can stop between them and leave a copy on both sides.
+        let ok = await write("record that sale") {
+            if let rest = split.rest {
+                try await repository.applyEntryEdits(updated: [rest, sold], deletedIds: [])
+            } else {
+                try await repository.updateEntry(sold)
+            }
+        }
         guard ok else { return }
-        offerUndo(UndoableDelete(message: "Marked \(cardName(entry.cardId)) as gone",
-                                 groups: [], entries: [entry]))
+        let some = split.rest == nil ? "" : "\(sold.qty) of \(entry.qty) "
+        offerUndo(UndoableDelete(message: "Marked \(some)\(cardName(entry.cardId)) as gone",
+                                 groups: [], entries: [entry],
+                                 mintedIds: split.rest == nil ? [] : [sold.id]))
     }
 
     /// Put a sold copy back among the cards you own — the sale fell through, or it was a mis-tap.

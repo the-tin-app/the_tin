@@ -202,8 +202,8 @@ struct GroupDetailView: View {
         .sheet(item: $sellingEntry) { entry in
             NavigationStack {
                 MarkSoldSheet(card: try? store.card(id: entry.cardId), entry: entry,
-                              marketValue: model.entryMoney(entry)) { date, amount, currency in
-                    await model.markSold(entry, on: date, for: amount, currency: currency)
+                              marketValue: model.entryMoney(entry)) { copies, date, amount, currency in
+                    await model.markSold(entry, copies: copies, on: date, for: amount, currency: currency)
                 }
             }
         }
