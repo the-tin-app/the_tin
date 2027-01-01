@@ -425,7 +425,7 @@ enum CollectionCSVImport {
         var carriesDividers = false
 
         var summary: String {
-            var s = "\(entries.count) cards imported, \(skipped.count) rows skipped."
+            var s = "\(entries.cardCount) cards imported, \(skipped.count) rows skipped."
             // Sealed used to be counted here as "(not supported)" — it now imports, so the count
             // moved from the apology to the result.
             if !sealed.isEmpty {

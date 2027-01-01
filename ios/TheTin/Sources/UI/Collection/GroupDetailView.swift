@@ -147,7 +147,7 @@ struct GroupDetailView: View {
         // the wrong screen, which is the failure this mode exists to avoid in the other direction.
         .navigationTitle(isSelecting
                          ? (selection.isEmpty ? "Select cards"
-                            : "\(Self.cardCount(selection.count)) selected")
+                            : "\(Self.cardCount(selectedEntries.cardCount)) selected")
                          : (rowTap == .edit ? "\(title) · Editing" : title))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: model.entries) {
@@ -160,7 +160,7 @@ struct GroupDetailView: View {
         }
         .environment(\.editMode, $editMode)
         .toolbar { detailToolbar }
-        .confirmationDialog("Move \(Self.cardCount(selection.count)) to…",
+        .confirmationDialog("Move \(Self.cardCount(selectedEntries.cardCount)) to…",
                             isPresented: $choosingDestination, titleVisibility: .visible) {
             destinationDialogActions
         }
@@ -431,7 +431,8 @@ struct GroupDetailView: View {
         }
     }
 
-    /// "1 card" / "3 cards". Spelled out rather than `^[…](inflect: true)`: that markup only
+    /// "1 card" / "3 cards", of copies: a ×3 row is three cards, as it is in the tin's own count.
+    /// Spelled out rather than `^[…](inflect: true)`: that markup only
     /// resolves where SwiftUI takes a LocalizedStringKey, and dialog titles / navigationTitle
     /// take a plain String — they render the raw markup instead. Matches how the rest of the
     /// app (DividerSpeech, the delete dialogs) writes counts.
@@ -642,7 +643,7 @@ struct GroupDetailView: View {
     private var filterSummary: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Showing \(visibleScope.count) of \(Self.cardCount(scope.count))")
+                Text("Showing \(visibleScope.cardCount) of \(Self.cardCount(scope.cardCount))")
                     .font(.subheadline.weight(.medium))
                 Text(filter.summary).font(.caption).foregroundStyle(.secondary)
             }

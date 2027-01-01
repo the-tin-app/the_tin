@@ -725,7 +725,7 @@ struct SettingsView: View {
                         Label("A newer backup from another device",
                               systemImage: "exclamationmark.icloud")
                             .font(.subheadline.weight(.semibold))
-                        Text("\(conflict.entryCount) entries, backed up \(conflict.exportedAt.formatted(date: .abbreviated, time: .shortened)). This device hasn't taken it on, so it isn't backing up — that would overwrite it.")
+                        Text("\(conflict.cardCount) \(conflict.cardCount == 1 ? "card" : "cards"), backed up \(conflict.exportedAt.formatted(date: .abbreviated, time: .shortened)). This device hasn't taken it on, so it isn't backing up — that would overwrite it.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     Button("Restore the newer backup") {
@@ -771,7 +771,8 @@ struct SettingsView: View {
 
     private var manualRestoreTitle: String {
         guard let c = restoreCandidate else { return "Restore from backup?" }
-        return "Restore \(c.entries.count) cards from \(c.exportedAt.formatted(date: .abbreviated, time: .omitted))?"
+        let n = c.entries.filter { !$0.isSold }.cardCount
+        return "Restore \(n) \(n == 1 ? "card" : "cards") from \(c.exportedAt.formatted(date: .abbreviated, time: .omitted))?"
     }
 
     private var restoreErrorBinding: Binding<Bool> {

@@ -831,8 +831,8 @@ private struct RestoreBackupPrompt: ViewModifier {
                 Button("Not Now", role: .cancel) { backup.restoreOffer = nil }
             } message: { offer in
                 Text(offer.requiresOverwriteConfirmation
-                     ? "Your tin is no longer empty. Restoring replaces everything in it with the \(offer.entryCount)-card backup from \(dateText(offer))."
-                     : "Restore \(offer.entryCount) cards from the iCloud backup made \(dateText(offer))?")
+                     ? "Your tin is no longer empty. Restoring replaces everything in it with the \(offer.cardCount)-card backup from \(dateText(offer))."
+                     : "Restore \(offer.cardCount) \(offer.cardCount == 1 ? "card" : "cards") from the iCloud backup made \(dateText(offer))?")
             }
     }
 

@@ -142,7 +142,7 @@ final class BackupServiceTests: XCTestCase {
         let serviceB = makeService(collection: colB, wants: wantsB)
         await serviceB.offerRestoreIfEligible()
         XCTAssertEqual(serviceB.restoreOffer,
-                       BackupService.RestoreOffer(entryCount: 1, exportedAt: fixedNow))
+                       BackupService.RestoreOffer(cardCount: 2, exportedAt: fixedNow), "one row of two copies is two cards")
 
         // Accept → repositories hold the backup (ids preserved), persisted to disk.
         await serviceB.acceptRestore(serviceB.restoreOffer!)
@@ -375,7 +375,7 @@ final class BackupServiceTests: XCTestCase {
         let (pad, _) = try makeDevice(sub: "pad", at: fixedNow.addingTimeInterval(60))
         await pad.backUpNow()   // the iPad is empty and would have clobbered the phone
 
-        XCTAssertEqual(pad.conflict?.entryCount, 1)
+        XCTAssertEqual(pad.conflict?.cardCount, 2)
         let onDisk = try await pad.loadBackup()
         XCTAssertEqual(onDisk.entries.map(\.id), ["e1"], "the phone's backup must survive")
     }

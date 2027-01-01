@@ -157,6 +157,8 @@ final class BulkEditTests: XCTestCase {
         let day = Date(timeIntervalSince1970: 1_700_000_000)
         let rows = [entry("a", acquiredAt: day), entry("b"), entry("c", acquiredAt: day)]
         XCTAssertEqual(BulkEdit(acquiredAt: Date()).overwrites(in: rows), 2)
+        XCTAssertEqual(BulkEdit(acquiredAt: Date()).overwrites(in: [entry("d", qty: 3, acquiredAt: day)]), 3,
+                       "a ×3 row is three cards, as in the sheet's title")
     }
 
     /// Rows, not fields — one card losing both its date and its price is one card to think about.

@@ -82,10 +82,11 @@ enum Movers {
         var rows: [Row] = []
         /// Net change across the whole tin over the period.
         var totalImpact: Double = 0
-        /// Distinct cards that had both a value and a usable change for this period — the honest
-        /// denominator for "based on N of M cards", mirroring PortfolioView's coverage note.
+        /// Cards (Σ qty) that had both a value and a usable change for this period — the honest
+        /// denominator for "based on N of M cards", mirroring PortfolioView's coverage note. Copies,
+        /// like every total of the tin; only `rows` is one per different card.
         var cardsWithData: Int = 0
-        /// Distinct cards owned, whether or not they had change data.
+        /// Cards (Σ qty) owned, whether or not they had change data.
         var totalCards: Int = 0
     }
 
@@ -104,10 +105,8 @@ enum Movers {
         var impactByCard: [String: Double] = [:]
         var qtyByCard: [String: Int] = [:]
         var leadByCard: [String: (entry: CollectionEntry, impact: Double)] = [:]
-        var ownedCards = Set<String>()
 
         for entry in entries {
-            ownedCards.insert(entry.cardId)
             let variants = variantsByCard[entry.cardId] ?? []
             let conditions = conditionsByCard[entry.cardId] ?? []
             let matrix = matrixByCard[entry.cardId] ?? []
@@ -163,7 +162,7 @@ enum Movers {
 
         return Summary(rows: rows,
                        totalImpact: impactByCard.values.reduce(0, +),
-                       cardsWithData: impactByCard.count,
-                       totalCards: ownedCards.count)
+                       cardsWithData: qtyByCard.values.reduce(0, +),
+                       totalCards: entries.cardCount)
     }
 }

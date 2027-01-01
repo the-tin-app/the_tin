@@ -349,6 +349,10 @@ places that quote it. "Want List" survived as the title of the printed wishlist 
 after the door was renamed. `VocabularyTests.banned` is the ratchet: add every retired
 name to it, and the next one fails a test instead of a first run.
 
+**A count of cards counts copies.** Three of one card are three cards, on every screen that totals
+the tin (`cardCount`), so no two screens give one tin two sizes. A list with one line per card, like
+Movers, says "different cards".
+
 **Nothing may promise speed.** Hunting reaches the user through eBay's saved-search
 email, which is daily. No copy — tip, footer, button, or notification — may imply faster.
 `TipsTests.testNoTipPromisesSpeed` guards the tips; `HuntingListView`'s footer is the one

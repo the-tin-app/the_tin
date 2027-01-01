@@ -178,6 +178,6 @@ struct BulkEditSheet: View {
         return parts.joined(separator: " ")
     }
 
-    private var cardCount: String { "\(entries.count) \(entries.count == 1 ? "card" : "cards")" }
-    private var gradedCount: Int { entries.filter { $0.grade != nil }.count }
+    private var cardCount: String { "\(entries.cardCount) \(entries.cardCount == 1 ? "card" : "cards")" }
+    private var gradedCount: Int { entries.filter { $0.grade != nil }.cardCount }
 }

@@ -91,16 +91,16 @@ struct BulkEdit: Equatable {
 
     /// Copies that keep the price they have because of `takesPrice`.
     func keepsPrice(in entries: [CollectionEntry]) -> Int {
-        price == nil ? 0 : entries.filter { !$0.isSold && !takesPrice($0) }.count
+        price == nil ? 0 : entries.filter { !$0.isSold && !takesPrice($0) }.cardCount
     }
 
-    /// How many of these rows already hold a value in a field this edit writes — the number the
+    /// How many of these cards already hold a value in a field this edit writes — the number the
     /// sheet shows before you commit, so a bulk overwrite can't be silent.
     ///
-    /// Counts ROWS, not fields: one card whose date and price both get replaced is one card whose
+    /// Counts cards (Σ qty, like the sheet's title), not fields: one card whose date and price both get replaced is one card whose
     /// data changed, which is the thing you'd want to stop and think about.
     func overwrites(in entries: [CollectionEntry]) -> Int {
-        entries.filter { !$0.isSold && replacesSomething(in: $0) }.count
+        entries.filter { !$0.isSold && replacesSomething(in: $0) }.cardCount
     }
 
     /// How many of these cards lose a tag. Kept apart from `overwrites`: nothing is replaced.
@@ -108,7 +108,7 @@ struct BulkEdit: Equatable {
     func untags(in entries: [CollectionEntry]) -> Int {
         let staying = Set(addTags.map(CardTags.key))
         let going = removeTags.filter { !staying.contains(CardTags.key($0)) }
-        return entries.filter { e in !e.isSold && going.contains(where: e.hasTag) }.count
+        return entries.filter { e in !e.isSold && going.contains(where: e.hasTag) }.cardCount
     }
 
     private func replacesSomething(in e: CollectionEntry) -> Bool {

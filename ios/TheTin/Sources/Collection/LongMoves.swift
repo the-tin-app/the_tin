@@ -88,9 +88,7 @@ enum LongMoves {
     static func summary(entries: [CollectionEntry], value: (CollectionEntry) -> Double?,
                         deltas: [String: LongDelta]) -> Movers.Summary {
         var valueByCard: [String: Double] = [:], impactByCard: [String: Double] = [:], qtyByCard: [String: Int] = [:]
-        var owned = Set<String>()
         for e in entries {
-            owned.insert(e.cardId)
             guard measures(e), let d = deltas[e.cardId], let v = value(e) else { continue }
             valueByCard[e.cardId, default: 0] += v
             impactByCard[e.cardId, default: 0] += v - v / (1 + d.pct)
@@ -102,6 +100,6 @@ enum LongMoves {
                               printing: nil, condition: .nm)
         }.sorted { abs($0.impact) == abs($1.impact) ? $0.cardId < $1.cardId : abs($0.impact) > abs($1.impact) }
         return Movers.Summary(rows: rows, totalImpact: impactByCard.values.reduce(0, +),
-                              cardsWithData: valueByCard.count, totalCards: owned.count)
+                              cardsWithData: qtyByCard.values.reduce(0, +), totalCards: entries.cardCount)
     }
 }

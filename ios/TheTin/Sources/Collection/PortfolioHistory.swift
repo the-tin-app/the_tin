@@ -16,6 +16,9 @@ struct PortfolioPoint: Equatable {
 }
 
 /// The series plus history coverage (UI: "based on X of Y cards" when < 100%).
+///
+/// Cards are COPIES (Σ qty) here as everywhere the app totals a tin, so the 115 on the Tin tab is the
+/// 115 here. It counted different cards once, and the two screens disagreed about one tin.
 struct PortfolioSeries: Equatable {
     let points: [PortfolioPoint]
     let cardsWithHistory: Int
@@ -97,7 +100,7 @@ enum PortfolioHistory {
             e.languageValue != .en || (e.currencyValue == .eur && (e.pricePaid != nil || e.soldFor != nil))
         }
         let entries = usdPerEur == nil ? allEntries.filter { !needsRate($0) } : allEntries
-        let leftOut = allEntries.count - entries.count
+        let leftOut = allEntries.cardCount - entries.cardCount
         let convertedCopies = usdPerEur == nil ? 0 : allEntries.filter(needsRate).count
         /// A typed amount in dollars.
         func dollars(_ amount: Double?, _ e: CollectionEntry) -> Double {
@@ -107,13 +110,13 @@ enum PortfolioHistory {
         // Coverage describes the CHART's completeness, so it counts what you still own — a sold
         // card contributes a flat known number, never an interpolated one, so it can't be
         // "missing history".
-        let cardIds = Set(entries.filter { !$0.isSold }.map(\.cardId))
+        let held = entries.filter { !$0.isSold }
         // Trimmed ONCE, up front, so coverage, `scale` and the bucket loop all agree on what is
         // actually plotted.
         let trusted = Dictionary(uniqueKeysWithValues: Set(entries.map(\.cardId)).map {
             ($0, trustedHistory(histories[$0] ?? []))
         })
-        let covered = cardIds.filter { !(trusted[$0] ?? []).isEmpty }.count
+        let covered = held.filter { !(trusted[$0.cardId] ?? []).isEmpty }.cardCount
         // Per-entry constants, hoisted out of the bucket loop.
         let ownedDates = entries.map { ownedFrom($0, now: now) }
         let scales = entries.map { scale($0, price: prices[$0.cardId],
@@ -196,7 +199,7 @@ enum PortfolioHistory {
             paid.worth += worth
             if entry.isSold { paid.gone += entry.qty } else { paid.owned += entry.qty }
         }
-        return PortfolioSeries(points: points, cardsWithHistory: covered, totalCards: cardIds.count,
+        return PortfolioSeries(points: points, cardsWithHistory: covered, totalCards: held.cardCount,
                                leftOutForRate: leftOut, convertedCopies: convertedCopies, paid: paid)
     }
 

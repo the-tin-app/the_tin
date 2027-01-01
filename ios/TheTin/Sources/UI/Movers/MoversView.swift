@@ -196,11 +196,15 @@ struct MoversView: View {
         }.value
     }
 
-    @ViewBuilder private func coverageFooter(_ summary: Movers.Summary) -> some View {
-        if longWindow != nil {
-            Text("Based on \(summary.cardsWithData) of \(summary.totalCards) cards. Changes over months use each card's Near Mint price history, so graded and played copies aren't counted, and a card whose history doesn't reach back that far is left out rather than shown on a shorter window.")
-        } else if summary.cardsWithData < summary.totalCards {
-            Text("Based on \(summary.cardsWithData) of \(summary.totalCards) cards with price changes for this window.")
+    private func coverageFooter(_ summary: Movers.Summary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // The one list here of different cards: three copies of one are a single line, marked ×3.
+            Text("^[\(summary.rows.count) different card](inflect: true) moved, one line each however many copies you have.")
+            if longWindow != nil {
+                Text("Based on \(summary.cardsWithData) of your \(summary.totalCards) cards. Changes over months use each card's Near Mint price history, so graded and played copies aren't counted, and a card whose history doesn't reach back that far is left out rather than shown on a shorter window.")
+            } else if summary.cardsWithData < summary.totalCards {
+                Text("Based on \(summary.cardsWithData) of your \(summary.totalCards) cards with price changes for this window.")
+            }
         }
     }
 

@@ -199,15 +199,18 @@ final class PortfolioHistoryTests: XCTestCase {
         }
     }
 
-    func testCoverageCountsDistinctCards() {
-        // Two entries of card A count A once; C's empty history array doesn't count as covered.
-        let entries = [entry("a1", card: "A", added: day(0)), entry("a2", card: "A", added: day(0)),
+    /// Copies, the number the Tin tab gives for the same tin. It was different cards once: 71 here
+    /// beside 115 there.
+    func testCoverageCountsCopies() {
+        // Three copies of A over two rows; C's empty history array doesn't count as covered.
+        let entries = [entry("a1", card: "A", qty: 2, added: day(0)), entry("a2", card: "A", added: day(0)),
                        entry("b", card: "B", added: day(0)), entry("c", card: "C", added: day(0))]
         let histories = ["A": flat(1, days: [0]), "B": flat(2, days: [0]), "C": []]
         let s = PortfolioHistory.series(entries: entries, histories: histories, prices: [:],
                                         variantsByCard: [:], conditionsByCard: [:], now: day(0))
-        XCTAssertEqual(s.cardsWithHistory, 2)
-        XCTAssertEqual(s.totalCards, 3)
+        XCTAssertEqual(s.cardsWithHistory, 4)
+        XCTAssertEqual(s.totalCards, 5)
+        XCTAssertEqual(s.totalCards, entries.cardCount)
     }
 }
 

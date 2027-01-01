@@ -87,7 +87,8 @@ final class BackupService {
     /// collection stopped being empty between offer and acceptance (first-scan race) — the UI
     /// then re-presents as a warn-and-confirm instead of restoring silently.
     struct RestoreOffer: Equatable {
-        var entryCount: Int
+        /// Cards you'd own after it (Σ qty, sold ones left out), the number the Tin tab will show.
+        var cardCount: Int
         var exportedAt: Date
         var requiresOverwriteConfirmation = false
     }
@@ -112,7 +113,7 @@ final class BackupService {
     /// was quietly wrong.
     struct Conflict: Equatable {
         var exportedAt: Date
-        var entryCount: Int
+        var cardCount: Int
     }
 
     /// Set when a write is refused because the file belongs to another device. Cleared by taking
@@ -262,7 +263,7 @@ final class BackupService {
         if !force, let foreign = await foreignBackup() {
             conflict = foreign
             PhotoDiag.record("backUpNow", "REFUSED — newer backup from another device "
-                             + "(\(foreign.entryCount) entries, \(foreign.exportedAt))")
+                             + "(\(foreign.cardCount) cards, \(foreign.exportedAt))")
             return
         }
         conflict = nil
@@ -309,7 +310,7 @@ final class BackupService {
         guard let remote = try? await loadBackup() else { return nil }
         if let mine = lastSyncedExportedAt, remote.exportedAt <= mine { return nil }
         if lastSyncedExportedAt == nil, remote.entries.isEmpty { return nil }
-        return Conflict(exportedAt: remote.exportedAt, entryCount: remote.entries.count)
+        return Conflict(exportedAt: remote.exportedAt, cardCount: remote.entries.filter { !$0.isSold }.cardCount)
     }
 
     /// Take the other device's backup: restore from it, which also makes it ours.
@@ -391,7 +392,7 @@ final class BackupService {
               Self.restoreEligible(localEntryCount: counts.entries, localWantCount: counts.wants,
                                    backupEntryCount: snapshot.entries.count) else { return }
         offeredSnapshot = snapshot
-        restoreOffer = RestoreOffer(entryCount: snapshot.entries.count,
+        restoreOffer = RestoreOffer(cardCount: snapshot.entries.filter { !$0.isSold }.cardCount,
                                     exportedAt: snapshot.exportedAt)
     }
 
@@ -401,7 +402,7 @@ final class BackupService {
         if !offer.requiresOverwriteConfirmation {
             let counts = await currentCounts()
             if counts.entries + counts.wants > 0 {
-                restoreOffer = RestoreOffer(entryCount: offer.entryCount,
+                restoreOffer = RestoreOffer(cardCount: offer.cardCount,
                                             exportedAt: offer.exportedAt,
                                             requiresOverwriteConfirmation: true)
                 return

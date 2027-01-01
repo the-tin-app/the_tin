@@ -129,12 +129,20 @@ final class MoversTests: XCTestCase {
     /// Coverage is the honest denominator for "based on N of M cards": a card with no change data
     /// still counts as owned.
     func testCoverageCountsOwnedCardsWithoutChangeData() {
-        let entries = [entry("a", card: "moved"), entry("b", card: "quiet")]
+        let entries = [entry("a", card: "moved", qty: 3), entry("b", card: "quiet", qty: 2)]
         let prices = ["moved": price("moved", raw: 10), "quiet": price("quiet", raw: 10)]
         let s = Movers.summary(entries: entries, prices: prices,
                                deltasByCard: ["moved": [raw(0.10)]], period: .d1)
-        XCTAssertEqual(s.cardsWithData, 1)
-        XCTAssertEqual(s.totalCards, 2)
+        XCTAssertEqual(s.rows.count, 1, "a row is one card, however many copies")
+        XCTAssertEqual(s.cardsWithData, 3)
+        XCTAssertEqual(s.totalCards, 5, "the same number as the tin's own count")
+    }
+
+    func testTheLongWindowsCountCopiesToo() {
+        let d = LongDelta(pct: 1, fromUsd: 10, toUsd: 20, from: .distantPast, to: .distantPast)
+        let s = LongMoves.summary(entries: [entry("a", card: "moved", qty: 3), entry("b", card: "quiet")],
+                                  value: { _ in 20 }, deltas: ["moved": d])
+        XCTAssertEqual([s.rows.count, s.cardsWithData, s.totalCards], [1, 3, 4])
     }
 
     /// Sub-cent moves are rounding noise and would render as a list of "$0.00" rows that say
