@@ -64,6 +64,12 @@ final class TinColorsTests: XCTestCase {
         XCTAssertEqual(uses.values.min(), 2)
     }
 
+    /// Two of one color side by side would read as one tall divider.
+    func testNeighborsNeverMatchUntilSomeoneMovesThem() {
+        let all = TinColors.filled(dividers(40))
+        for (a, b) in zip(all, all.dropFirst()) { XCTAssertNotEqual(a.tint, b.tint, "\(a.id) and \(b.id)") }
+    }
+
     func testEachKindHasItsOwnSet() {
         let sky = 1
         var deck = divider("deck", 0); deck.deck = DeckBox(color: sky)
