@@ -24,14 +24,19 @@ enum TinColors {
         return Int(h % 8)
     }
 
-    /// The best tone beside the ones in use: `own` if nothing has it, else a free one. With every
-    /// tone taken, they go round again, the least used first.
+    /// The best tone beside the ones in use, given in the order they came: `own` if nothing has it,
+    /// else a free one. With every tone taken they go round again, the one seen longest ago first, so
+    /// two that stand side by side don't match.
     static func choose(beside used: [Int], own: Int? = nil) -> Int {
         var uses = Array(repeating: 0, count: names.count)
         for i in used where uses.indices.contains(i) { uses[i] += 1 }
         let least = uses.min() ?? 0
-        if let own, uses.indices.contains(own), uses[own] == least { return own }
-        return handedOut.first { uses[$0] == least } ?? 0
+        if least == 0 {
+            if let own, uses.indices.contains(own), uses[own] == 0 { return own }
+            return handedOut.first { uses[$0] == 0 } ?? 0
+        }
+        return handedOut.filter { uses[$0] == least }
+            .min { (used.lastIndex(of: $0) ?? 0) < (used.lastIndex(of: $1) ?? 0) } ?? 0
     }
 
     /// `items` as they are shown: every one that can have a color has one.

@@ -26,7 +26,9 @@ final class SellAndUndoTests: XCTestCase {
     private func settle() async {
         for _ in 0..<500 {
             await Task.yield()
-            if model.allEntries == repo.entries, model.allSealed == repo.sealed, model.groups == repo.groups { return }
+            // The model shows a color for a divider that has none saved (`TinColors`).
+            if model.allEntries == repo.entries, model.allSealed == repo.sealed,
+               model.groups == TinColors.filled(repo.groups) { return }
             try? await Task.sleep(for: .milliseconds(2))
         }
         XCTFail("the model never caught up")

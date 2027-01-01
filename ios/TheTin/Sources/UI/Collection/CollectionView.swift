@@ -1486,6 +1486,7 @@ struct CollectionView: View {
     @State private var zoom = TinZoom()
     /// The dividers have handles out, to be pulled into another order.
     @State private var arranging = false
+    @State private var carry = DividerCarry()
     @Namespace private var zoomSpace
     @State private var deletingGroup: CardGroup?
     @State private var searchText = ""
@@ -1755,6 +1756,7 @@ struct CollectionView: View {
             }
             .padding(.vertical, 6)
         }
+        .landsDividers(carry)
         .cardZoomSpace()
         .environment(\.tinZoomNamespace, zoomSpace)
         .onAppear { zoom.route = nil }   // back from a screen: the next one may be opened by a link
@@ -2182,7 +2184,7 @@ struct CollectionView: View {
         let groups = model.dividers
         if !groups.isEmpty {
             OpenTin {
-                DividerStack(groups: groups, arranging: arranging, reorder: { await model.reorderGroups(ids: $0) }) { group, behind, index in
+                DividerStack(groups: groups, arranging: arranging, carry: carry, reorder: { await model.reorderGroups(ids: $0) }) { group, behind, index in
                     // Without the card tops while they are being put in order, so more of them fit.
                     dividerStrip(group, behind: behind, index: index, compact: compact || arranging)
                 }
