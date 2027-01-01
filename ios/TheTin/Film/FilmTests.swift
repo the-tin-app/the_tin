@@ -3,10 +3,11 @@ import XCTest
 final class FilmTests: XCTestCase {
     private var app: XCUIApplication!
 
-    private func launch(_ args: [String] = []) {
+    private func launch(_ args: [String] = [], env: [String: String] = [:]) {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchEnvironment["ZOOMFILM"] = "1"
+        for (k, v) in env { app.launchEnvironment[k] = v }
         app.launchArguments = args
         app.launch()
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 40), "no tabs")
@@ -51,7 +52,6 @@ final class FilmTests: XCTestCase {
     private func order(_ when: String) {
         let found = names.map { ($0, strip($0)) }.filter { $0.1.exists }
         print("WHERE", when, found.sorted { $0.1.frame.minY < $1.1.frame.minY }.map { "\($0.0)@\(Int($0.1.frame.minY))" })
-        print("WHERE", when, app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'draglog'")).firstMatch.label)
     }
 
     private func show() {
@@ -67,14 +67,72 @@ final class FilmTests: XCTestCase {
         order("settled " + name)
     }
 
+    private func strips(_ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name + ", ")).firstMatch
+    }
+
+    /// By the handle, at the strip's right end.
+    private func pull(_ a: String, to b: String, _ name: String) {
+        places("before " + name)
+        mark("long-" + name)
+        let from = strips(a).coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.7))
+        let to = strips(b).coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.7))
+        from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 1)
+        places("just after " + name); sleep(2); places("settled " + name)
+    }
+
+    private func places(_ when: String) {
+        let found = (names + (1...9).map { "Extra \($0)" }).map { ($0, strips($0)) }.filter { $0.1.exists }
+        print("WHERE", when, found.sorted { $0.1.frame.minY < $1.1.frame.minY }.map { "\($0.0)@\(Int($0.1.frame.minY))" })
+    }
+
+    private func button(_ label: String) { app.buttons[label].firstMatch.tap(); sleep(1) }
+
     func test1Cards() {
         launch(); show()
         drag("Eevees", to: "Trainers", "cards-down")
         drag("Doubles", to: "Vintage", "cards-up")
+        mark("long-cards-reorder"); button("Reorder dividers")
+        pull("Japanese", to: "Vintage", "cards-pull")
+        drag2("Promos", to: "Japanese", "cards-hold-arranging")
+        mark("long-cards-done"); button("Done")
+        places("done")
+        app.terminate()
+        launch(env: ["KEEP": "1"]); show(); places("after restart"); mark("long-cards-restart"); sleep(3)
+        mark("card-open"); strip("Eevees").tap(); sleep(2)
+    }
+
+    private func drag2(_ a: String, to b: String, _ name: String) {
+        places("before " + name); mark("long-" + name)
+        strips(a).press(forDuration: 1.0, thenDragTo: strips(b), withVelocity: .slow, thenHoldForDuration: 1)
+        sleep(2); places("settled " + name)
     }
 
     func test2News() {
         launch(["-tinHomeLayout", "news"]); show()
         drag("Eevees", to: "Trainers", "news-down")
+        button("Reorder dividers")
+        pull("Trainers", to: "Vintage", "news-pull")
+    }
+
+    func test3Many() {
+        launch(env: ["MANY": "9"]); show()
+        drag("Eevees", to: "Trainers", "many-down")
+        button("Reorder dividers"); app.swipeUp(velocity: .slow); sleep(1)
+        pull("Japanese", to: "Extra 4", "many-pull")
+        mark("long-many-scroll"); app.swipeUp(velocity: .slow); sleep(1); app.swipeDown(velocity: .slow); sleep(1)
+        places("many scrolled")
+        // Divider settings: the color row.
+        button("Done")
+    }
+
+    func test4Color() {
+        launch(); show()
+        strip("Vintage").press(forDuration: 1.2); sleep(1)
+        app.buttons["Divider settings…"].firstMatch.tap(); sleep(1)
+        mark("long-color-sheet"); sleep(2)
+        app.buttons["Moss"].firstMatch.tap(); sleep(1)
+        app.buttons["Save"].firstMatch.tap(); sleep(2)
+        mark("long-color-after"); sleep(3)
     }
 }

@@ -20,7 +20,7 @@ struct ZoomFilmRoot: View {
     @State private var app: AppModel?
 
     var body: some View {
-        Group { if let app { RootView(model: app).overlay(alignment: .top) { Text(DragLog.shared.text).font(.caption2).background(.yellow).padding(.top, 40).allowsHitTesting(false) } } else { Text("film") } }
+        Group { if let app { RootView(model: app) } else { Text("film") } }
             .task { do { app = try await Self.make() } catch { print("FILM", error) } }
     }
 
@@ -59,6 +59,10 @@ struct ZoomFilmRoot: View {
                            skipFirebase: true)
         await app.start()
         let model = app.collection!, repo = model.repository
+        if ProcessInfo.processInfo.environment["KEEP"] != nil { return app }
+        try await repo.replaceAll(groups: [], entries: [], sealed: [])
+        try await repo.replacePlaces([])
+        try await Task.sleep(for: .milliseconds(300))
         var n = 0
         func add(_ card: Int, group: String, qty: Int = 1, place: PlaceRef? = nil, trade: Bool = false) async throws {
             n += 1
@@ -95,13 +99,3 @@ struct ZoomFilmRoot: View {
     }
 }
 
-/// Temporary: what the drag was told, for the film.
-@MainActor @Observable final class DragLog {
-    static let shared = DragLog()
-    var enter = 0
-    var exit = 0
-    var over = 0
-    var moves = 0
-    var drops = 0
-    var text: String { "draglog enter \(enter) exit \(exit) over \(over) moves \(moves) drops \(drops)" }
-}

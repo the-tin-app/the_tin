@@ -113,7 +113,7 @@ jobs:
           mkdir -p build
           xcrun simctl list runtimes | tail -5
           xcodebuild test -project TheTin.xcodeproj -scheme TheTin -destination "id=$UDID" \
-            -clonedSourcePackagesDirPath "$SPM_DIR" -parallel-testing-enabled NO -only-testing:TheTinTests/TinHomeTests \
+            -clonedSourcePackagesDirPath "$SPM_DIR" -parallel-testing-enabled NO -only-testing:TheTinTests/TinHomeTests -only-testing:TheTinTests/TinColorsTests -only-testing:TheTinTests/DividerKeepingTests \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual 2>&1 | tee build/unit.log \
             | grep --line-buffered -E "^(Test Case|.*error: |\*\* )" || true
           xcodebuild build-for-testing -project TheTin.xcodeproj -scheme TheTinFilm -destination "id=$UDID" \
