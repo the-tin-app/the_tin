@@ -132,7 +132,7 @@ struct GroupDetailView: View {
     /// Out of the tin, or out of its box. See `ObjectMotion`.
     @State private var isOpen = false
     /// "Flip through", from the row under the divider's sheet.
-    @State private var flipping = false
+    @Environment(\.flipThroughCards) private var flipThroughCards
 
     var body: some View {
         Group {
@@ -142,9 +142,6 @@ struct GroupDetailView: View {
         }
         .cardZoomSpace()
         .opensAsObject($isOpen)
-        .navigationDestination(isPresented: $flipping) {
-            GroupPagerView(model: model, store: store, groupId: group?.id)
-        }
         .searchable(text: $searchText, prompt: group == nil ? "Search by name, set, or number" : "Search this divider")
         // The title carries the selection state — the count is the feedback that ticking worked,
         // and "Select cards" says what to do before anything is ticked.
@@ -579,9 +576,11 @@ struct GroupDetailView: View {
                     DeltaPeriodPicker().fixedSize()
                 }
                 Spacer(minLength: 4)
-                Button { flipping = true } label: { Label("Flip through", systemImage: "rectangle.stack") }
-                    .buttonStyle(.borderless)
-                    .font(.footnote)
+                if let flipThroughCards {
+                    Button { flipThroughCards(group.id) } label: { Label("Flip through", systemImage: "rectangle.stack") }
+                        .buttonStyle(.borderless)
+                        .font(.footnote)
+                }
             }
             .padding(.horizontal, 20).padding(.vertical, 8)
             .flushRow()

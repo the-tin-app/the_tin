@@ -1310,6 +1310,13 @@ final class CardSearchIndex {
 /// Route to a group's swipeable pager. nil groupId = the whole tin ("Everything").
 struct TinPagerRoute: Hashable { let groupId: String? }
 
+extension EnvironmentValues {
+    /// Opens the swipe deck of one divider, or of the whole tin for nil, as a route on the stack.
+    /// Presented with `navigationDestination(isPresented:)` instead, a card opened from the deck
+    /// landed underneath it, and only showed once you went back.
+    @Entry var flipThroughCards: ((String?) -> Void)? = nil
+}
+
 /// Muted index-card tones for divider tabs, stable per group id (djb2 — Swift's Hasher is
 /// seeded per launch, so it can't pick a persistent color).
 enum DividerPalette {
@@ -1525,6 +1532,7 @@ struct CollectionView: View {
         .navigationDestination(for: String.self) { groupId in
             DividerScreen(model: model, store: store, startId: groupId, onGetStarted: onGetStarted,
                           zoom: zoom, zoomSpace: zoomSpace)
+                .environment(\.flipThroughCards, openPager)
         }
         // The three screens below keep their numbers in collecting mode (#198): a target price is
         // meaningless without the market beside it, and trading is a conversation about value.
