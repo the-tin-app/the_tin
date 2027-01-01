@@ -14,7 +14,7 @@ struct StagingReviewView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.hidesPrices) private var hidesPrices
     @State private var routing: ScanDraft?     // draft being routed
-    @State private var measuring: ScanDraft?   // draft whose centring is being placed
+    @State private var sheet: TraySheet?       // the one sheet over this screen
     /// Where this tray's scan plates live. Injectable so tests and previews can point elsewhere.
     var platesDir: URL = ScanStagingPaths.default().platesDir
     @State private var newGroupName = ""
@@ -65,7 +65,9 @@ struct StagingReviewView: View {
                              onCondition: { staging.updateCondition(id: draft.id, $0); repriceAll() },
                              onRemove: { staging.remove(id: draft.id) },
                              onRoute: { routing = draft },
-                             onMeasure: { measuring = draft })
+                             onMeasure: { sheet = .measure(draft) },
+                             onEdit: { sheet = .edit(draft) },
+                             onChangeCard: { sheet = .changeCard(draft) })
                 }
             } header: {
                 if !staging.drafts.isEmpty {
@@ -149,21 +151,7 @@ struct StagingReviewView: View {
         .alert("New divider", isPresented: newGroupIsPresented) {
             newGroupAlertActions
         }
-        .sheet(item: $measuring) { draft in
-            NavigationStack {
-                if let name = draft.plateFile,
-                   let image = UIImage(contentsOfFile: platesDir.appendingPathComponent(name).path) {
-                    CenteringEditorView(plate: image, initial: draft.centering) { measured in
-                        staging.updateCentering(id: draft.id, measured)
-                    }
-                } else {
-                    // The plate went missing under us — a purge, or a write that failed after the
-                    // draft was saved. Say so; an empty editor would read as a broken screen.
-                    ContentUnavailableView("Scan image missing", systemImage: "photo",
-                                           description: Text("Re-scan this card to measure it."))
-                }
-            }
-        }
+        .sheet(item: $sheet) { sheetContent($0) }
         .alert(failedToFile > 1 ? "Couldn't file \(failedToFile) cards" : "Couldn't file that card",
                isPresented: commitErrorIsPresented) {
             commitErrorAlertActions
@@ -172,6 +160,48 @@ struct StagingReviewView: View {
                  ?? (failedToFile > 1 ? "They're still in your staging tray — try again."
                                   : "It's still in your staging tray — try again."))
         }
+    }
+
+    @ViewBuilder private func sheetContent(_ sheet: TraySheet) -> some View {
+        switch sheet {
+        case .measure(let draft):
+            NavigationStack { centeringEditor(draft) }
+        case .edit(let draft):
+            NavigationStack {
+                TrayCardEditor(draft: draft, store: store, wants: wants) { save($0) }
+            }
+        case .changeCard(let draft):
+            NavigationStack {
+                TradeCatalogPicker(store: store, wants: wants, title: "Which card is it?",
+                                   startingText: (try? store.card(id: draft.cardId))?.name ?? "") { card in
+                    var changed = draft
+                    changed.changeCard(to: card, in: store)
+                    save(changed)
+                    self.sheet = nil
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func centeringEditor(_ draft: ScanDraft) -> some View {
+        if let name = draft.plateFile,
+           let image = UIImage(contentsOfFile: platesDir.appendingPathComponent(name).path) {
+            CenteringEditorView(plate: image, initial: draft.centering) { measured in
+                staging.updateCentering(id: draft.id, measured)
+            }
+        } else {
+            // The plate went missing under us — a purge, or a write that failed after the
+            // draft was saved. Say so; an empty editor would read as a broken screen.
+            ContentUnavailableView("Scan image missing", systemImage: "photo",
+                                   description: Text("Re-scan this card to measure it."))
+        }
+    }
+
+    /// An edited draft goes back in the tray and is priced again. The price tables are read again
+    /// too: a changed card is one they may not hold.
+    private func save(_ draft: ScanDraft) {
+        staging.update(draft)
+        loadPricesAndReprice()
     }
 
     /// Bridges the optional `routing` draft to the `Bool` the confirmation dialog needs.
@@ -361,6 +391,22 @@ private enum FilingTarget: Equatable {
     case all
 }
 
+/// What the review screen shows over itself. One value and one `.sheet`, because SwiftUI silently
+/// drops a second `.sheet` on the same view.
+private enum TraySheet: Identifiable {
+    case measure(ScanDraft)
+    case edit(ScanDraft)
+    case changeCard(ScanDraft)
+
+    var id: String {
+        switch self {
+        case .measure(let d): return "measure-\(d.id)"
+        case .edit(let d): return "edit-\(d.id)"
+        case .changeCard(let d): return "change-\(d.id)"
+        }
+    }
+}
+
 private struct DraftRow: View {
     let draft: ScanDraft
     let store: CatalogStore
@@ -377,6 +423,8 @@ private struct DraftRow: View {
     let onRemove: () -> Void
     let onRoute: () -> Void
     let onMeasure: () -> Void
+    let onEdit: () -> Void
+    let onChangeCard: () -> Void
 
     private var card: CardRecord? { try? store.card(id: draft.cardId) }
     private var title: String { card?.name ?? draft.cardId }
@@ -384,13 +432,19 @@ private struct DraftRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             // Card art = at-a-glance confirmation the scan found the right card.
-            CardImageView(card: card, quality: "low").frame(width: 58)
-                .overlay(alignment: .topTrailing) {
-                    if knowledge.isNotable {
-                        CardBadges(owned: knowledge.ownedCount > 0, wanted: knowledge.wanted)
-                            .scaleEffect(0.85)
+            // Tapping it opens the editor: it is what a wrong scan gets wrong. Hidden from
+            // VoiceOver, which has the Edit button beside it.
+            Button(action: onEdit) {
+                CardImageView(card: card, quality: "low").frame(width: 58)
+                    .overlay(alignment: .topTrailing) {
+                        if knowledge.isNotable {
+                            CardBadges(owned: knowledge.ownedCount > 0, wanted: knowledge.wanted)
+                                .scaleEffect(0.85)
+                        }
                     }
-                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(title).font(.headline)
@@ -403,6 +457,17 @@ private struct DraftRow: View {
                         MoneyText(money: value).foregroundStyle(.secondary)
                     } else { Text("—").foregroundStyle(.secondary) }
                 }
+                // Which printing of the name this is, so a wrong one can be spotted without the art.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if let card { Text(store.setAndNumber(card)).foregroundStyle(.secondary) }
+                    Button("Edit", action: onEdit)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                        .fixedSize()
+                        .accessibilityLabel("Edit \(title)")
+                        .accessibilityHint("Opens this scan, where you can change the card")
+                }
+                .font(.caption)
                 if let caption = knowledge.caption {
                     Text(caption)
                         .font(.caption.weight(.medium))
@@ -453,7 +518,10 @@ private struct DraftRow: View {
             }
         }
         .padding(.vertical, 4)
-        .swipeActions { Button("Remove", role: .destructive, action: onRemove) }
+        .swipeActions {
+            Button("Remove", role: .destructive, action: onRemove)
+            Button("Change card", action: onChangeCard).tint(.accentColor)
+        }
     }
 
     /// Menu label as tinted text + a small picker chevron (affordance without a border).

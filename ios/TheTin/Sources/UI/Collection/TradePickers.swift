@@ -113,6 +113,8 @@ struct TradeCatalogPicker: View {
     /// Defaults to the trade wording it was written for. The virtual binder reuses this picker for
     /// "none of these — search instead", where "Their side" would be nonsense.
     var title: String = "Their side"
+    /// What the search opens on: the name of the card being corrected, when there is one.
+    var startingText: String = ""
     /// The three the scanner needs. All optional together: the binder's reuse of this picker has
     /// none of them, and a camera button that opens a viewfinder with no pack behind it is worse
     /// than no camera button.
@@ -164,7 +166,12 @@ struct TradeCatalogPicker: View {
                 }
             }
         }
-        .task { if model == nil { model = SearchModel(store: store) } }
+        .task {
+            guard model == nil else { return }
+            let search = SearchModel(store: store)
+            if !startingText.isEmpty { search.text = startingText }
+            model = search
+        }
     }
 
     @ViewBuilder private func list(_ model: SearchModel) -> some View {
@@ -210,7 +217,7 @@ struct TradeCatalogPicker: View {
             // with a search bar. The Search tab has always said what to do here.
             if model.results.isEmpty {
                 if model.text.isEmpty {
-                    ContentUnavailableView("Find their card", systemImage: "magnifyingglass",
+                    ContentUnavailableView("Find a card", systemImage: "magnifyingglass",
                                            description: Text(canScan
                                                ? "Search the catalog by name, or scan the card with the camera button."
                                                : "Search the catalog by name."))

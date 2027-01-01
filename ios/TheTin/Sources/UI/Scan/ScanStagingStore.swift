@@ -5,7 +5,7 @@ import Observation
 /// an owned `CollectionEntry` until the user routes it.
 struct ScanDraft: Identifiable, Equatable, Codable {
     let id: String
-    let cardId: String
+    var cardId: String
     var variant: CardVariant
     var condition: CardCondition
     var qty: Int
@@ -32,6 +32,28 @@ struct ScanDraft: Identifiable, Equatable, Codable {
     var languageUnsure: Bool? = nil
 
     var languageValue: CardLanguage { CardLanguage(stored: language) }
+
+    /// The scanner read the wrong card: put the right one on this draft.
+    ///
+    /// Everything that is about the piece of cardboard stays: its condition, count, how it was got,
+    /// its picture and the centering measured on it. So does its language, "not sure" mark included:
+    /// that was read from the words printed on the card, not from which card it was taken for.
+    /// The printing stays when the new card comes in it, and otherwise goes back to the usual guess.
+    /// The price goes, because it was the other card's.
+    mutating func changeCard(to card: CardRecord, offered: [CardVariant]) {
+        guard card.id != cardId else { return }
+        cardId = card.id
+        priceUsdSnapshot = nil
+        guard !offered.contains(variant) else { return }
+        let usual = CardVariant.defaultFor(rarity: card.rarity)
+        variant = offered.contains(usual) ? usual : (offered.first ?? usual)
+    }
+
+    /// The same, with the printings the catalog lists for the new card.
+    mutating func changeCard(to card: CardRecord, in store: CatalogStore) {
+        let listed = (try? store.variantPrices(cardId: card.id)) ?? []
+        changeCard(to: card, offered: EntryFormView.offeredVariants(catalog: listed))
+    }
 }
 
 /// Local, ephemeral holding area for scanned drafts. NOT part of `collection.entries`, so
@@ -76,6 +98,13 @@ final class ScanStagingStore {
 
     /// Injected so the in-memory store touches no disk. The persisted store deletes for real.
     var deletePlate: (String) -> Void = { _ in }
+
+    /// Writes back a draft edited as a whole (the tray's edit sheet). Nothing happens if it has left
+    /// the tray since.
+    func update(_ draft: ScanDraft) {
+        guard let i = drafts.firstIndex(where: { $0.id == draft.id }) else { return }
+        drafts[i] = draft; persist(drafts)
+    }
 
     func updateCentering(id: String, _ c: Centering) {
         guard let i = drafts.firstIndex(where: { $0.id == id }) else { return }
