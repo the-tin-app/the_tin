@@ -26,7 +26,7 @@ struct DisplayCaseRoom: View {
             ScrollView {
                 LazyVStack(spacing: 30) {
                     ForEach(cases) { place in
-                        RoomCase(model: model, store: store, place: place,
+                        RoomCase(model: model, store: store, wants: wants, place: place,
                                  width: min(geo.size.width, 760) - 24, isOpen: isOpen,
                                  tap: { spot = Spot(placeId: place.id, index: $0) },
                                  edit: { editing = place }, delete: { deleting = place })
@@ -70,6 +70,7 @@ struct DisplayCaseRoom: View {
 private struct RoomCase: View {
     let model: CollectionModel
     let store: CatalogStore
+    let wants: WantsModel?
     let place: Place
     let width: CGFloat
     let isOpen: Bool
@@ -131,7 +132,7 @@ private struct RoomCase: View {
         return HStack(spacing: 16) {
             Text(PlaceTile.detail(pockets)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
             if !loose.isEmpty {
-                NavigationLink { BinderLooseCards(model: model, store: store, placeId: place.id) } label: {
+                NavigationLink { BinderLooseCards(model: model, store: store, wants: wants, placeId: place.id) } label: {
                     Label("\(loose.cardCount) without a spot", systemImage: "tray").font(.footnote)
                 }
             }

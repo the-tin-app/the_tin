@@ -131,7 +131,7 @@ struct BinderPagesView: View {
             }
             if !loose.isEmpty {
                 NavigationLink {
-                    BinderLooseCards(model: model, store: store, placeId: binder.id)
+                    BinderLooseCards(model: model, store: store, wants: wants, placeId: binder.id)
                 } label: {
                     Label("\(loose.cardCount) here without a \(binder.spotWord)", systemImage: "tray")
                         .font(.footnote)
@@ -247,6 +247,7 @@ struct BinderPagesView: View {
 struct BinderLooseCards: View {
     let model: CollectionModel
     let store: CatalogStore
+    var wants: WantsModel? = nil
     let placeId: String
 
     var body: some View {
@@ -267,6 +268,7 @@ struct BinderLooseCards: View {
                 ForEach(cards) { row($0) }
             }
             .cardZoomSpace()
+            .buildsCardPages(store: store, collection: model, wants: wants)
             .navigationTitle("Without a \(place.spotWord)")
             .navigationBarTitleDisplayMode(.inline)
         }

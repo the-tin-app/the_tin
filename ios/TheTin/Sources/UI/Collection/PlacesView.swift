@@ -21,6 +21,7 @@ struct PlacesView: View {
                 NavigationLink {
                     if place.kind.hasPockets {
                         PlaceScreen(model: model, store: store, wants: wants, placeId: place.id)
+                            .buildsCardPages(store: store, collection: model, wants: wants)
                     } else {
                         PlaceDetailView(model: model, store: store, placeId: place.id)
                     }

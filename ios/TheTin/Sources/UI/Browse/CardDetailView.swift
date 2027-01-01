@@ -1369,6 +1369,7 @@ struct SpeciesPage: View {
             if let model {
                 PokemonDetailView(model: model, entries: collection?.entries ?? [], store: store,
                                   collection: collection, wants: wants)
+                    .buildsCardPages(store: store, collection: collection, wants: wants)
             } else {
                 Color.clear
             }

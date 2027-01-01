@@ -22,6 +22,22 @@ extension EnvironmentValues {
     @Entry var cardZoomSpace: Namespace.ID? = nil
     /// Set on a link's label, for the picture inside it.
     @Entry var cardZoom: CardZoom? = nil
+    /// Set by `.buildsCardPages()`.
+    @Entry var cardPages: CardPages? = nil
+}
+
+/// What a card's page needs, for the screens whose links build it themselves.
+struct CardPages {
+    let store: CatalogStore
+    let collection: CollectionModel?
+    let wants: WantsModel?
+
+    @MainActor @ViewBuilder func page(_ cardId: String, highlight: CardHighlight?) -> some View {
+        if let card = try? store.card(id: cardId) {
+            CardDetailView(model: CardDetailModel(store: store, card: card, history: CatalogPriceHistory(store: store)),
+                           store: store, collection: collection, wants: wants, highlight: highlight)
+        }
+    }
 }
 
 /// A link to a card's page that the picture in its label grows into.
@@ -31,6 +47,7 @@ struct CardLink<Label: View>: View {
     private let key: String
     private let label: Label
     @Environment(\.cardZoomSpace) private var space
+    @Environment(\.cardPages) private var pages
 
     /// `key` tells two links to one card on one screen apart.
     init(_ cardId: String, highlight: CardHighlight? = nil, key: String? = nil, @ViewBuilder label: () -> Label) {
@@ -46,9 +63,13 @@ struct CardLink<Label: View>: View {
     }
 
     var body: some View {
-        let zoom = space.map { CardZoom(key: key, space: $0) }
-        NavigationLink(value: CardID(raw: cardId, highlight: highlight, zoom: zoom)) {
-            label.environment(\.cardZoom, zoom)
+        if let pages {
+            CardPageLink(key: key) { pages.page(cardId, highlight: highlight) } label: { label }
+        } else {
+            let zoom = space.map { CardZoom(key: key, space: $0) }
+            NavigationLink(value: CardID(raw: cardId, highlight: highlight, zoom: zoom)) {
+                label.environment(\.cardZoom, zoom)
+            }
         }
     }
 }
@@ -64,14 +85,28 @@ struct CardPageLink<Page: View, Label: View>: View {
     var body: some View {
         let zoom = space.map { CardZoom(key: key, space: $0) }
         NavigationLink {
-            page().cardPageZoom(zoom)
+            BuiltWhenShown(build: page).cardPageZoom(zoom)
         } label: {
             label().environment(\.cardZoom, zoom)
         }
     }
 }
 
+/// `NavigationLink(destination:)` builds its page along with the link, and a card's page reads the
+/// catalog to be built: a list would do that for every card in it.
+private struct BuiltWhenShown<Page: View>: View {
+    let build: () -> Page
+    var body: some View { build() }
+}
+
 extension View {
+    /// For a screen pushed as a view (`NavigationLink { }`, `navigationDestination(isPresented:)`) and
+    /// not as a route. Its card links must not be routes either: the stack puts a route's page under a
+    /// screen pushed that way, so the card would only show once you went back.
+    func buildsCardPages(store: CatalogStore, collection: CollectionModel?, wants: WantsModel?) -> some View {
+        environment(\.cardPages, CardPages(store: store, collection: collection, wants: wants))
+    }
+
     /// Keeps this screen's pictures apart from those of every other screen. The nearest one counts, so
     /// a row that may repeat a card from the row above has its own.
     func cardZoomSpace() -> some View { modifier(CardZoomSpace()) }
