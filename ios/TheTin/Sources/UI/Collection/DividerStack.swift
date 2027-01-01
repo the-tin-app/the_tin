@@ -14,6 +14,7 @@ struct DividerStack<Cell: View>: View {
     let groups: [CardGroup]
     /// Strips move by their handles, and do nothing else.
     let arranging: Bool
+    let carry: DividerCarry
     let reorder: ([String]) async -> Void
     /// A divider and the one behind it, with the place its tab is cut for.
     @ViewBuilder let cell: (_ group: CardGroup, _ behind: CardGroup?, _ cut: Int) -> Cell
@@ -33,8 +34,6 @@ struct DividerStack<Cell: View>: View {
     /// The order the tabs are still cut for, so they slide to their new side after the strips land.
     @State private var cutOrder: [String]?
     @State private var move: Move?
-    /// The divider the system is carrying. Kept when it leaves the tin: it may come back.
-    @State private var carried: String?
     @State private var leaving: Task<Void, Never>?
     @State private var height: CGFloat = 0
     @GestureState private var pulling = false
@@ -56,7 +55,7 @@ struct DividerStack<Cell: View>: View {
         .coordinateSpace(.named(Self.space))
         // The whole area, edge to edge: between two strips the finger is still in the tin.
         .contentShape(Rectangle())
-        .onDrop(of: [.tinDivider], delegate: DividerDrop(accepts: carried != nil, over: carry, left: leave, drop: land))
+        .onDrop(of: [.tinDivider], delegate: DividerDrop(carry: carry, over: { aimed(at: $0) }))
         .onChange(of: pulling) { if !pulling { letGo() } }
         .onChange(of: groups.map(\.id)) { _, now in saved(now) }
     }
@@ -82,7 +81,7 @@ struct DividerStack<Cell: View>: View {
             // While they are being put in order a strip doesn't open, but holding it still lifts it.
             .contentShape(Rectangle())
             .onDrag {
-                carried = group.id
+                pickUp(group.id)
                 return NSItemProvider(dividerId: group.id)
             }
             .overlay(alignment: .trailing) {
@@ -146,18 +145,29 @@ struct DividerStack<Cell: View>: View {
 
     // MARK: Carried by the system
 
-    private func carry(_ point: CGPoint) {
-        guard let carried, let from = shown.firstIndex(where: { $0.id == carried }) else { return }
-        leaving?.cancel()
-        leaving = nil
+    private func pickUp(_ id: String) {
+        carry.divider = id
+        carry.stay = stay
+        carry.leave = leave
+        carry.land = land
+    }
+
+    private func aimed(at point: CGPoint) {
+        guard let carried = carry.divider, let from = shown.firstIndex(where: { $0.id == carried }) else { return }
+        stay()
         let now = move?.to ?? from
         let to = aim(point.y, now)
         guard move == nil || to != now else { return }
         withAnimation(motion) { move = Move(id: carried, from: from, to: to, pulled: nil) }
     }
 
-    /// Out of the tin. Everything goes back, but not at once: a drag can be reported out and in again
-    /// while it is still over the dividers.
+    private func stay() {
+        leaving?.cancel()
+        leaving = nil
+    }
+
+    /// Off the screen the tin is on. Everything goes back, but not at once: going from the tin to the
+    /// rest of the screen is reported as leaving the one before entering the other.
     private func leave() {
         leaving?.cancel()
         leaving = Task {
@@ -168,9 +178,8 @@ struct DividerStack<Cell: View>: View {
     }
 
     private func land() {
-        leaving?.cancel()
-        leaving = nil
-        carried = nil
+        stay()
+        carry.divider = nil
         commit()
     }
 
@@ -208,22 +217,39 @@ struct DividerStack<Cell: View>: View {
     }
 }
 
-private struct DividerDrop: DropDelegate {
-    let accepts: Bool
-    let over: (CGPoint) -> Void
-    let left: () -> Void
-    let drop: () -> Void
+/// The divider the system is carrying, shared between the tin and the screen around it. Near an edge
+/// the screen scrolls by itself, and can take the tin away from under the finger: a divider let go
+/// there still lands in the last place it was shown in.
+final class DividerCarry {
+    fileprivate(set) var divider: String?
+    fileprivate var stay: () -> Void = {}
+    fileprivate var leave: () -> Void = {}
+    fileprivate var land: () -> Void = {}
+}
 
-    func validateDrop(info: DropInfo) -> Bool { accepts }
-    func dropEntered(info: DropInfo) { over(info.location) }
+private struct DividerDrop: DropDelegate {
+    let carry: DividerCarry
+    /// nil around the tin, where there is no place to aim for.
+    var over: ((CGPoint) -> Void)?
+
+    func validateDrop(info: DropInfo) -> Bool { carry.divider != nil }
+    func dropEntered(info: DropInfo) { aim(info) }
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        over(info.location)
+        aim(info)
         return DropProposal(operation: .move)
     }
-    func dropExited(info: DropInfo) { left() }
+    func dropExited(info: DropInfo) { carry.leave() }
     func performDrop(info: DropInfo) -> Bool {
-        drop()
+        carry.land()
         return true
+    }
+    private func aim(_ info: DropInfo) { if let over { over(info.location) } else { carry.stay() } }
+}
+
+extension View {
+    /// On the screen the tin is on, so a divider can be let go anywhere.
+    func landsDividers(_ carry: DividerCarry) -> some View {
+        onDrop(of: [.tinDivider], delegate: DividerDrop(carry: carry))
     }
 }
 
