@@ -51,6 +51,20 @@ jobs:
       ASC_ISSUER: ${{ vars.ASC_ISSUER_ID }}
       ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
     steps:
+      # Same as ios.yml: a cancelled run's xcodebuild can still be writing to ios/.spm.
+      - name: Stop what a cancelled run left behind
+        working-directory: .
+        run: |
+          left() { { pgrep -u "$(id -u)" -x 'xcodebuild|SWBBuildService|ibtoold' || true
+                     pgrep -u "$(id -u)" -f "$GITHUB_WORKSPACE/" || true; } | sort -u; }
+          for sig in TERM KILL; do
+            pids=$(left); [ -n "$pids" ] || break
+            echo "Still building ($sig):"; ps -o pid=,etime=,comm= -p "$(echo $pids | tr ' ' ',')" || true
+            kill -s "$sig" $pids 2>/dev/null || true
+            for _ in $(seq 20); do [ -n "$(left)" ] || break; sleep 0.5; done
+          done
+          [ -z "$(left)" ] || echo "::warning::A leftover build is still running; package errors below may come from it."
+
       - uses: actions/checkout@v4
 
       - name: Toolchain
@@ -95,7 +109,7 @@ jobs:
           xcodegen generate
           resolve() { xcodebuild -resolvePackageDependencies -project TheTin.xcodeproj -scheme TheTin \
                         -clonedSourcePackagesDirPath "$PWD/.spm" >/dev/null; }
-          resolve || { echo "Package resolution failed; clearing .spm and retrying"; rm -rf .spm; resolve; }
+          resolve || { echo "Package resolution failed; clearing .spm and retrying"; rm -rf .spm || { sleep 10; rm -rf .spm; }; resolve; }
 
       - name: Test
         run: |
