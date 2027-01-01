@@ -194,22 +194,23 @@ final class SmartDividerTests: XCTestCase {
         defer { UserDefaults.standard.removeObject(forKey: "hasCards") }
         let store = try! CatalogStore(path: try! FixtureCatalog.copyToTemp())
         defer { try? store.close() }
-        let model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
+        let repo = InMemoryCollectionRepository()
+        let model = CollectionModel(repository: repo, store: store)
         await model.start()
         let place = await model.createPlace(name: "Binder 1", kind: .binder, shape: nil)!
         let plainId = await model.createGroup(name: "Binder cards")
         let smartId = await model.createSmartGroup(name: "Slabs", rule: DividerRule(gradedOnly: true))
-        for _ in 0..<10 { await Task.yield() }
+        await caughtUp(model, with: repo)
         var plain = model.groups.first { $0.id == plainId }!
         plain.defaultPlaceId = place.id
         await model.saveGroup(plain)
-        for _ in 0..<10 { await Task.yield() }
+        await caughtUp(model, with: repo)
 
         var new = entry("n"); new.groupId = plainId
         await model.saveEntry(new)
         var smart = entry("s"); smart.groupId = smartId
         await model.saveEntry(smart)
-        for _ in 0..<10 { await Task.yield() }
+        await caughtUp(model, with: repo)
         let saved = model.allEntries
         XCTAssertEqual(saved.first { $0.id == "n" }?.place?.placeId, place.id)
         XCTAssertEqual(saved.first { $0.id == "s" }?.groupId, "", "nothing is filed behind a smart divider")

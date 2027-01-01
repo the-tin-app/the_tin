@@ -78,7 +78,7 @@ final class FingerprintUpdaterTests: XCTestCase {
         let updater = FingerprintUpdater(remote: remote(manifest(version: 1)), paths: paths)
         var fractions: [Double] = []
         _ = try await updater.ensureLatest { fractions.append($0.fraction) }
-        for _ in 0..<20 where !fractions.contains(1) { await Task.yield() }
+        for _ in 0..<500 where !fractions.contains(1) { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(fractions.first, 0, "progress must start at 0 when a download begins")
         XCTAssertTrue(fractions.contains(1), "progress must reach 1 when the pack finishes: \(fractions)")
     }

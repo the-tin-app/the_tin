@@ -22,7 +22,7 @@ final class AddManyTests: XCTestCase {
         try store?.close()
     }
 
-    private func settle() async { for _ in 0..<20 { await Task.yield() } }
+    private func settle() async { await caughtUp(model, with: repo) }
     private func cards() throws -> [CardRecord] { try store.cards(inSet: "swsh7") }
 
     private func copy(_ id: String, _ card: String, qty: Int = 1, variant: CardVariant = .regular) -> CollectionEntry {

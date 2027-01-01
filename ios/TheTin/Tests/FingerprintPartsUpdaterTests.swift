@@ -75,7 +75,7 @@ final class FingerprintPartsUpdaterTests: XCTestCase {
         let updater = FingerprintUpdater(remote: env.remote, paths: paths)
         let box = ProgressBox()
         _ = try await updater.ensureLatest { p in box.append(p) }
-        for _ in 0..<50 where box.last()?.bytesDone != env.sqlite.count { await Task.yield() }
+        for _ in 0..<500 where box.last()?.bytesDone != env.sqlite.count { try await Task.sleep(for: .milliseconds(10)) }
 
         let first = try XCTUnwrap(box.first())
         XCTAssertEqual(first.bytesDone, 8 * 4096,

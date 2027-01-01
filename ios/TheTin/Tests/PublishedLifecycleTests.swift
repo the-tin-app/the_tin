@@ -21,6 +21,7 @@ final class PublishedLifecycleTests: XCTestCase {
     }
 
     private var store: CatalogStore!
+    private var repo: InMemoryCollectionRepository!
     private var model: CollectionModel!
     private let server = Server()
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
@@ -28,7 +29,8 @@ final class PublishedLifecycleTests: XCTestCase {
     override func setUp() async throws {
         UserDefaults.standard.set(false, forKey: "hasCards")
         store = try CatalogStore(path: try FixtureCatalog.copyToTemp())
-        model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
+        repo = InMemoryCollectionRepository()
+        model = CollectionModel(repository: repo, store: store)
         model.copyPublisher = CopyPublisher(transport: server, now: { [unowned self] in self.clock })
         await model.start()
     }
@@ -38,7 +40,7 @@ final class PublishedLifecycleTests: XCTestCase {
         try? store.close()
     }
 
-    private func settle() async { for _ in 0..<10 { await Task.yield() } }
+    private func settle() async { await caughtUp(model, with: repo) }
 
     /// A sold card, published 301 days ago.
     private func publishedSoldCard() async throws -> CollectionEntry {

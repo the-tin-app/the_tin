@@ -22,22 +22,20 @@ final class CollectionModelTests: XCTestCase {
         try store?.close()
     }
 
-    private func waitForStreams() async {
-        // Streams hop through continuations; yield a few times to let them land.
-        for _ in 0..<10 { await Task.yield() }
-    }
+    private func waitForStreams() async { await caughtUp(model, with: repo) }
 
     /// `entries` is empty for the frames before the stream delivers, so `entries.isEmpty` alone
     /// would put a returning user on "Your tin is empty" — the one screen that reads as data loss.
     func testEmptyEntriesBeforeTheFirstEmissionReadAsLoadingNotEmpty() async throws {
         UserDefaults.standard.set(true, forKey: "hasCards")
-        let waiting = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
+        let unread = InMemoryCollectionRepository()
+        let waiting = CollectionModel(repository: unread, store: store)
 
         XCTAssertTrue(waiting.entries.isEmpty)
         XCTAssertTrue(waiting.isAwaitingFirstLoad)
 
         await waiting.start()
-        await waitForStreams()
+        await caughtUp(waiting, with: unread)
 
         // Still empty — but now that's an answer rather than an absence.
         XCTAssertTrue(waiting.entries.isEmpty)
@@ -246,7 +244,7 @@ final class CollectionModelTests: XCTestCase {
             ScanDraft(id: "t1", cardId: "ex6-58", variant: .regular, condition: .nm,
                       qty: 1, addedAt: Date(), priceUsdSnapshot: nil), to: .tin)
         await model.start()
-        await waitForStreams()
+        await caughtUp(model, with: repo)
         XCTAssertEqual(model.ungroupedEntries.map(\.cardId), ["ex6-58"])
         XCTAssertTrue(model.entries(in: "some-group").isEmpty)
         XCTAssertEqual(model.allOwnedEntries.count, model.entries.count)
@@ -1075,11 +1073,11 @@ final class CollectionModelTests: XCTestCase {
         let place = try XCTUnwrap(made)
         let plainId = await model.createGroup(name: "Binder cards")
         let smartId = await model.createSmartGroup(name: "Slabs", rule: DividerRule(gradedOnly: true))
-        for _ in 0..<10 { await Task.yield() }
+        await caughtUp(model, with: repo)
         var plain = try XCTUnwrap(model.groups.first { $0.id == plainId })
         plain.defaultPlaceId = place.id
         await model.saveGroup(plain)
-        for _ in 0..<10 { await Task.yield() }
+        await caughtUp(model, with: repo)
 
         _ = await model.commitScan(draft("a"), to: .group(plainId))
         _ = await model.commitScan(draft("b"), to: .group(smartId))
@@ -1093,7 +1091,7 @@ final class CollectionModelTests: XCTestCase {
         let model = CollectionModel(repository: repo, store: try FixtureCatalog.make())
         await model.start()
         let deck = await model.createDeck(name: "Deck", box: DeckBox())
-        for _ in 0..<10 { await Task.yield() }
+        await caughtUp(model, with: repo)
         let many = (0..<61).map { i in
             ScanDraft(id: "d\(i)", cardId: "sv1-25", variant: .regular, condition: .nm, qty: 1, addedAt: Date(), priceUsdSnapshot: nil)
         }

@@ -28,7 +28,7 @@ final class CollectionShareTests: XCTestCase {
         let model = CollectionModel(repository: repo, store: store)
         await model.start()
         defer { UserDefaults.standard.removeObject(forKey: "hasCards"); try? store.close() }
-        for _ in 0..<20 where model.entries.count < 4 { await Task.yield(); try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<500 where model.entries.count < 4 { await Task.yield(); try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(model.entries.count, 4, "the model already hides sold copies; ShareItems filters too")
 
         let items = ShareItems.collection(model, store: store)
@@ -81,7 +81,7 @@ final class CollectionShareTests: XCTestCase {
         let model = CollectionModel(repository: repo, store: store)
         await model.start()
         defer { UserDefaults.standard.removeObject(forKey: "hasCards"); try? store.close() }
-        for _ in 0..<20 where model.entries.count < 3 { await Task.yield(); try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<500 where model.entries.count < 3 { await Task.yield(); try await Task.sleep(for: .milliseconds(10)) }
 
         let items = Dictionary(uniqueKeysWithValues: ShareItems.collection(model, store: store).map { ($0.c, $0) })
         let rayquaza = try XCTUnwrap(items["swsh7-215"])

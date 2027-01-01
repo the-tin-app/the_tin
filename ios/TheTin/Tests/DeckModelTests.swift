@@ -21,7 +21,7 @@ final class DeckModelTests: XCTestCase {
         try store?.close()
     }
 
-    private func settle() async { for _ in 0..<20 { await Task.yield() } }
+    private func settle() async { await caughtUp(model, with: repo) }
 
     private func add(_ id: String, _ cardId: String = "sv1-25", qty: Int, group: String = "") async throws {
         try await repo.addEntry(CollectionEntry(id: id, cardId: cardId, groupId: group, qty: qty, condition: "NM", grade: nil,

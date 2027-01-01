@@ -84,12 +84,13 @@ final class AppModelTests: XCTestCase {
             UserDefaults.standard.removeObject(forKey: WishlistAutoRemove.keepKey)
             UserDefaults.standard.removeObject(forKey: "hasCards")
         }
+        let repo = InMemoryCollectionRepository()
         let model = AppModel(remote: try stubRemoteWithFixture(), primarySource: .selfHosted, paths: tempPaths(),
-                             makeRepository: { _ in InMemoryCollectionRepository() },
+                             makeRepository: { _ in repo },
                              skipFirebase: true)
         await model.start()
         let wants = try XCTUnwrap(model.wants), collection = try XCTUnwrap(model.collection)
-        for _ in 0..<10 { await Task.yield() }
+        await caughtUp(collection, with: repo)
         wants.addMany(["swsh7-215", "sv1-25"])
         wants.update("swsh7-215") { $0.targetUsd = 80; $0.notes = "clean corners" }
         let before = wants.entries

@@ -228,11 +228,12 @@ final class CardTagsTests: XCTestCase {
 
         let store = try FixtureCatalog.make()
         defer { try? store.close(); UserDefaults.standard.removeObject(forKey: "hasCards") }
-        let model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
+        let repo = InMemoryCollectionRepository()
+        let model = CollectionModel(repository: repo, store: store)
         await model.start()
         var up = entry("a", tags: [secret]); up.forTrade = true
         await model.saveEntry(up)
-        for _ in 0..<10 { await Task.yield() }
+        await caughtUp(model, with: repo)
         XCTAssertEqual(model.usedTags, [secret])
         let shared = ShareItems.collection(model, store: store) + ShareItems.trades(model, store: store)
         XCTAssertEqual(shared.count, 2)
@@ -244,6 +245,7 @@ final class CardTagsTests: XCTestCase {
 @MainActor
 final class AcquiredHookTests: XCTestCase {
     private var store: CatalogStore!
+    private var repo: InMemoryCollectionRepository!
     private var model: CollectionModel!
     private var got: [String] = []
     private var copies: [AcquiredCopy] = []
@@ -251,7 +253,8 @@ final class AcquiredHookTests: XCTestCase {
     override func setUp() async throws {
         UserDefaults.standard.set(false, forKey: "hasCards")
         store = try FixtureCatalog.make()
-        model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
+        repo = InMemoryCollectionRepository()
+        model = CollectionModel(repository: repo, store: store)
         await model.start()
         got = []
         copies = []
@@ -273,7 +276,7 @@ final class AcquiredHookTests: XCTestCase {
                   addedAt: Date(), priceUsdSnapshot: nil)
     }
 
-    private func settle() async { for _ in 0..<10 { await Task.yield() } }
+    private func settle() async { await caughtUp(model, with: repo) }
 
     func testEveryWayOfAddingACardCounts() async throws {
         await model.saveEntry(entry("new"))

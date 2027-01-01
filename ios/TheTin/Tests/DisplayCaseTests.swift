@@ -115,12 +115,14 @@ final class DisplayCaseTests: XCTestCase {
 @MainActor
 final class DisplayCaseModelTests: XCTestCase {
     private var store: CatalogStore!
+    private var repo: InMemoryCollectionRepository!
     private var model: CollectionModel!
 
     override func setUp() async throws {
         UserDefaults.standard.set(false, forKey: "hasCards")
         store = try FixtureCatalog.make()
-        model = CollectionModel(repository: InMemoryCollectionRepository(), store: store)
+        repo = InMemoryCollectionRepository()
+        model = CollectionModel(repository: repo, store: store)
         await model.start()
     }
 
@@ -129,7 +131,7 @@ final class DisplayCaseModelTests: XCTestCase {
         try store?.close()
     }
 
-    private func settle() async { for _ in 0..<10 { await Task.yield() } }
+    private func settle() async { await caughtUp(model, with: repo) }
 
     private func add(_ id: String, _ place: PlaceRef) async {
         var e = CollectionEntry(id: id, cardId: "swsh7-215", groupId: "", qty: 1, condition: "NM", grade: nil,
