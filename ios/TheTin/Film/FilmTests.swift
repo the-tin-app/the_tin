@@ -42,69 +42,36 @@ final class FilmTests: XCTestCase {
 
     private func onCard(_ name: String) { print("WHERE", name, app.navigationBars.allElementsBoundByIndex.map(\.identifier)) }
 
-    func test1Divider() {
+    func test1Binder() {
         launch()
-        tap("Eevees")
-        tap("Testmon 16", mark: "divider-in"); onCard("in")
-        back("divider-back"); onCard("back")
-        tap("Testmon 14", mark: "divider2-in")
-        mark("long-cancelled-swipe")
-        at(0.005, 0.5).press(forDuration: 0.05, thenDragTo: at(0.35, 0.5), withVelocity: .slow, thenHoldForDuration: 0.5)
-        sleep(2); onCard("after cancelled swipe, want the card")
-        mark("long-edge-swipe")
-        at(0.005, 0.5).press(forDuration: 0.05, thenDragTo: at(0.9, 0.5), withVelocity: .fast, thenHoldForDuration: 0)
-        sleep(2); onCard("after swipe, want the divider")
-        tap("Testmon 14", mark: "divider3-in")
-        mark("long-pull-down")
-        at(0.5, 0.35).press(forDuration: 0.05, thenDragTo: at(0.5, 0.85), withVelocity: .fast, thenHoldForDuration: 0)
-        sleep(2); onCard("after pull down")
+        tap("Big binder"); tap("Testmon 22", mark: "binder-in"); back("binder-back"); onCard("binder")
     }
 
-    func test2Grid() {
-        launch(["-tinLayout", "Show as grid"])
-        tap("Eevees")
-        tap("Testmon 16", mark: "grid-in"); back("grid-back"); onCard("back")
-    }
-
-    func test3Objects() {
+    func test2DividerFlip() {
         launch()
-        tap("Big binder"); tap("Testmon 17", mark: "binder-in"); back("binder-back"); back("x-tin")
-        tap("Top shelf"); tap("Testmon 18", mark: "case-in"); back("case-back"); back("x-tin")
-        tap("Forest"); tap("Testmon 51", mark: "deck-in"); back("deck-back"); back("x-tin")
+        tap("Eevees"); tap("Flip through")
+        tap("Entry actions"); tap("Card details", mark: "pager-in"); onCard("in"); back("pager-back"); onCard("back")
     }
 
-    func test4Lists() {
-        launch()
-        app.tabBars.buttons["Movers"].tap(); sleep(2)
-        tap("Testmon 2", mark: "movers-in"); back("movers-back")
-        app.tabBars.buttons["Search"].tap(); sleep(1)
-        let field = app.searchFields.firstMatch
-        field.tap(); field.typeText("Testmon 2"); sleep(3)
-        tap("Testmon 2", mark: "search-in"); back("search-back"); onCard("search")
-    }
-
-    func test5News() {
-        launch(["-tinHomeLayout", "news"])
-        let e = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Testmon' AND label CONTAINS 'this week'")).firstMatch
-        guard e.waitForExistence(timeout: 5) else { XCTFail("no moves"); print("TREE", app.debugDescription.prefix(6000)); return }
-        mark("news-in"); e.tap(); sleep(2); back("news-back")
-    }
-
-    func test6Watching() {
-        launch()
-        tap("Watching"); tap("Testmon 60", mark: "watching-in"); back("watching-back"); back("x-tin")
-        tap("Wishlist"); onCard("wishlist")
-        app.buttons["Singles"].firstMatch.tap(); sleep(2)
-        tap("Testmon 62", mark: "wishlist-in"); back("wishlist-back")
-    }
-
-    func test7Set() {
+    func test3SetFlip() {
         launch()
         app.tabBars.buttons["Search"].tap(); sleep(1)
         app.searchFields.firstMatch.tap(); app.searchFields.firstMatch.typeText("Evolving"); sleep(3)
         tap("cards"); sleep(1)
-        tap("Testmon 5", mark: "set-in"); back("set-back"); onCard("set")
+        tap("Flip through cards"); tap("Card details", mark: "flip-in"); onCard("in"); back("flip-back"); onCard("back")
+    }
+
+    func test4Stream() {
+        launch()
         app.tabBars.buttons["Discover"].tap(); sleep(3)
-        tap("Testmon", mark: "discover-in"); back("discover-back")
+        tap("Browse the catalog"); print("TREE", app.debugDescription.prefix(5000))
+        tap("All Cards"); tap("Card details", mark: "stream-in"); onCard("in"); back("stream-back"); onCard("back")
+    }
+
+    func test5Other() {
+        launch()
+        tap("Watching"); back("x-tin")
+        tap("For Trade"); tap("Testmon 14", mark: "trade-in"); back("trade-back"); onCard("trade"); back("x-tin")
+        tap("Everything"); tap("Testmon 41", mark: "all-in"); back("all-back"); onCard("all")
     }
 }
