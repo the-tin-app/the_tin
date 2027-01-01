@@ -275,8 +275,7 @@ struct BinderCheckView: View {
                             Button("None of these — add it") { addSeen(row) }.font(.footnote)
                         }
                     case .mismatch:
-                        Text("The photo shows \(name(row.seen)); your tin says \(name(row.expected?.cardId)).")
-                        Button("Take \(name(row.expected?.cardId)) out of this pocket") { unfile(row) }
+                        mismatch(row)
                     case .missing:
                         Text("Your tin says \(name(row.expected?.cardId)) is here, but the pocket looks empty.")
                         Button("Take it out of this pocket") { unfile(row) }
@@ -293,6 +292,77 @@ struct BinderCheckView: View {
         // Pin the guess once, so filing (which changes what matches) never moves the pages.
         .onAppear { if firstPage == nil { firstPage = BinderCheck.likelyFirstPage(scan: scan, place: place, entries: model.entries) } }
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    }
+
+    /// Another card than the record has. Two answers: that card is here now, or this one just left.
+    @ViewBuilder private func mismatch(_ row: BinderCheckRow) -> some View {
+        let seen = name(row.seen), expected = name(row.expected?.cardId)
+        let copies = row.seen.map { BinderCheck.unpocketedCopies(of: $0, binder: placeId, entries: model.entries) } ?? []
+        Text("The photo shows \(seen); your tin says \(expected).")
+        if copies.isEmpty {
+            let others = row.seen.map {
+                BinderCheck.copiesInOtherPockets(of: $0, binder: placeId, rows: rows, entries: model.entries)
+            } ?? []
+            Text(noLooseCopy(of: row.seen, others: others.count)).font(.footnote).foregroundStyle(.secondary)
+            ForEach(others) { copy in
+                Button("\(seen) is here now, moved from \(spot(copy))") { replace(row, with: copy) }
+            }
+            Button("Add \(seen), filed in this pocket") { replaceWithNew(row) }
+        } else if BinderCheck.interchangeable(copies) {
+            Button("\(seen) is here now") { replace(row, with: copies[0]) }
+        } else {
+            Text("Which copy of \(seen) is here now?").font(.footnote).foregroundStyle(.secondary)
+            ForEach(copies) { copy in
+                Button(Self.describe(copy, model: model)) { replace(row, with: copy) }
+            }
+        }
+        Button("Just take \(expected) out of this pocket") { unfile(row) }
+        Text("Either way, \(expected) stays in this binder without a pocket.")
+            .font(.footnote).foregroundStyle(.secondary)
+    }
+
+    /// Why "is here now" needs more than a tap: there is no copy waiting for a pocket.
+    private func noLooseCopy(of cardId: String?, others: Int) -> String {
+        if others > 0 { return "Your \(others == 1 ? "copy" : "copies") of \(name(cardId)) \(others == 1 ? "is" : "are") recorded in another pocket." }
+        return model.entries.contains { $0.cardId == cardId }
+            ? "Every copy of \(name(cardId)) you have is in a pocket already."
+            : "\(name(cardId)) isn't in your tin yet."
+    }
+
+    /// "Binder 1, page 3, column 1, row 2".
+    private func spot(_ copy: CollectionEntry) -> String {
+        guard let ref = copy.place, let place = model.place(ref.placeId), let pocket = ref.pocket else { return "another pocket" }
+        let words = place.spot((ref.page ?? 0) * place.perPage + pocket)
+        return place.id == placeId ? words : "\(place.name), \(words)"
+    }
+
+    private func replace(_ row: BinderCheckRow, with copy: CollectionEntry) {
+        guard let out = row.expected else { return }
+        write(BinderCheck.replace(out, with: copy, at: ref(row)), row: row, cardId: copy.cardId)
+    }
+
+    private func replaceWithNew(_ row: BinderCheckRow) {
+        guard let out = row.expected, let cardId = row.seen else { return }
+        let new = newCopy(cardId)
+        write(BinderCheck.replace(out, withNew: new, at: ref(row)), row: row, cardId: cardId) {
+            model.onAcquired?(AcquiredCopy(entryId: new.id, cardId: cardId, count: 1))
+        }
+    }
+
+    private func write(_ r: FilingResult, row: BinderCheckRow, cardId: String,
+                       onSaved: @escaping () -> Void = {}) {
+        done.insert(row.id)
+        lastFiled = [row.id]
+        Task {
+            if await model.applyFiling(r, message: "Filed \(name(cardId)) in \(position(row))") { onSaved() }
+        }
+    }
+
+    private func ref(_ row: BinderCheckRow) -> PlaceRef { PlaceRef(placeId: placeId, page: row.page, pocket: row.pocket) }
+
+    private func newCopy(_ cardId: String) -> CollectionEntry {
+        CollectionEntry(id: UUID().uuidString, cardId: cardId, groupId: "", qty: 1, condition: CardCondition.nm.rawValue,
+                        grade: nil, pricePaid: nil, acquiredAt: nil, acquiredFrom: nil, addedAt: Date())
     }
 
     private func position(_ row: BinderCheckRow) -> String {
@@ -315,10 +385,8 @@ struct BinderCheckView: View {
 
     private func fileCopy(_ copy: CollectionEntry, _ row: BinderCheckRow) {
         var r = FilingResult()
-        BinderCheck.file(copy, at: PlaceRef(placeId: placeId, page: row.page, pocket: row.pocket), into: &r)
-        done.insert(row.id)
-        lastFiled = [row.id]
-        Task { await model.applyFiling(r, message: "Filed \(name(copy.cardId)) in \(position(row))") }
+        BinderCheck.file(copy, at: ref(row), into: &r)
+        write(r, row: row, cardId: copy.cardId)
     }
 
     private func fileAll(_ r: FilingResult, rows: [String]) {
@@ -330,9 +398,8 @@ struct BinderCheckView: View {
 
     private func addSeen(_ row: BinderCheckRow) {
         guard let cardId = row.seen else { return }
-        var e = CollectionEntry(id: UUID().uuidString, cardId: cardId, groupId: "", qty: 1, condition: CardCondition.nm.rawValue,
-                                grade: nil, pricePaid: nil, acquiredAt: nil, acquiredFrom: nil, addedAt: Date())
-        e.place = PlaceRef(placeId: placeId, page: row.page, pocket: row.pocket)
+        var e = newCopy(cardId)
+        e.place = ref(row)
         done.insert(row.id)
         Task { await model.saveEntry(e) }
     }

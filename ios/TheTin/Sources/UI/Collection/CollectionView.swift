@@ -908,6 +908,15 @@ final class CollectionModel {
         }
     }
 
+    /// Say where many cards are kept (`BulkPlace`), in one write.
+    @discardableResult
+    func setPlaces(_ r: FilingResult) async -> Bool {
+        guard !r.isEmpty else { return true }
+        return await write("save where the cards are") {
+            try await repository.applyEntryEdits(updated: r.changed, deletedIds: r.deleted)
+        }
+    }
+
     // MARK: Sold / traded away
 
     /// Record that a copy has gone. Not a delete: the row keeps its card, its condition, its

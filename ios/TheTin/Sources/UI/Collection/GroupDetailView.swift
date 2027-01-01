@@ -88,6 +88,8 @@ struct GroupDetailView: View {
     private struct BulkEditRequest: Identifiable {
         let entries: [CollectionEntry]
         let ids: Set<String>
+        /// "Set place…" rather than "Edit details…".
+        var setsPlace = false
         let id = UUID()
     }
 
@@ -167,14 +169,7 @@ struct GroupDetailView: View {
         .alert("New divider", isPresented: $showingNewDivider) {
             newDividerAlertActions
         }
-        .sheet(item: $bulkEditing) { req in
-            NavigationStack {
-                BulkEditSheet(entries: req.entries, knownTags: model.usedTags) { edit in
-                    await model.bulkEdit(ids: req.ids, edit)
-                    finishSelecting()
-                }
-            }
-        }
+        .sheet(item: $bulkEditing) { bulkSheet($0) }
         .printSheetFlow($printRequest)
         .modifier(DeckScreenSheets(model: model, store: store, deck: group, screen: $deckScreen))
         // A deck reads by type and stage, not by when each card was added (#195: never force a
@@ -296,6 +291,10 @@ struct GroupDetailView: View {
                         .disabled(selection.isEmpty)
                     Button { bulkEditing = BulkEditRequest(entries: selectedEntries, ids: selection) }
                         label: { Label("Edit details…", systemImage: "square.and.pencil") }
+                        .disabled(selection.isEmpty)
+                    // Sorted as on screen: in a binder that's the order the pockets fill.
+                    Button { bulkEditing = BulkEditRequest(entries: sortedAll(selectedEntries), ids: selection, setsPlace: true) }
+                        label: { Label("Set place…", systemImage: "mappin.and.ellipse") }
                         .disabled(selection.isEmpty)
                     Button { app?.labelRequest = LabelPrintRequest(title: title, entries: selectedEntries) }
                         label: { Label("Print labels…", systemImage: "qrcode") }
@@ -482,6 +481,19 @@ struct GroupDetailView: View {
             }
         }
         Button("Cancel", role: .cancel) { newDividerName = "" }
+    }
+
+    @ViewBuilder private func bulkSheet(_ req: BulkEditRequest) -> some View {
+        if req.setsPlace {
+            BulkPlaceSheet(model: model, ids: req.entries.map(\.id)) { finishSelecting() }
+        } else {
+            NavigationStack {
+                BulkEditSheet(entries: req.entries, knownTags: model.usedTags) { edit in
+                    await model.bulkEdit(ids: req.ids, edit)
+                    finishSelecting()
+                }
+            }
+        }
     }
 
     private func move(to groupId: String) {

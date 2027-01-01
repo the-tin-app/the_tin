@@ -320,7 +320,14 @@ Answer to "how do I turn an existing divider into a binder that I can organize a
   card you own but haven't put in a pocket offers **File your copy here**; **File all** does every
   one where it can't matter which copy; where copies differ (printing, condition, grade, a copy ID
   or history, or where they're kept) it asks which. **Add it** remains for cards not in the tin.
-- **Rules for both:** a pocket holding a card is never filled again; a stack split shares out its
+- **A pocket that holds another card than the record** (1.0.9) offers **"B is here now"**: your copy of
+  B goes in and A comes out, in one change (`BinderCheck.replace`). With no loose copy of B it says so,
+  and offers to add one or to move the one recorded in another pocket, since two cards that changed
+  places look exactly like this.
+- **Set place on many cards** (1.0.9): ticked cards → Actions → "Set place…" (`BulkPlace`,
+  `BulkPlaceSheet`). The edit form's "Where it is" for all of them in one write. In a binder each copy
+  gets the next empty pocket unless that's switched off; a pocket planned for a card waits for it.
+- **Rules for all of these:** a pocket holding a card is never filled again; a stack split shares out its
   price paid and grading fee so totals don't move; one write, one **Undo** (removes split-off
   copies, restores every card and the divider's home). The check sheet carries its own Undo.
 
@@ -355,6 +362,10 @@ binder and kept its own file.
   1.0.8 doesn't have them.
 - **Decoding is lenient** in every new type: places load with the whole tin, so a bad value costs a
   pocket, never the file.
+
+**Tapping a pocket:** one with a card of yours opens the card; an empty one, or a card you still need,
+opens the pocket. For a card you have, the pocket is under touch and hold, and in VoiceOver's actions
+(`PocketButton`, the same in a display case).
 
 ## Display cases (2026-12-31, 1.0.9)
 

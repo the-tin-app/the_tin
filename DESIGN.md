@@ -255,7 +255,7 @@ arithmetic in `Collection/ObjectShapes.swift`, where a test can read it.
 |---|---|---|
 | **Divider** | An index tab in one open tin (`OpenTin`): its cards' tops behind the tab, its count and value on its sheet. Tabs are cut in three positions, all at the front at accessibility sizes. | The tabs stay across the top (`DividerScreen`), so another divider is one tap away. Your cards stand one in front of the other, tops showing (`CardTopRow`). |
 | **Binder** | A ring binder standing on a shelf (`BinderCoverView`): cover art, penned label, and thicker with more pages. | Pages on three rings in the binder's own cover (`BinderPager`), turned like pages. |
-| **Display case** | A lit wooden case in its real shape, with its real cards (`DisplayCaseTile`). Under 20 points a card, blocks of color instead of art. | A dark room with every case in it, the one you tapped first (`DisplayCaseRoom`). Tap a spot to fill it. |
+| **Display case** | A lit wooden case in its real shape, with its real cards (`DisplayCaseTile`). Under 20 points a card, blocks of color instead of art. | A dark room with every case in it, the one you tapped first (`DisplayCaseRoom`). Tap a card to open it, an empty spot to fill it. |
 | **Deck box** | A cardboard box, turned a little (`DeckBoxFront`): fuller box, more card edges. | The deck laid out by kind, copies in one pile with how many (`DeckLayoutView`). List and grid are still in the menu. |
 
 **A drawing never replaces a control.** Everything you can do is still a system button, menu, list

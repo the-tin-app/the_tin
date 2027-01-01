@@ -82,6 +82,8 @@ struct BinderPockets {
     let shape: BinderShape
     /// "page.pocket" keys already holding a card.
     private(set) var taken: Set<String>
+    /// Pockets planned for a card, kept for it. nil = the plan isn't looked at.
+    var plan: PocketPlan?
 
     init(place: Place, entries: [CollectionEntry]) {
         shape = place.shape ?? .default
@@ -96,7 +98,7 @@ struct BinderPockets {
 
     /// The first free pocket at or after this one, and take it.
     mutating func next(from page: inout Int, pocket: inout Int) -> (page: Int, pocket: Int) {
-        while !isFree(page: page, pocket: pocket) {
+        while !isFree(page: page, pocket: pocket) || plan?[page * perPage + pocket] != nil {
             pocket += 1
             if pocket >= perPage { pocket = 0; page += 1 }
         }
@@ -105,6 +107,17 @@ struct BinderPockets {
     }
 
     mutating func take(page: Int, pocket: Int) { taken.insert("\(page).\(pocket)") }
+
+    /// The free pocket planned for this copy, one naming its printing first, and take it.
+    mutating func planned(for copy: CollectionEntry) -> (page: Int, pocket: Int)? {
+        guard let slots = plan?.slots else { return nil }
+        let fits = slots.indices.filter { i in
+            slots[i].map { BinderPages.fits(copy, $0) } ?? false && isFree(page: i / perPage, pocket: i % perPage)
+        }
+        guard let i = fits.first(where: { slots[$0]?.variant != nil }) ?? fits.first else { return nil }
+        take(page: i / perPage, pocket: i % perPage)
+        return (i / perPage, i % perPage)
+    }
 }
 
 // MARK: - "Put these cards in a binder…"
@@ -121,6 +134,9 @@ enum BinderFill {
         /// ×2/×3 rows: one pocket per copy (the row splits). Off: the stack goes in the binder
         /// without a pocket, listed under "pocket not recorded".
         var splitStacks = true
+        /// A pocket planned for a card goes to that card and no other. Off when a whole divider is
+        /// laid out in its own order; on for cards ticked one by one (`BulkPlace`).
+        var followsPlan = false
     }
 
     struct Plan: Equatable {
@@ -132,7 +148,8 @@ enum BinderFill {
         var alreadyHere: [CollectionEntry] = []
         /// In a pocket or place elsewhere, left there (`moveFiledElsewhere` off).
         var keptElsewhere: [CollectionEntry] = []
-        /// Stacks put in the binder without a pocket (`splitStacks` off).
+        /// Put in the binder without a pocket: stacks with `splitStacks` off, and every row of a
+        /// `BulkPlace` that gives no pockets.
         var stacksUnpocketed: [CollectionEntry] = []
         var splitCount = 0
 
@@ -148,6 +165,7 @@ enum BinderFill {
                      newId: () -> String = { UUID().uuidString }) -> Plan {
         var plan = Plan()
         var pockets = BinderPockets(place: binder, entries: all)
+        if options.followsPlan { pockets.plan = binder.plan }
         var page = max(0, options.startPage), pocket = 0
         let here = PlaceRef(placeId: binder.id)
 
@@ -165,7 +183,7 @@ enum BinderFill {
             // One pocket per copy; a stack is split down to singles, the last keeping its id.
             var remaining = e
             while true {
-                let spot = pockets.next(from: &page, pocket: &pocket)
+                let spot = pockets.planned(for: remaining) ?? pockets.next(from: &page, pocket: &pocket)
                 let (rest, one) = CopySplit.takeOne(from: remaining, newId: newId())
                 var filed = one
                 filed.place = PlaceRef(placeId: binder.id, page: spot.page, pocket: spot.pocket)
@@ -176,6 +194,47 @@ enum BinderFill {
                 plan.splitCount += 1
                 plan.result.write(rest, was: e)
                 remaining = rest
+            }
+        }
+        return plan
+    }
+}
+
+// MARK: - "Set place" on many cards
+
+enum BulkPlace {
+    /// Say where these cards are, all at once: what the edit form's "Where it is" does to one.
+    ///
+    /// Like that form, a place is a place: no pocket unless asked for. With `pockets`, a binder gives
+    /// each copy the next empty one, as "Put these cards in a binder" does, and a stack splits. A
+    /// display case never does, since its cards are laid out on the case itself.
+    ///
+    /// Which divider or deck box a card is behind doesn't change, and neither does how many cards
+    /// there are, so a deck box can't go over its 60 here.
+    ///
+    /// - Parameters:
+    ///   - cards: the ticked cards in the order they're listed, which is the order pockets fill.
+    ///   - place: nil clears it.
+    static func plan(_ cards: [CollectionEntry], to place: Place?, pockets: Bool, all: [CollectionEntry],
+                     now: Date = Date(), newId: () -> String = { UUID().uuidString }) -> BinderFill.Plan {
+        if let place, pockets, place.kind == .binder {
+            return BinderFill.plan(cards, into: place, all: all,
+                                   options: .init(moveFiledElsewhere: true, followsPlan: true), now: now, newId: newId)
+        }
+        var plan = BinderFill.Plan()
+        for e in cards where !e.isSold {
+            // Already there, in a pocket or not: left as it is.
+            guard e.place?.placeId != place?.id else { plan.alreadyHere.append(e); continue }
+            var moved = e
+            moved.place = place.map { PlaceRef(placeId: $0.id) }
+            moved = CopyHistory.recordingChanges(from: e, to: moved, at: now)
+            plan.stacksUnpocketed.append(moved)
+            // Two stacks that were only apart because they were kept apart are one stack now.
+            if let i = plan.result.changed.firstIndex(where: { $0.isSameCopy(as: moved) }) {
+                plan.result.changed[i].qty += moved.qty
+                plan.result.remove(e.id, was: e)
+            } else {
+                plan.result.write(moved, was: e)
             }
         }
         return plan
@@ -222,6 +281,44 @@ extension BinderCheck {
         let before = result.originals.first { $0.id == copy.id } ?? copy
         result.write(filed, was: isOriginal ? before : nil)
         if let rest { result.write(rest, was: before) }
+    }
+
+    /// "B is here now": the card the record has in this pocket comes out of it, staying in the binder
+    /// without one as "Take it out" leaves it, and `copy` goes in. One change, so one undo.
+    static func replace(_ out: CollectionEntry, with copy: CollectionEntry, at ref: PlaceRef,
+                        now: Date = Date(), newId: () -> String = { UUID().uuidString }) -> FilingResult {
+        var result = FilingResult()
+        takeOut(out, into: &result)
+        file(copy, at: ref, into: &result, now: now, newId: newId)
+        return result
+    }
+
+    /// The same for a card that isn't in the tin yet: `new` arrives in the pocket.
+    static func replace(_ out: CollectionEntry, withNew new: CollectionEntry, at ref: PlaceRef) -> FilingResult {
+        var result = FilingResult()
+        takeOut(out, into: &result)
+        var new = new
+        new.place = ref
+        result.write(new, was: nil)
+        return result
+    }
+
+    private static func takeOut(_ e: CollectionEntry, into result: inout FilingResult) {
+        var out = e
+        out.place = e.place.map { PlaceRef(placeId: $0.placeId) }
+        result.write(out, was: e)
+    }
+
+    /// Copies of `cardId` the record has in some other pocket, for a card that turned up where it
+    /// wasn't expected: most often two cards that changed places. Leaves out copies this photo shows
+    /// where they should be. This binder's first.
+    static func copiesInOtherPockets(of cardId: String, binder placeId: String, rows: [BinderCheckRow],
+                                     entries: [CollectionEntry]) -> [CollectionEntry] {
+        let seenInPlace = Set(rows.filter { $0.result == .match }.compactMap { $0.expected?.id })
+        let found = entries.filter {
+            !$0.isSold && $0.cardId == cardId && $0.place?.pocket != nil && !seenInPlace.contains($0.id)
+        }
+        return found.filter { $0.place?.placeId == placeId } + found.filter { $0.place?.placeId != placeId }
     }
 
     /// "File all": every pocket the photo shows a card in that the tin has unpocketed, where it
