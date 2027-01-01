@@ -42,36 +42,24 @@ final class FilmTests: XCTestCase {
 
     private func onCard(_ name: String) { print("WHERE", name, app.navigationBars.allElementsBoundByIndex.map(\.identifier)) }
 
-    func test1Binder() {
-        launch()
-        tap("Big binder"); tap("Testmon 22", mark: "binder-in"); back("binder-back"); onCard("binder")
-    }
-
-    func test2DividerFlip() {
+    func test1DividerFlip() {
         launch()
         tap("Eevees"); tap("Flip through")
-        tap("Entry actions"); tap("Card details", mark: "pager-in"); onCard("in"); back("pager-back"); onCard("back")
+        tap("Entry actions"); tap("Card details", mark: "pager-in"); onCard("pager in, want Testmon 13"); back("pager-back"); onCard("pager back, want Eevees")
     }
 
-    func test3SetFlip() {
+    func test2Loose() {
         launch()
-        app.tabBars.buttons["Search"].tap(); sleep(1)
-        app.searchFields.firstMatch.tap(); app.searchFields.firstMatch.typeText("Evolving"); sleep(3)
-        tap("cards"); sleep(1)
-        tap("Flip through cards"); tap("Card details", mark: "flip-in"); onCard("in"); back("flip-back"); onCard("back")
+        tap("Big binder"); tap("here without a pocket"); tap("Testmon 45", mark: "loose-in"); onCard("loose in, want 45"); back("loose-back"); onCard("loose back, want Without")
     }
 
-    func test4Stream() {
+    func test3Places() {
         launch()
-        app.tabBars.buttons["Discover"].tap(); sleep(3)
-        tap("Browse the catalog"); print("TREE", app.debugDescription.prefix(5000))
-        tap("All Cards"); tap("Card details", mark: "stream-in"); onCard("in"); back("stream-back"); onCard("back")
+        tap("More", exact: true); tap("Places"); tap("Big binder"); tap("Testmon 17", mark: "places-in"); onCard("places in, want 17"); back("places-back"); onCard("places back, want binder")
     }
 
-    func test5Other() {
+    func test4Species() {
         launch()
-        tap("Watching"); back("x-tin")
-        tap("For Trade"); tap("Testmon 14", mark: "trade-in"); back("trade-back"); onCard("trade"); back("x-tin")
-        tap("Everything"); tap("Testmon 41", mark: "all-in"); back("all-back"); onCard("all")
+        tap("Eevees"); tap("Testmon 14"); tap("Alphamon"); onCard("species"); tap("Testmon 13", mark: "species-in"); onCard("species in, want 13"); back("species-back"); onCard("species back, want Alphamon")
     }
 }

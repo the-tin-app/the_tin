@@ -31,6 +31,8 @@ struct ZoomFilmRoot: View {
         let q = try DatabaseQueue(path: path)
         try await q.write { db in
             try db.execute(sql: "CREATE TABLE IF NOT EXISTS price_delta(card_id TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, pct_1d REAL, pct_7d REAL, pct_30d REAL, PRIMARY KEY(card_id, kind, key))")
+            try? db.execute(sql: "ALTER TABLE card ADD COLUMN detail TEXT")
+            try db.execute(sql: "INSERT INTO pokemon VALUES (1,'Alphamon','swsh7-13'),(2,'Betamon','swsh7-14')")
             for n in 1...90 {
                 let id = "swsh7-\(n)"
                 try db.execute(sql: "DELETE FROM card_text WHERE card_id=?", arguments: [id])
@@ -42,6 +44,10 @@ struct ZoomFilmRoot: View {
                 let pct = (n % 2 == 0 ? 1.0 : -1.0) * (0.06 + Double(n) / 300)
                 try db.execute(sql: "INSERT OR REPLACE INTO price_delta VALUES(?,'raw','',?,?,?)", arguments: [id, pct, pct, pct])
             }
+        }
+        try await q.write { db in
+            try db.execute(sql: "INSERT INTO card_dex VALUES ('swsh7-13',1),('swsh7-14',2)")
+            try db.execute(sql: "UPDATE card SET detail='{\"evolveFrom\":\"Alphamon\"}' WHERE id='swsh7-14'")
         }
         try q.close()
 
@@ -72,6 +78,7 @@ struct ZoomFilmRoot: View {
         var shelf = Place(id: "c1", name: "Top shelf", kind: .display, shape: DisplayCase.grid(rows: 2, cols: 4), sortOrder: 2, createdAt: .now)
         shelf.plan = PocketPlan((13...19).map { PlannedCard(cardId: "swsh7-\($0)") })
         for p in [binder, shelf] { _ = await model.savePlace(p) }
+        try await add(45, group: other, place: PlaceRef(placeId: "b1"))
         let deck = await model.createDeck(name: "Forest", box: DeckBox(cover: "swsh7-53", list: (50...58).map { DeckLine(cardId: "swsh7-\($0)", qty: 4) }))
         for c in 50...55 { try await add(c, group: deck, qty: c % 4 + 1) }
         app.wants?.addMany((60...66).map { "swsh7-\($0)" })
