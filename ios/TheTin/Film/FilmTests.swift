@@ -108,7 +108,7 @@ final class FilmTests: XCTestCase {
     func test2Below() {
         launch(); show()
         places("before below"); mark("long-below")
-        strips("Trainers").press(forDuration: 0.6, thenDragTo: at(0.5, 0.72), withVelocity: .slow, thenHoldForDuration: 0.5)
+        strips("Trainers").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(forDuration: 0.6, thenDragTo: at(0.5, 0.72), withVelocity: .slow, thenHoldForDuration: 0.5)
         places("just after below"); sleep(2); places("settled below")
     }
 }
