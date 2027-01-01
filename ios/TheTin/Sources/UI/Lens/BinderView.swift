@@ -123,6 +123,8 @@ struct BinderCaptureView: View {
     /// taken — the prompt just changes, which feels weird." A capture is the one moment in this flow
     /// where the user needs to know something happened, and a changed caption is not that.
     @State private var flashing = false
+    /// An iPad on its side.
+    @State private var sideways = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -134,7 +136,7 @@ struct BinderCaptureView: View {
             Color.black
             if source.isAvailable {
                 CameraPreview(session: source.session)
-                TwoByTwoGuide()
+                if !sideways { TwoByTwoGuide() }
             } else {
                 ContentUnavailableView("The camera isn't available",
                                        systemImage: "camera.metering.unknown",
@@ -144,8 +146,19 @@ struct BinderCaptureView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay { Color.white.opacity(flashing ? 0.85 : 0).allowsHitTesting(false) }
-        .overlay(alignment: .top) { header }
+        .overlay(alignment: .top) { if !sideways { header } }
+        .overlay {
+            if sideways {
+                // Four pockets are taller than wide, and the sizes that tell a card from a page were
+                // measured on upright photos: taken sideways, cards come back as empty pockets.
+                ContentUnavailableView("Turn your iPad upright", systemImage: "rectangle.portrait.rotate",
+                                       description: Text("Binder pages are photographed four pockets at a time, and they only fit upright."))
+                    .foregroundStyle(.white)
+                    .background(.black.opacity(0.55))
+            }
+        }
         .overlay(alignment: .bottom) { controls }
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { sideways = $0 }
         .clipped()
         // Flash and haptic, both keyed on the shot count rather than on the button action: the shutter
         // press and the photograph arriving are not the same instant, and the feedback belongs to the
@@ -264,7 +277,8 @@ struct BinderCaptureView: View {
             Circle().strokeBorder(.white, lineWidth: 4).frame(width: 66, height: 66)
                 .background(Circle().fill(.white.opacity(0.25)))
         }
-        .disabled(!source.isAvailable)
+        .disabled(!source.isAvailable || sideways)
+        .opacity(sideways ? 0.3 : 1)
         .accessibilityLabel("Take the \(model.currentTileName) photo")
     }
 }

@@ -716,16 +716,29 @@ final class AppModel {
         firstDownload = nil
         defer { firstDownload = nil }
         do {
-            _ = try await ensureLatestWithFailover(
-                // A second source starts its download from nothing, so the bar does too.
-                onSize: { [weak self] bytes in self?.firstDownload = FirstDownload(totalBytes: bytes) },
-                onProgress: { [weak self] fraction in self?.firstDownload?.advance(to: fraction) })
-            try openStore(repository: repository, wantsRepository: wantsRepository, uid: uid)
+            try await downloadForStart()
+            do {
+                try openStore(repository: repository, wantsRepository: wantsRepository, uid: uid)
+            } catch {
+                // The file on the phone can't be read, and it's already the newest version, so the
+                // check above handed it straight back. Forget it's installed and download it whole.
+                try? FileManager.default.removeItem(at: paths.stateURL)
+                try await downloadForStart()
+                try openStore(repository: repository, wantsRepository: wantsRepository, uid: uid)
+            }
             phase = .ready
             Task { await self.backgroundRefresh() }
         } catch {
             phase = .failed(FirstDownload.failureMessage(for: error))
         }
+    }
+
+    /// The download the first-run screen shows, with its size and progress.
+    private func downloadForStart() async throws {
+        _ = try await ensureLatestWithFailover(
+            // A second source starts its download from nothing, so the bar does too.
+            onSize: { [weak self] bytes in self?.firstDownload = FirstDownload(totalBytes: bytes) },
+            onProgress: { [weak self] fraction in self?.firstDownload?.advance(to: fraction) })
     }
 
     func retry() async { await start() }

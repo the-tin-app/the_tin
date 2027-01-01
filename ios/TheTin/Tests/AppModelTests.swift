@@ -57,6 +57,22 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(try model.store?.cardCount(), 7)
     }
 
+    /// The newest version is already on the phone but can't be read: it's downloaded again, instead of
+    /// being handed back as up to date with a Retry that could never work.
+    func testAnUnreadableCatalogIsDownloadedAgain() async throws {
+        let paths = tempPaths()
+        let remote = try stubRemoteWithFixture()
+        _ = try await CatalogUpdater(remote: remote, paths: paths).ensureLatest()
+        try Data(repeating: 0x41, count: 4096).write(to: paths.databaseURL)
+        let model = AppModel(remote: remote, primarySource: .selfHosted, paths: paths,
+                             makeRepository: { _ in InMemoryCollectionRepository() },
+                             skipFirebase: true)
+        await model.start()
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(remote.artifactFetches, 2)
+        XCTAssertEqual(try model.store?.cardCount(), 7)
+    }
+
     /// "When I add a card to my tin", wired end to end: asking (the default) leaves the wishlist alone
     /// and queues the question; "Remove it" takes the card off and offers it back with everything
     /// that was on it.

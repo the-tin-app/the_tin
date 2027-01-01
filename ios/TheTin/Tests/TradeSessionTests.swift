@@ -353,6 +353,17 @@ final class TradeSessionTests: XCTestCase {
         XCTAssertNil(prices.market(draft(.lp)))
     }
 
+    /// Cardmarket's price for a German card is a raw one, whatever grade the slab in hand has.
+    func testASlabInAnotherLanguageHasNoPriceOfItsOwn() {
+        let price = PriceRecord(cardId: ray, rawUsd: 90, rawEur: 80, psa10: 400, asOf: "2026-12-30")
+        let eur = TradePrices(prices: [ray: price], ctx: MoneyContext(display: .eur, rate: nil))
+        var german = owned("e1")
+        german.language = "de"
+        XCTAssertNotNil(eur.exactMoney(german))
+        german.condition = nil; german.grade = "psa10"
+        XCTAssertNil(eur.exactMoney(german))
+    }
+
     // MARK: Slabs from a shared list
 
     func testASharedSlabArrivesAsASlab() throws {

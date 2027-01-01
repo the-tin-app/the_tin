@@ -490,15 +490,14 @@ private struct DraftRow: View {
                     Text(note).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(spacing: 16) {
-                    Menu {
-                        ForEach(EntryFormView.validVariants(catalog: variantPrices, current: draft.variant)) {
-                            v in Button(v.label) { onVariant(v) }
-                        }
-                    } label: { menuLabel(draft.variant.label) }
-                    gradeOrCondition
-                    Spacer()
-                    Button("File in…", action: onRoute).buttonStyle(.borderedProminent)
+                // One line where it fits. A grade or a longer printing beside it, or larger text, cut
+                // the button down to "Fi…", so then it goes under them.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { printing; gradeOrCondition; Spacer(minLength: 0); file }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 16) { printing; gradeOrCondition }
+                        file
+                    }
                 }
                 .lineLimit(1)
             }
@@ -508,6 +507,18 @@ private struct DraftRow: View {
             Button("Remove", role: .destructive, action: onRemove)
             Button("Change card", action: onChangeCard).tint(.accentColor)
         }
+    }
+
+    private var printing: some View {
+        Menu {
+            ForEach(EntryFormView.validVariants(catalog: variantPrices, current: draft.variant)) {
+                v in Button(v.label) { onVariant(v) }
+            }
+        } label: { menuLabel(draft.variant.label) }
+    }
+
+    private var file: some View {
+        Button("File in…", action: onRoute).buttonStyle(.borderedProminent)
     }
 
     /// A raw card's condition, set here. A slab's grade takes its place, set in the editor.

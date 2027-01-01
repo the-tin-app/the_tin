@@ -107,7 +107,8 @@ struct TradePrices {
         let conditions = conditionsByCard[e.cardId] ?? []
         let matrix = matrixByCard[e.cardId] ?? []
         let graded = gradedByPrintingByCard[e.cardId] ?? []
-        guard e.languageValue != .en || hasSlabPrice(e) else { return nil }
+        // Cardmarket's price in other languages is a raw card's, so a slab has none there.
+        guard e.languageValue == .en ? hasSlabPrice(e) : e.gradeValue == nil else { return nil }
         guard e.languageValue != .en
               || GroupStats.isPricedExactly(e, price: prices[e.cardId], variants: variants,
                                             conditions: conditions, matrix: matrix,

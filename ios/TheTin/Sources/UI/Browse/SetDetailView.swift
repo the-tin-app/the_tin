@@ -271,7 +271,6 @@ struct SetDetailView: View {
                     .overlay(alignment: .topLeading) { pickMark(on) }
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken(card, owned: owned, wanted: wanted))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         } else {

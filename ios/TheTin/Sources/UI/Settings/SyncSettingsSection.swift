@@ -168,6 +168,7 @@ private struct JoinSyncSheet: View {
     @State private var text = ""
     @State private var failed = false
     @State private var scanning = false
+    @State private var cameraOff = CameraAccess.current
     @State private var scanHint: String?
 
     var body: some View {
@@ -217,7 +218,7 @@ private struct JoinSyncSheet: View {
                     .ignoresSafeArea()
                     .replacedWhenCameraIsOff()
                     VStack(spacing: 12) {
-                        if CameraAccess.current == nil {
+                        if cameraOff == nil {
                             Text(scanHint ?? "Point at the QR code on your recovery page.")
                                 .multilineTextAlignment(.center)
                                 .padding(12)
@@ -228,6 +229,7 @@ private struct JoinSyncSheet: View {
                     }
                     .padding(.bottom, 40)
                     .padding(.horizontal)
+                    .tracksCameraAccess($cameraOff)
                 }
             }
         }

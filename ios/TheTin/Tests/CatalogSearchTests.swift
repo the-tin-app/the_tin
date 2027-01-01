@@ -121,6 +121,10 @@ final class CatalogSearchTests: XCTestCase {
         XCTAssertEqual(try store.search(.parse("umbreon 94")).first?.id, "swsh7-94")
     }
 
+    func testANameAndNumberKeepsTheOtherFilters() throws {
+        XCTAssertFalse(try store.search(.parse("umbreon 94 #215")).contains { $0.id == "swsh7-94" })
+    }
+
     func testSetsAreFoundByName() throws {
         XCTAssertEqual(try store.sets(named: .parse("evolving")).map(\.id), ["swsh7"])
         XCTAssertEqual(SetNameSearch.matches("skies evol", in: try store.sets()).map(\.id), ["swsh7"])

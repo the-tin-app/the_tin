@@ -105,49 +105,25 @@ jobs:
           test -n "$UDID" || { echo "No iPhone simulator available"; xcrun simctl list devices available; exit 1; }
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
-      # Temporary: pictures of the changed screens, on an iPhone and on an iPad on its side.
+      # Ad hoc ("Sign to Run Locally") simulator build: no certificates or profiles needed, and
+      # fork PRs carry no secrets anyway. NOT CODE_SIGNING_ALLOWED=NO: an unsigned test host
+      # has no entitlements, so every Keychain call fails with errSecMissingEntitlement and
+      # KeychainStoreTests read back nil (first CI run, PR #219).
+      # -parallel-testing-enabled NO: parallel test hosts get killed on memory-tight Macs and
+      # the run then reports zero tests instead of failing (see README, Tests).
       - name: Test
         run: |
-          mkdir -p build
-          PAD=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          d = json.load(sys.stdin)["devices"]
-          ios = sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-", 1)[1].split("-")])
-          for rt in reversed(ios):
-              pads = [x for x in d[rt] if x["name"].startswith("iPad")]
-              pads.sort(key=lambda x: "11" not in x["name"])
-              if pads:
-                  print(pads[0]["udid"]); break
-          ')
-          xcrun simctl list devices available | grep -i ipad || true
-          for run in "phone ${{ steps.sim.outputs.udid }}" "pad $PAD"; do
-            set -- $run
-            rm -rf "build/$1.xcresult"
-            xcodebuild test -project TheTin.xcodeproj -scheme TheTin -destination "id=$2" \
-              -clonedSourcePackagesDirPath "$SPM_DIR" -resultBundlePath "build/$1.xcresult" \
-              -parallel-testing-enabled NO -only-testing:TheTinTests/ReviewPicturesTests \
-              CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual 2>&1 | tee build/xcodebuild.log \
-              | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )" || true
-          done
-
-      - name: Pictures
-        if: always()
-        run: |
-          for d in phone pad; do
-            xcrun xcresulttool export attachments --path "build/$d.xcresult" --output-path "build/pictures-$d" || continue
-            D=$d python3 - <<'PY'
-          import base64, json, os, subprocess
-          d = os.environ["D"]; root = f"build/pictures-{d}/"
-          for test in json.load(open(root + "manifest.json")):
-              for a in test["attachments"]:
-                  name, src = a["suggestedHumanReadableName"], root + a["exportedFileName"]
-                  if not src.endswith((".png", ".jpg", ".jpeg", ".heic")): continue
-                  subprocess.run(["sips", "-Z", "1000", "-s", "format", "jpeg", "-s", "formatOptions", "50", src, "--out", "build/p.jpg"],
-                                 check=True, capture_output=True)
-                  data = base64.b64encode(open("build/p.jpg", "rb").read()).decode()
-                  for i in range(0, len(data), 8000): print("PIC", d + "-" + name.replace(" ", "_"), data[i:i + 8000])
-          PY
-          done
+          rm -rf "$RESULT" && mkdir -p build
+          # Full log to a file (uploaded on failure); only suites, failures and errors to the console.
+          xcodebuild test \
+            -project TheTin.xcodeproj -scheme TheTin \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -clonedSourcePackagesDirPath "$SPM_DIR" \
+            -resultBundlePath "$RESULT" \
+            -parallel-testing-enabled NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+            2>&1 | tee build/xcodebuild.log \
+            | grep --line-buffered -E "^(Test Suite '[^']+' (passed|failed)|Test Case .* failed|.*error: |\*\* )"
 
       - name: Upload result bundle
         if: failure()

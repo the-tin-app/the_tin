@@ -106,8 +106,11 @@ enum ShareItems {
     /// "Grade 9". The certification number never travels.
     static func gradeText(_ e: CollectionEntry) -> String? {
         guard let g = e.gradeValue else { return nil }
-        let words = e.gradeLabel.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .flatMap { $0.isEmpty ? nil : $0 } ?? String(g.rawValue.dropFirst(3))
+        let number = String(g.rawValue.dropFirst(3))
+        var words = e.gradeLabel.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 } ?? number
+        // "Black Label" alone doesn't say it's a 10, to a person or to `Slab`.
+        if !words.contains(where: \.isNumber) { words = "\(number) \(words)" }
         guard let grader = e.graderValue, grader != .other else { return "Grade \(words)" }
         return "\(grader.label) \(words)"
     }
@@ -128,6 +131,8 @@ enum ShareItems {
                   let grade = Grade(numeric: Int(number)) else { return nil }
             self.grade = grade
             grader = named ?? .other
+            // "10 Black Label" is a 10 whose label reads "Black Label".
+            if tokens.count > 1, tokens[0] == String(grade.numeric) { tokens.removeFirst() }
             let rest = tokens.joined(separator: " ")
             words = rest == String(grade.numeric) ? nil : rest
         }

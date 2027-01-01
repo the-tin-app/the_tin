@@ -71,6 +71,11 @@ enum CopySplit {
         one.gradingFeeUsd = e.gradingFeeUsd.map { round2($0 - (rest.gradingFeeUsd ?? 0)) }
         one.photos = nil          // the photos are of whichever copy was photographed
         one.centering = nil
+        // So are the ID, the cert and the history: two rows answering to one label is no ID at all.
+        one.copyId = nil
+        one.copyLink = nil
+        one.certNumber = nil
+        one.events = nil
         return (rest, one)
     }
 

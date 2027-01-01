@@ -171,6 +171,18 @@ final class CollectionShareTests: XCTestCase {
         XCTAssertNil(raw.g)
     }
 
+    /// "Black Label" alone said neither that it was a 10 nor, to the app reading the link, that it
+    /// was a slab at all.
+    func testALabelWithNoNumberStillSaysTheGrade() throws {
+        var e = entry("a", "swsh7-94", group: "", grade: "psa10")
+        e.grader = "bgs"; e.gradeLabel = "Black Label"
+        XCTAssertEqual(ShareItems.gradeText(e), "BGS 10 Black Label")
+        let slab = try XCTUnwrap(ShareItems.Slab("BGS 10 Black Label"))
+        XCTAssertEqual(slab.grade, .psa10)
+        XCTAssertEqual(slab.grader, .bgs)
+        XCTAssertEqual(slab.words, "Black Label")
+    }
+
     func testAGradeReadsBackAsItWasWritten() throws {
         for grader in GradingCompany.allCases {
             for grade in Grade.allCases {

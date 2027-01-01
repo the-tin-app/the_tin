@@ -149,7 +149,8 @@ extension CatalogStore {
             // "Charizard 4" is a Charizard numbered 4, and it goes first. Found this way, the words
             // were read as meant, so the cards that are only numbered 4 stay out.
             var named: [CardRecord] = []
-            for reading in query.namedNumbers {
+            // Not when the query also names a number or a phrase of its own: this looks at neither.
+            for reading in query.number == nil && query.textPhrase == nil ? query.namedNumbers : [] {
                 let names = reading.names.map { "\(ftsQuoted($0))*" }.joined(separator: " ")
                 named += try Row.fetchAll(db, sql: """
                     SELECT card.* FROM card_text
@@ -166,7 +167,7 @@ extension CatalogStore {
             // A bare numeric-ish token ("25", "swsh123") also matches card numbers — promos have
             // numerator-only numbers the FTS index can't see. FTS relevance first, number matches
             // appended after (deduped); other filters (hp) still apply.
-            if let candidate = query.numberCandidate, results.count < limit {
+            if query.number == nil, let candidate = query.numberCandidate, results.count < limit {
                 let extra = try Row.fetchAll(db, sql: """
                     SELECT * FROM card WHERE UPPER(LTRIM(number, '0')) = ?\(hpSQL)
                     ORDER BY \(Self.printedFirst), set_id, number LIMIT ?
