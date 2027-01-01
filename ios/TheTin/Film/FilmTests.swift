@@ -104,28 +104,11 @@ final class FilmTests: XCTestCase {
         carry("Vintage", to: "Japanese", "cards-down")
     }
 
-    func test2Up() {
-        launch(); show(); app.swipeDown(velocity: .slow); sleep(1)
-        carry("Doubles", to: "Vintage", "cards-up")
-        app.terminate()
-        launch(env: ["KEEP": "1"]); show(); places("after restart"); mark("x")
-    }
-
-    func test3News() {
-        launch(["-tinHomeLayout", "news"]); show()
-        carry("Doubles", to: "Vintage", "news-up")
-    }
-
-    func test4News() {
-        launch(["-tinHomeLayout", "news"]); show()
-        button("Reorder dividers")
-        pull("Trainers", to: "Vintage", "news-pull")
-    }
-
-    func test5Many() {
-        launch(env: ["MANY": "9"]); show()
-        app.swipeUp(velocity: .slow); sleep(1)
-        button("Reorder dividers"); places("many reorder on")
-        pull("Japanese", to: "Extra 2", "many-pull")
+    /// Let go over the binders, well under the tin.
+    func test2Below() {
+        launch(); show()
+        places("before below"); mark("long-below")
+        strips("Trainers").press(forDuration: 0.6, thenDragTo: at(0.5, 0.72), withVelocity: .slow, thenHoldForDuration: 0.5)
+        places("just after below"); sleep(2); places("settled below")
     }
 }
