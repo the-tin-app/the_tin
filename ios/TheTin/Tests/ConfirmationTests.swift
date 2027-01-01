@@ -39,7 +39,7 @@ final class ConfirmationTests: XCTestCase {
     func testTheToastExpiresOnItsOwn() async throws {
         let model = makeModel()
         model.confirm("On your trade list", route: .trade)
-        try await Task.sleep(for: AppModel.confirmationWindow + .milliseconds(500))
+        try await Task.sleep(for: ToastWindow.confirmation + .milliseconds(500))
         XCTAssertNil(model.confirmation, "the toast should clear itself")
     }
 }

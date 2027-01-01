@@ -72,25 +72,18 @@ struct TradePrices {
     /// Total, priced-card count and card count for one side — the same tuple the tin header and
     /// the trade list already speak, so "3 of 14 cards priced" reads identically everywhere.
     /// Cash is NOT included: it is never unpriced, and folding it in here would corrupt the count.
+    ///
+    /// Unlike the tin header, the total is only the cards that are counted as priced. The tin's
+    /// total is an estimate and may stand a Near Mint price in for a damaged copy's missing one;
+    /// here the row says "No price" and the balance says "not counted above", so it isn't.
     func value(_ side: TradeSide) -> (total: Double, pricedCards: Int, totalCards: Int) {
         var total = 0.0
         var priced = 0
         let entries = side.lines.map(\.valued)
         for e in entries {
-            let variants = variantsByCard[e.cardId] ?? []
-            let conditions = conditionsByCard[e.cardId] ?? []
-            let matrix = matrixByCard[e.cardId] ?? []
-            let graded = gradedByPrintingByCard[e.cardId] ?? []
-            guard let v = GroupStats.entryMoney(e, price: prices[e.cardId], variants: variants,
-                                                conditions: conditions, matrix: matrix,
-                                                gradedByPrinting: graded, ctx: ctx)?.only(ctx.display)
-            else { continue }
+            guard let v = exactMoney(e)?.only(ctx.display) else { continue }
             total += v
-            if e.languageValue != .en
-                || GroupStats.isPricedExactly(e, price: prices[e.cardId], variants: variants,
-                                              conditions: conditions, matrix: matrix, gradedByPrinting: graded) {
-                priced += e.qty
-            }
+            priced += e.qty
         }
         return (total, priced, entries.cardCount)
     }
@@ -104,8 +97,12 @@ struct TradePrices {
 
     /// What one line is worth, for the row's own caption. nil when the recorded condition has no
     /// price of its own — display should say so rather than substitute an NM estimate.
-    func lineValue(_ line: TradeLine) -> Double? {
-        let e = line.valued
+    func lineValue(_ line: TradeLine) -> Double? { exactMoney(line.valued)?.only(ctx.display) }
+
+    /// A copy's price for exactly what it is: this condition, this printing, this grade. nil when
+    /// the catalog has none, never another condition's price in its place. Both screens where a
+    /// price is said across a table (the trade table and Show mode) read this one.
+    func exactMoney(_ e: CollectionEntry) -> Money? {
         let variants = variantsByCard[e.cardId] ?? []
         let conditions = conditionsByCard[e.cardId] ?? []
         let matrix = matrixByCard[e.cardId] ?? []
@@ -116,7 +113,21 @@ struct TradePrices {
                                             gradedByPrinting: graded) else { return nil }
         return GroupStats.entryMoney(e, price: prices[e.cardId], variants: variants,
                                      conditions: conditions, matrix: matrix, gradedByPrinting: graded,
-                                     ctx: ctx)?.only(ctx.display)
+                                     ctx: ctx)
+    }
+
+    /// One scanned card's price for the condition and printing set on it, in `ctx`'s currency: what
+    /// Show mode offers a share of. nil for an LP card the catalog prices only as Near Mint. The
+    /// price the scan itself read stands in only for a Near Mint card the tables don't have.
+    func market(_ draft: ScanDraft) -> Money? {
+        var copy = CollectionEntry(id: draft.id, cardId: draft.cardId, groupId: "", qty: 1,
+                                   condition: draft.condition.rawValue, grade: nil, pricePaid: nil,
+                                   acquiredAt: nil, acquiredFrom: nil, addedAt: draft.addedAt,
+                                   variant: draft.variant.rawValue)
+        copy.language = draft.languageValue.stored
+        if let exact = exactMoney(copy) { return exact }
+        guard draft.languageValue == .en, draft.condition == .nm else { return nil }
+        return ctx.usd(draft.priceUsdSnapshot)
     }
 
     /// Batch-read every table for both columns at once. Mirrors `CollectionModel.reloadPrices`;
@@ -147,6 +158,8 @@ struct TradeBalance: Equatable {
     /// The gap as a share of the LARGER pile, 0…1. State the denominator in the UI — a bare
     /// percentage across a table starts arguments.
     var percent: Double
+    /// The gap as an amount: how much cash on the lighter side would make it even.
+    var gap: Double { abs(yourGive - theirGive) }
 
     init(yourGive: Double, theirGive: Double) {
         self.yourGive = yourGive
@@ -313,15 +326,19 @@ final class TradeSession {
         guard payload.k == .trade else { return }
         theirs.lines.removeAll()
         for item in payload.i {
+            let slab = item.g.flatMap(ShareItems.Slab.init)
             let condition = item.d.flatMap(CardCondition.init(rawValue:)) ?? .nm
             // The printing is guessed from the catalog, NOT left nil. A nil variant skips the
             // per-printing rung of the price ladder entirely, so the same card would be worth
             // different amounts depending on whether it arrived by link or by search.
             let variant = CardVariant.defaultFor(rarity: (try? store.card(id: item.c))?.rarity)
-            let synthetic = CollectionEntry(id: UUID().uuidString, cardId: item.c, groupId: "",
-                                            qty: 1, condition: condition.rawValue, grade: nil,
+            var synthetic = CollectionEntry(id: UUID().uuidString, cardId: item.c, groupId: "",
+                                            qty: 1, condition: slab == nil ? condition.rawValue : nil,
+                                            grade: slab?.grade.rawValue,
                                             pricePaid: nil, acquiredAt: nil, acquiredFrom: nil,
                                             addedAt: now, variant: variant.rawValue)
+            synthetic.grader = slab?.grader.rawValue
+            synthetic.gradeLabel = slab?.words
             theirs.lines.append(TradeLine(entry: synthetic, copies: max(1, item.q ?? 1)))
         }
         reprice()

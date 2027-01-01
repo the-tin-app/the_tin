@@ -24,6 +24,8 @@ struct StagingReviewView: View {
     @State private var routingAll = false
     /// Drafts the last filing couldn't write; 0 = no error showing.
     @State private var failedToFile = 0
+    /// Why a deck box couldn't take them, in its own words. nil = no such message showing.
+    @State private var deckFull: String?
     /// True once something in this tray was actually filed — the moment a tip note may appear.
     @State private var filedSomething = false
     /// Cards filed from this review, and whether any failed to file: what makes a good scan
@@ -166,8 +168,9 @@ struct StagingReviewView: View {
                isPresented: commitErrorIsPresented) {
             commitErrorAlertActions
         } message: {
-            Text(failedToFile > 1 ? "They're still in your staging tray — try again."
-                                  : "It's still in your staging tray — try again.")
+            Text(deckFull.map { "\($0) \(failedToFile > 1 ? "They're" : "It's") still in your staging tray." }
+                 ?? (failedToFile > 1 ? "They're still in your staging tray — try again."
+                                  : "It's still in your staging tray — try again."))
         }
     }
 
@@ -177,7 +180,7 @@ struct StagingReviewView: View {
     }
 
     private var commitErrorIsPresented: Binding<Bool> {
-        Binding(get: { failedToFile > 0 }, set: { if !$0 { failedToFile = 0 } })
+        Binding(get: { failedToFile > 0 }, set: { if !$0 { failedToFile = 0; deckFull = nil } })
     }
 
     /// Bridges the optional `showingNewGroup` target to the `Bool` the alert needs.
@@ -189,7 +192,7 @@ struct StagingReviewView: View {
     private var routeDialogActions: some View {
         if let draft = routing {
             Button("No divider") { Task { await commit(draft, to: .tin) } }
-            ForEach(collection.groups) { g in
+            ForEach(collection.fileableGroups) { g in
                 Button(g.name) { Task { await commit(draft, to: .group(g.id)) } }
             }
             Button("New divider…") { showingNewGroup = .one(draft); routing = nil }
@@ -200,7 +203,7 @@ struct StagingReviewView: View {
     @ViewBuilder
     private var routeAllDialogActions: some View {
         Button("No divider") { Task { await commitAll(to: .tin) } }
-        ForEach(collection.groups) { g in
+        ForEach(collection.fileableGroups) { g in
             Button(g.name) { Task { await commitAll(to: .group(g.id)) } }
         }
         Button("New divider…") { showingNewGroup = .all }
@@ -227,7 +230,18 @@ struct StagingReviewView: View {
         Button("OK", role: .cancel) {}
     }
 
+    /// Asked before filing, so a full deck box is a reason and not a failure to retry.
+    private func deckFullMessage(adding n: Int, to destination: RouteDestination) -> String? {
+        guard case .group(let id) = destination else { return nil }
+        return collection.deckFullMessage(adding: n, to: id)
+    }
+
     private func commit(_ draft: ScanDraft, to destination: RouteDestination) async {
+        if let full = deckFullMessage(adding: draft.qty, to: destination) {
+            deckFull = full
+            failedToFile = 1
+            return
+        }
         if await collection.commitScan(draft, to: destination) {
             staging.remove(id: draft.id)   // only leave staging on a confirmed write
             filedSomething = true
@@ -242,6 +256,11 @@ struct StagingReviewView: View {
     /// Same rule as `commit`, for the whole tray: only drafts with a confirmed write leave it.
     private func commitAll(to destination: RouteDestination) async {
         let drafts = staging.drafts
+        if let full = deckFullMessage(adding: drafts.reduce(0) { $0 + $1.qty }, to: destination) {
+            deckFull = full
+            failedToFile = drafts.count
+            return
+        }
         let filed = await collection.commitScans(drafts, to: destination)
         for id in filed { staging.remove(id: id) }
         if !filed.isEmpty { filedSomething = true }

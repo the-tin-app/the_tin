@@ -477,4 +477,47 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(second, first, "a second enable() must not replace the key behind the shown code")
         XCTAssertEqual(keys.root, root)
     }
+
+    /// The key is ONE keychain item shared by every device on the person's Apple account. Turning
+    /// sync off on a phone used to delete it, which turned it off on the iPad too.
+    func testTurningSyncOffHereLeavesTheOtherDevicesSyncing() async throws {
+        let server = FakeSyncServer(), shared = InMemorySyncKeyStore()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        func device(_ name: String, _ local: FakeSyncLocal) -> SyncService {
+            SyncService(keyStore: shared, local: { local }, transport: { _ in FakeSyncTransport(server: server) },
+                        stateURL: dir.appendingPathComponent("\(name).json"))
+        }
+        let phoneTin = FakeSyncLocal(), padTin = FakeSyncLocal()
+        phoneTin.data = ["entry/1": "x"]
+        let phone = device("phone", phoneTin)
+        _ = phone.enable()
+        await phone.syncNow()
+        let root = shared.root
+
+        try await phone.turnOff(deleteCloudData: false)
+        XCTAssertFalse(phone.isOn)
+        XCTAssertEqual(shared.root, root, "the other devices sync with this same key")
+        XCTAssertFalse(server.objects.isEmpty)
+
+        let pad = device("pad", padTin)
+        XCTAssertTrue(pad.isOn)
+        await pad.syncNow()
+        XCTAssertEqual(padTin.data, ["entry/1": "x"])
+
+        // Still off on the phone after a relaunch, and nothing it does reaches the server.
+        let relaunched = device("phone", phoneTin)
+        XCTAssertFalse(relaunched.isOn)
+        phoneTin.data["entry/2"] = "y"
+        await relaunched.syncNow()
+        await pad.syncNow()
+        XCTAssertEqual(padTin.data, ["entry/1": "x"])
+
+        // Turning it on again joins the same sync, under the same code, with both tins merged.
+        let code = relaunched.enable()
+        XCTAssertEqual(code, RecoveryCode.encode(root: try XCTUnwrap(root)))
+        await relaunched.syncNow()
+        await pad.syncNow()
+        XCTAssertEqual(padTin.data, ["entry/1": "x", "entry/2": "y"])
+        XCTAssertTrue(device("phone", phoneTin).isOn)
+    }
 }

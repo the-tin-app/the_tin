@@ -279,4 +279,18 @@ final class CatalogUpdaterTests: XCTestCase {
         XCTAssertEqual(outcome, .installed(version: 2))
         XCTAssertEqual(u2.installedState()?.funding, funding)
     }
+
+    func testTheSizeIsAnnouncedBeforeTheFullFileAndNotOnAnUpToDateCheck() async throws {
+        let sizes = SizeCollector()
+        let updater = CatalogUpdater(remote: remote(version: 1), paths: paths)
+        _ = try await updater.ensureLatest(onSize: { sizes.seen.append($0) })
+        _ = try await updater.ensureLatest(onSize: { sizes.seen.append($0) })
+        let seen = await sizes.seen
+        XCTAssertEqual(seen, [gz.count])
+    }
+
+    @MainActor private final class SizeCollector {
+        var seen: [Int] = []
+        nonisolated init() {}
+    }
 }

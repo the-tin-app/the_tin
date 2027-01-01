@@ -464,8 +464,8 @@ struct EntryFormView: View {
             variant = existing.variantValue ?? .defaultFor(rarity: card.rarity)
             language = existing.languageValue
             grade = existing.gradeValue
-            pricePaidText = existing.pricePaid.map { String($0) } ?? ""
-            gradingFeeText = existing.gradingFeeUsd.map { String($0) } ?? ""
+            pricePaidText = AmountText.field(existing.pricePaid)
+            gradingFeeText = AmountText.field(existing.gradingFeeUsd)
             amountCurrency = existing.typingCurrency(display: MoneyContext.current.display)
             hasAcquiredDate = existing.acquiredAt != nil
             acquiredAt = existing.acquiredAt ?? Date()
@@ -521,8 +521,8 @@ struct EntryFormView: View {
                 qty: qty,
                 condition: condition.rawValue,
                 grade: grade?.rawValue,
-                pricePaid: Self.parseAmount(pricePaidText),
-                gradingFeeUsd: Self.parseAmount(gradingFeeText),
+                pricePaid: AmountText.parse(pricePaidText, saved: existing?.pricePaid),
+                gradingFeeUsd: AmountText.parse(gradingFeeText, saved: existing?.gradingFeeUsd),
                 acquiredAt: hasAcquiredDate ? acquiredAt : nil,
                 acquiredFrom: acquiredFrom.isEmpty ? nil : acquiredFrom,
                 addedAt: existing?.addedAt ?? Date(),
@@ -549,14 +549,15 @@ struct EntryFormView: View {
                 // to what it was before this field existed.
                 centering: centering)
             entry.language = language.stored
-            // Dollars are never written; nor is a currency for a copy with no amount at all.
-            entry.currency = entry.hasTypedAmount ? amountCurrency.stored : nil
             if let base {
                 entry.copyId = base.copyId
                 entry.copyLink = base.copyLink
                 entry.events = base.events
                 entry.openedFrom = base.openedFrom
             }
+            // Dollars are never written; nor is a currency for a copy with no amount at all. After
+            // the history is back: a fee typed when the card was sent for grading counts.
+            entry.currency = entry.hasTypedAmount ? amountCurrency.stored : nil
             if placeId.isEmpty { entry.place = nil }
             else if inPocket, qty == 1, let place = selectedPlace, place.kind.hasPockets {
                 entry.place = PlaceRef(placeId: placeId, page: place.isCase ? 0 : page - 1, pocket: pocket - 1)
@@ -592,12 +593,7 @@ struct EntryFormView: View {
 
     /// Locale-aware amount parse: "1,234.56" (en) and "1.234,56" (de) both land instead of
     /// being silently dropped — a bare Double() init chokes on any grouping separator.
-    static func parseAmount(_ text: String) -> Double? {
-        let t = text.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { return nil }
-        return (try? Double(t, format: .number))
-            ?? Double(t.replacingOccurrences(of: ",", with: "."))
-    }
+    static func parseAmount(_ text: String) -> Double? { AmountText.parse(text) }
 }
 
 /// `CopyRecord` for `.sheet(item:)`.

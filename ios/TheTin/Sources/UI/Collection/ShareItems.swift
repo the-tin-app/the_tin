@@ -22,9 +22,11 @@ enum ShareItems {
     }
 
     /// One copy up for trade. Names ride along because whoever opens the link usually doesn't
-    /// have the app.
+    /// have the app. A slab goes out as its grade ("PSA 10") and no condition: its condition IS its
+    /// grade, and an "NM" left on the record would sell it as a raw card.
     static func trade(_ entry: CollectionEntry, card: CardRecord?, setName: String?) -> ShareList.Item {
-        ShareList.Item(c: entry.cardId, n: card?.name, s: setName, q: entry.qty, d: entry.condition)
+        ShareList.Item(c: entry.cardId, n: card?.name, s: setName, q: entry.qty,
+                       d: entry.gradeValue == nil ? entry.condition : nil, g: gradeText(entry))
     }
 
     /// The whole wishlist, most valuable first (the same order a snapshot link truncates from).
@@ -108,6 +110,27 @@ enum ShareItems {
             .flatMap { $0.isEmpty ? nil : $0 } ?? String(g.rawValue.dropFirst(3))
         guard let grader = e.graderValue, grader != .other else { return "Grade \(words)" }
         return "\(grader.label) \(words)"
+    }
+
+    /// `gradeText`, read back from a shared trade list: "PSA 10", "BGS 9.5", "TAG Pristine 10".
+    struct Slab: Equatable {
+        var grade: Grade
+        var grader: GradingCompany
+        /// The grader's own words, when they say more than the number does.
+        var words: String?
+
+        init?(_ text: String) {
+            var tokens = text.split(separator: " ").map(String.init)
+            guard let first = tokens.first else { return nil }
+            let named = GradingCompany.allCases.first { $0 != .other && $0.label == first.uppercased() }
+            if named != nil || first == "Grade" { tokens.removeFirst() }
+            guard let number = tokens.lazy.compactMap(Double.init).first(where: { (1...10).contains($0) }),
+                  let grade = Grade(numeric: Int(number)) else { return nil }
+            self.grade = grade
+            grader = named ?? .other
+            let rest = tokens.joined(separator: " ")
+            words = rest == String(grade.numeric) ? nil : rest
+        }
     }
 
     /// The TCGdex asset path behind a card's art ("en/swsh/swsh7/215"), or nil when its art isn't

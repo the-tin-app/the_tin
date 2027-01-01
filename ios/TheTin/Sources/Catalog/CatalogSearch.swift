@@ -37,9 +37,30 @@ extension CatalogStore {
         guard !translated.isEmpty else { return CatalogSearchResult(cards: english, translated: [:]) }
         let shown = Set(translated.map(\.id))
         let rest = english.filter { !already.contains($0.id) && !shown.contains($0.id) }
-        return CatalogSearchResult(cards: Array((byName + translated + rest).prefix(limit)),
+        let all = byName + translated + rest
+        let phone = try phoneGameSetIds()
+        let cards = all.filter { !phone.contains($0.setId) } + all.filter { phone.contains($0.setId) }
+        return CatalogSearchResult(cards: Array(cards.prefix(limit)),
                                    translated: caption.filter { shown.contains($0.key) })
     }
+
+    /// Sets whose name has every typed word at the start of one of its words: "evolving", "sky
+    /// evol", "151". Phone-game sets last, then the newest first, as the catalog lists them.
+    func sets(named query: SearchQuery, limit: Int = 5) throws -> [SetRecord] {
+        guard !query.nameTokens.isEmpty, query.hp == nil, query.number == nil, query.textPhrase == nil else { return [] }
+        let found = SetNameSearch.matches(query.nameTokens.joined(separator: " "), in: try sets())
+        return Array(found.prefix(limit))
+    }
+
+    private func phoneGameSetIds() throws -> Set<String> {
+        Set(try sets().filter(Self.isPhoneGameSet).map(\.id))
+    }
+
+    /// Cards of the phone game go after every card that was printed: nobody has one in hand, and
+    /// they have no price. Ordered in SQL, so `LIMIT` keeps the printed ones.
+    private static let printedFirst = """
+        card.set_id IN (SELECT id FROM set_info WHERE era LIKE '%Pocket%')
+        """
 
     /// Species whose German, Italian, French, Spanish or Portuguese name was typed, for the Dex.
     /// The names file is per card, so this goes through cards named exactly after their species:
@@ -111,7 +132,7 @@ extension CatalogStore {
             var results: [CardRecord]
             if matchParts.isEmpty {
                 // HP/number-only query: plain column scan, no FTS involved.
-                let sql = "SELECT * FROM card WHERE 1=1\(hpSQL)\(numberSQL) ORDER BY name LIMIT ?"
+                let sql = "SELECT * FROM card WHERE 1=1\(hpSQL)\(numberSQL) ORDER BY \(Self.printedFirst), name LIMIT ?"
                 results = try Row.fetchAll(db, sql: sql, arguments: StatementArguments(hpArgs + numberArgs + [limit]))
                     .map(CatalogStore.cardRecord)
             } else {
@@ -119,11 +140,28 @@ extension CatalogStore {
                     SELECT card.* FROM card_text
                     JOIN card ON card.id = card_text.card_id
                     WHERE card_text MATCH ?\(hpSQL)\(numberSQL)
-                    ORDER BY bm25(card_text) LIMIT ?
+                    ORDER BY \(Self.printedFirst), bm25(card_text) LIMIT ?
                     """
                 let args: [DatabaseValueConvertible] = [matchParts.joined(separator: " AND ")] + hpArgs + numberArgs + [limit]
                 results = try Row.fetchAll(db, sql: sql, arguments: StatementArguments(args))
                     .map(CatalogStore.cardRecord)
+            }
+            // "Charizard 4" is a Charizard numbered 4, and it goes first. Found this way, the words
+            // were read as meant, so the cards that are only numbered 4 stay out.
+            var named: [CardRecord] = []
+            for reading in query.namedNumbers {
+                let names = reading.names.map { "\(ftsQuoted($0))*" }.joined(separator: " ")
+                named += try Row.fetchAll(db, sql: """
+                    SELECT card.* FROM card_text
+                    JOIN card ON card.id = card_text.card_id
+                    WHERE card_text MATCH ? AND UPPER(LTRIM(card.number, '0')) = ?\(hpSQL)
+                    ORDER BY \(Self.printedFirst), card.set_id LIMIT ?
+                    """, arguments: StatementArguments(["name : (\(names))", reading.number] + hpArgs + [limit]))
+                    .map(CatalogStore.cardRecord)
+            }
+            if !named.isEmpty {
+                var seen = Set<String>()
+                return Array((named + results).filter { seen.insert($0.id).inserted }.prefix(limit))
             }
             // A bare numeric-ish token ("25", "swsh123") also matches card numbers — promos have
             // numerator-only numbers the FTS index can't see. FTS relevance first, number matches
@@ -131,7 +169,7 @@ extension CatalogStore {
             if let candidate = query.numberCandidate, results.count < limit {
                 let extra = try Row.fetchAll(db, sql: """
                     SELECT * FROM card WHERE UPPER(LTRIM(number, '0')) = ?\(hpSQL)
-                    ORDER BY set_id, number LIMIT ?
+                    ORDER BY \(Self.printedFirst), set_id, number LIMIT ?
                     """, arguments: StatementArguments([candidate] + hpArgs + [limit - results.count]))
                     .map(CatalogStore.cardRecord)
                 let seen = Set(results.map(\.id))

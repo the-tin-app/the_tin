@@ -7,6 +7,8 @@ final class SearchModel {
     private let store: CatalogStore
     private let names: () -> TranslatedNameIndex
     private(set) var results: [CardRecord] = []
+    /// Sets with the typed words in their name, above the cards.
+    private(set) var sets: [SetRecord] = []
     /// card id → "Glurak (German)", for results found by a translated name: the row's title is the
     /// catalog's English name, which on its own doesn't say why the card is there.
     private(set) var translatedNames: [String: String] = [:]
@@ -54,6 +56,7 @@ final class SearchModel {
         let query = SearchQuery.parse(text)
         guard !query.isEmpty else {
             results = []
+            sets = []
             translatedNames = [:]
             prices = [:]
             eurPrices = [:]
@@ -61,6 +64,7 @@ final class SearchModel {
         }
         let found = try? store.search(query, names: names())
         results = found?.cards ?? []
+        sets = (try? store.sets(named: query)) ?? []
         translatedNames = found?.translated ?? [:]
         prices = (try? store.previewPrices(cardIds: results.map(\.id))) ?? [:]
         eurPrices = (try? store.previewEur(cardIds: results.map(\.id))) ?? [:]
@@ -85,6 +89,7 @@ struct SearchView: View {
     var history: PriceHistoryProviding? = nil
     var collection: CollectionModel? = nil
     var wants: WantsModel? = nil
+    var goals: SetGoalsModel? = nil
 
     /// Recents earn the screen only when there is no query to answer.
     private var showsRecents: Bool { model.text.isEmpty && !model.recents.isEmpty }
@@ -101,30 +106,60 @@ struct SearchView: View {
                     }
                 }
             }
-            ForEach(model.results) { card in
-                row(card, owned: owned, price: model.prices[card.id], eur: model.eurPrices[card.id],
-                    translated: model.translatedNames[card.id])
+            if !model.sets.isEmpty {
+                Section("Sets") { ForEach(model.sets) { setRow($0) } }
+            }
+            if !model.results.isEmpty {
+                Section {
+                    ForEach(model.results) { card in
+                        row(card, owned: owned, price: model.prices[card.id], eur: model.eurPrices[card.id],
+                            translated: model.translatedNames[card.id])
+                    }
+                } header: {
+                    if !model.sets.isEmpty { Text("Cards") }
+                }
             }
         }
         .overlay {
             // Not while recents are showing — the whole point is that the landing has something
             // on it, and an overlay would cover what it just gained.
-            if model.results.isEmpty, !showsRecents {
+            if model.results.isEmpty, model.sets.isEmpty, !showsRecents {
                 ContentUnavailableView(
                     model.text.isEmpty ? "Search the catalog" : "No matches",
                     systemImage: "magnifyingglass",
-                    description: Text(#"Try a name, a move like slash, hp:120, 58/112, or a "quoted card text" phrase — works fully offline. German, Italian, French, Spanish and Portuguese card names work too."#))
+                    description: Text(#"Try a name, a set, a move like slash, hp:120, 58/112, or a "quoted card text" phrase — works fully offline. German, Italian, French, Spanish and Portuguese card names work too."#))
             }
         }
-        .searchable(text: $model.text, prompt: "Name, move, hp:…, 58/112")
+        .searchable(text: $model.text, prompt: "Name, set, move, 58/112")
         // Resolved once per appearance: `AppConfig.recentCardIds` is a plain UserDefaults array.
         .task { model.loadRecents() }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: SetID.self) { setID in
+            if let set = try? store.set(id: setID.raw) {
+                SetDetailView(model: SetDetailModel(store: store, set: set),
+                              entries: collection?.entries ?? [], store: store, collection: collection,
+                              wants: wants, goals: goals)
+            }
+        }
         .navigationDestination(for: CardID.self) { cardID in
             if let card = try? store.card(id: cardID.raw) {
                 CardDetailView(model: CardDetailModel(store: store, card: card, history: history ?? CatalogPriceHistory(store: store)),
                                store: store, collection: collection, wants: wants)
+            }
+        }
+    }
+
+    private func setRow(_ set: SetRecord) -> some View {
+        NavigationLink(value: SetID(raw: set.id)) {
+            HStack(spacing: 12) {
+                CardImageView(card: set.repCardId.flatMap { try? store.card(id: $0) }, quality: "low").frame(width: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(set.name).lineLimit(2)
+                    Text([set.releaseDate.map { String($0.prefix(4)) }, "\(set.total) cards"]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }

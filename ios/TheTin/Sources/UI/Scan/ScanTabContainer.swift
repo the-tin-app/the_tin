@@ -212,8 +212,8 @@ struct ScanTabContainer: View {
 
             switch cameraMode {
             case .scanner: liveScanner
-            case .binder:  lens
-            case .label:   labelScanner
+            case .binder:  lens.replacedWhenCameraIsOff()
+            case .label:   labelScanner.replacedWhenCameraIsOff()
             }
         }
     }
@@ -300,8 +300,14 @@ struct ScanTabContainer: View {
         // ⚠️ Driven from the model, NOT from `.sensoryFeedback` in `ScanView` — see `onCaptured`
         // and #191. Fires only for cards that reach the tray, so look-up mode stays silent and a
         // removal cannot buzz; the old count trigger had to guard for both by hand.
-        model.onCaptured = { [wants = wants] draft in
-            if wants?.isWanted(draft.cardId) == true {
+        model.onCaptured = { [wants = wants, store = store] draft in
+            let isWanted = wants?.isWanted(draft.cardId) == true
+            // The tap says something landed. Only words say which card, to someone who can't see
+            // the caption.
+            let card = (try? store.card(id: draft.cardId)) ?? nil
+            SpokenAloud.say(SpokenAloud.scanned(name: card?.name ?? "a card", number: card?.number,
+                                                isWanted: isWanted))
+            if isWanted {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } else {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()

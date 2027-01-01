@@ -12,8 +12,10 @@ import SwiftUI
 final class SyncSettingsUI {
     var shownCode: String?
     var joining = false
+    var confirmTurnOff = false
     var confirmDelete = false
     var error: String?
+    var errorTitle = "Couldn't delete"
 }
 
 struct SyncSettingsSection: View {
@@ -27,9 +29,7 @@ struct SyncSettingsSection: View {
                 Button("Sync Now") { Task { await sync.syncNow() } }
                     .disabled(sync.status == .syncing)
                 Button("Show Recovery Code") { ui.shownCode = sync.recoveryCode() }
-                Button("Turn Off on This Device") {
-                    Task { try? await sync.turnOff(deleteCloudData: false) }
-                }
+                Button("Turn Off on This Device…") { ui.confirmTurnOff = true }
                 Button("Delete Synced Data…", role: .destructive) { ui.confirmDelete = true }
             } else {
                 Button("Turn On Sync") { ui.shownCode = sync.enable() }
@@ -79,17 +79,34 @@ private struct SyncSettingsPresentations: ViewModifier {
                     return true
                 }
             }
+            .alert("Turn off sync on this device?", isPresented: $ui.confirmTurnOff) {
+                Button("Turn Off") {
+                    Task {
+                        do { try await sync?.turnOff(deleteCloudData: false) }
+                        catch {
+                            ui.errorTitle = "Couldn't turn sync off"
+                            ui.error = "Sync is still on. Check free storage and try again."
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Changes here stop going to your other devices, and theirs stop coming here. Your other devices keep syncing, and the tin on this device stays.")
+            }
             .confirmationDialog("Delete synced data?", isPresented: $ui.confirmDelete, titleVisibility: .visible) {
                 Button("Delete From the Server", role: .destructive) {
                     Task {
                         do { try await sync?.turnOff(deleteCloudData: true) }
-                        catch { ui.error = SyncService.describe(error) }
+                        catch {
+                            ui.errorTitle = "Couldn't delete"
+                            ui.error = SyncService.describe(error)
+                        }
                     }
                 }
             } message: {
                 Text("This removes your synced tin from the server and stops sync on every device using this recovery code. The tin on this device stays.")
             }
-            .alert("Couldn't delete", isPresented: Binding(get: { ui.error != nil }, set: { if !$0 { ui.error = nil } })) {
+            .alert(ui.errorTitle, isPresented: Binding(get: { ui.error != nil }, set: { if !$0 { ui.error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(ui.error ?? "")
@@ -198,11 +215,14 @@ private struct JoinSyncSheet: View {
                         return false
                     }
                     .ignoresSafeArea()
+                    .replacedWhenCameraIsOff()
                     VStack(spacing: 12) {
-                        Text(scanHint ?? "Point at the QR code on your recovery page.")
-                            .multilineTextAlignment(.center)
-                            .padding(12)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        if CameraAccess.current == nil {
+                            Text(scanHint ?? "Point at the QR code on your recovery page.")
+                                .multilineTextAlignment(.center)
+                                .padding(12)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        }
                         Button("Cancel") { scanning = false }
                             .buttonStyle(.borderedProminent)
                     }

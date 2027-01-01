@@ -16,6 +16,9 @@ final class AppModel {
     enum TierChange: Equatable { case idle, downloading, done, failed(String) }
 
     private(set) var phase: Phase = .launching
+    /// How the very first catalog download is going. Nil until its size is known, and whenever
+    /// that screen isn't up.
+    private(set) var firstDownload: FirstDownload?
     private(set) var store: CatalogStore?
     private(set) var collection: CollectionModel?
     private(set) var wants: WantsModel?
@@ -108,16 +111,15 @@ final class AppModel {
     private(set) var confirmation: Confirmation?
     private var confirmationExpiry: Task<Void, Never>?
 
-    /// How long a confirmation stays up. Shorter than the 6 s undo window: nothing is lost by
-    /// missing this one.
-    static let confirmationWindow: Duration = .seconds(5)
-
     /// Raise a confirmation, replacing any already standing.
     func confirm(_ message: String, route: PinnedRoute) {
         confirmationExpiry?.cancel()
         confirmation = Confirmation(message: message, route: route)
+        SpokenAloud.say("\(message).")
+        // Shorter than the undo window: nothing is lost by missing this one.
+        let window = ToastWindow.confirmation(assisted: ToastWindow.isAssisted)
         confirmationExpiry = Task { [weak self] in
-            try? await Task.sleep(for: Self.confirmationWindow)
+            try? await Task.sleep(for: window)
             // A cancelled sleep means a NEWER confirmation superseded this one, or the user took
             // the action. Clearing here would wipe that newer one.
             guard !Task.isCancelled else { return }
@@ -486,9 +488,10 @@ final class AppModel {
     private static let catalogLog = Logger(subsystem: "ai.reyes.thetin", category: "Catalog")
 
     private func ensureLatestWithFailover(
+        onSize: (@MainActor @Sendable (Int) -> Void)? = nil,
         onProgress: (@MainActor @Sendable (Double) -> Void)? = nil
     ) async throws -> CatalogUpdateOutcome {
-        let outcome = try await updateFromPrimaryOrFallback(onProgress: onProgress)
+        let outcome = try await updateFromPrimaryOrFallback(onSize: onSize, onProgress: onProgress)
         if case .installed = outcome {
             // The install swap deleted the open connection's WAL sidecars. Reopen HERE — in the
             // same funnel that installed — so no call path (foreground start, tier switch,
@@ -523,12 +526,13 @@ final class AppModel {
     }
 
     private func updateFromPrimaryOrFallback(
+        onSize: (@MainActor @Sendable (Int) -> Void)? = nil,
         onProgress: (@MainActor @Sendable (Double) -> Void)? = nil
     ) async throws -> CatalogUpdateOutcome {
         let primaryName = primarySource == .selfHosted ? "self-hosted" : "backup"
         do {
             let outcome = try await CatalogUpdater(remote: remote, paths: paths)
-                .ensureLatest(onProgress: onProgress)
+                .ensureLatest(onSize: onSize, onProgress: onProgress)
             // A successful primary fetch means its manifest (and, for self-host, the App Attest
             // session token) round-tripped — this line is how we confirm the NAS path is live.
             activeSource = primarySource
@@ -544,7 +548,7 @@ final class AppModel {
             Self.catalogLog.notice("catalog: primary \(primaryName, privacy: .public) failed (\(String(describing: error), privacy: .public)) — falling back to backup")
             do {
                 let outcome = try await CatalogUpdater(remote: fallbackRemote, paths: paths)
-                    .ensureLatest(onProgress: onProgress)
+                    .ensureLatest(onSize: onSize, onProgress: onProgress)
                 activeSource = .backup
                 Self.catalogLog.notice("catalog: fallback backup served \(String(describing: outcome), privacy: .public)")
                 CatalogActivity.record("self-hosted failed (\(shortError(error))) → backup: \(describe(outcome))")
@@ -709,13 +713,18 @@ final class AppModel {
         }
 
         phase = .downloadingCatalog
+        firstDownload = nil
+        defer { firstDownload = nil }
         do {
-            _ = try await ensureLatestWithFailover()
+            _ = try await ensureLatestWithFailover(
+                // A second source starts its download from nothing, so the bar does too.
+                onSize: { [weak self] bytes in self?.firstDownload = FirstDownload(totalBytes: bytes) },
+                onProgress: { [weak self] fraction in self?.firstDownload?.advance(to: fraction) })
             try openStore(repository: repository, wantsRepository: wantsRepository, uid: uid)
             phase = .ready
             Task { await self.backgroundRefresh() }
         } catch {
-            phase = .failed("Couldn't download the card catalog. Check your connection and retry.")
+            phase = .failed(FirstDownload.failureMessage(for: error))
         }
     }
 

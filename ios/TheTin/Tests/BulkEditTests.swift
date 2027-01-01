@@ -202,4 +202,31 @@ final class BulkEditTests: XCTestCase {
         XCTAssertTrue(updated.allSatisfy { $0.acquiredViaValue == .bought })
         XCTAssertTrue(updated.allSatisfy { $0.pricePaid == 10 })
     }
+
+    // MARK: Currency
+
+    func testAPriceIsSavedInTheCurrencyItWasTypedIn() {
+        var edit = BulkEdit()
+        edit.price = .each(10); edit.currency = .eur
+        let out = edit.apply(to: [entry("a"), entry("b", pricePaid: 3, acquiredFrom: "Show")]).updated
+        XCTAssertEqual(out.map(\.currency), ["EUR", "EUR"])
+        XCTAssertEqual(out.map(\.pricePaid), [10, 10])
+        edit.currency = .usd
+        XCTAssertEqual(edit.apply(to: [entry("a")]).updated.first?.currency, nil, "dollars are never written")
+    }
+
+    /// One record, one currency: a dollar price on a copy with a euro grading fee would turn the
+    /// fee into dollars. That copy keeps its price, and a lot is shared among the others.
+    func testACopyWithAFeeInAnotherCurrencyKeepsItsPrice() {
+        var slab = entry("a", pricePaid: 40)
+        slab.gradingFeeUsd = 25; slab.currency = "EUR"
+        var edit = BulkEdit()
+        edit.price = .lot(30)
+        let all = [slab, entry("b"), entry("c", card: "c2")]
+        XCTAssertEqual(edit.keepsPrice(in: all), 1)
+        let out = edit.apply(to: all).updated
+        XCTAssertEqual(out.first { $0.id == "a" }?.pricePaid, 40)
+        XCTAssertEqual(out.first { $0.id == "a" }?.currency, "EUR")
+        XCTAssertEqual(out.filter { $0.id != "a" }.compactMap(\.pricePaid).reduce(0, +), 30, accuracy: 0.001)
+    }
 }

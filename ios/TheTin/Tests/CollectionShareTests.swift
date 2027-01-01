@@ -158,4 +158,32 @@ final class CollectionShareTests: XCTestCase {
         let raw = String(data: try! JSONEncoder().encode(ShareList.Payload(k: .collection, i: [item])), encoding: .utf8)!
         XCTAssertFalse(raw.contains("84512345"), "the cert number stays out of the link")
     }
+
+    /// A slab up for trade went out as a raw Near Mint card.
+    func testASlabUpForTradeIsSentAsItsGrade() {
+        var slab = entry("a", "swsh7-94", group: "", grade: "psa9")
+        slab.grader = "cgc"
+        let item = ShareItems.trade(slab, card: nil, setName: nil)
+        XCTAssertEqual(item.g, "CGC 9")
+        XCTAssertNil(item.d)
+        let raw = ShareItems.trade(entry("b", "swsh7-94", group: "", condition: "LP"), card: nil, setName: nil)
+        XCTAssertEqual(raw.d, "LP")
+        XCTAssertNil(raw.g)
+    }
+
+    func testAGradeReadsBackAsItWasWritten() throws {
+        for grader in GradingCompany.allCases {
+            for grade in Grade.allCases {
+                var e = entry("a", "swsh7-94", group: "", grade: grade.rawValue)
+                e.grader = grader.rawValue
+                let text = try XCTUnwrap(ShareItems.gradeText(e))
+                let slab = try XCTUnwrap(ShareItems.Slab(text), text)
+                XCTAssertEqual(slab.grade, grade, text)
+                XCTAssertEqual(slab.grader, grader, text)
+            }
+        }
+        XCTAssertEqual(ShareItems.Slab("TAG Pristine 10")?.words, "Pristine 10")
+        XCTAssertNil(ShareItems.Slab("mint"))
+        XCTAssertNil(ShareItems.Slab(""))
+    }
 }

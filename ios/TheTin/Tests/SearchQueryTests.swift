@@ -54,4 +54,19 @@ final class SearchQueryTests: XCTestCase {
         XCTAssertNil(q.number)
         XCTAssertEqual(q.nameTokens, ["58"])
     }
+
+    func testLetteredCollectorNumbers() {
+        XCTAssertEqual(SearchQuery.parse("TG12/TG30").number, CardNumberFilter(local: "TG12", total: nil))
+        XCTAssertEqual(SearchQuery.parse("charizard gg44/gg70").number?.local, "GG44")
+        XCTAssertNil(SearchQuery.parse("black/white").number)
+    }
+
+    func testANumberBesideANameIsReadAsBoth() {
+        let q = SearchQuery.parse("charizard 4")
+        XCTAssertEqual(q.namedNumbers.count, 1)
+        XCTAssertEqual(q.namedNumbers.first?.names, ["charizard"])
+        XCTAssertEqual(q.namedNumbers.first?.number, "4")
+        XCTAssertTrue(SearchQuery.parse("charizard").namedNumbers.isEmpty)
+        XCTAssertTrue(SearchQuery.parse("25").namedNumbers.isEmpty)
+    }
 }

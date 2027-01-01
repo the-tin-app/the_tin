@@ -1061,4 +1061,46 @@ final class CollectionModelTests: XCTestCase {
         p.set("d3.jpg", .detail(2))
         XCTAssertEqual(p.details, ["d1.jpg", "d2.jpg"])
     }
+
+    // MARK: Scans follow the rules every other way in follows
+
+    func testAScanFiledBehindADividerGoesToItsPlaceAndNeverBehindASmartOne() async throws {
+        let repo = InMemoryCollectionRepository()
+        let model = CollectionModel(repository: repo, store: try FixtureCatalog.make())
+        await model.start()
+        func draft(_ id: String) -> ScanDraft {
+            ScanDraft(id: id, cardId: "sv1-25", variant: .regular, condition: .nm, qty: 1, addedAt: Date(), priceUsdSnapshot: nil)
+        }
+        let made = await model.createPlace(name: "Binder 1", kind: .binder, shape: nil)
+        let place = try XCTUnwrap(made)
+        let plainId = await model.createGroup(name: "Binder cards")
+        let smartId = await model.createSmartGroup(name: "Slabs", rule: DividerRule(gradedOnly: true))
+        for _ in 0..<10 { await Task.yield() }
+        var plain = try XCTUnwrap(model.groups.first { $0.id == plainId })
+        plain.defaultPlaceId = place.id
+        await model.saveGroup(plain)
+        for _ in 0..<10 { await Task.yield() }
+
+        _ = await model.commitScan(draft("a"), to: .group(plainId))
+        _ = await model.commitScan(draft("b"), to: .group(smartId))
+        XCTAssertEqual(repo.entries.first { $0.groupId == plainId }?.place?.placeId, place.id)
+        XCTAssertEqual(repo.entries.count, 2)
+        XCTAssertTrue(repo.entries.allSatisfy { $0.groupId != smartId })
+    }
+
+    func testScansDoNotOverfillADeckBox() async throws {
+        let repo = InMemoryCollectionRepository()
+        let model = CollectionModel(repository: repo, store: try FixtureCatalog.make())
+        await model.start()
+        let deck = await model.createDeck(name: "Deck", box: DeckBox())
+        for _ in 0..<10 { await Task.yield() }
+        let many = (0..<61).map { i in
+            ScanDraft(id: "d\(i)", cardId: "sv1-25", variant: .regular, condition: .nm, qty: 1, addedAt: Date(), priceUsdSnapshot: nil)
+        }
+        let filed = await model.commitScans(many, to: .group(deck))
+        XCTAssertTrue(filed.isEmpty)
+        XCTAssertTrue(repo.entries.isEmpty)
+        let some = await model.commitScans(Array(many.prefix(3)), to: .group(deck))
+        XCTAssertEqual(some.count, 3)
+    }
 }

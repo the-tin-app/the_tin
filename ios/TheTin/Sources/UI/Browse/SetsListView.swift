@@ -11,6 +11,10 @@ struct SetsListView: View {
     var goals: SetGoalsModel? = nil
 
     @State private var model = SetsListModel()
+    @State private var searchText = ""
+    private var shownSets: [SetRecord] {
+        searchText.trimmingCharacters(in: .whitespaces).isEmpty ? sets : SetNameSearch.matches(searchText, in: sets)
+    }
 
     // `.top`: a LazyVGrid row is as tall as its tallest cell, so a two-line set name used to make
     // its neighbours ragged. Reserving a blank second line on EVERY cell fixed the raggedness by
@@ -65,7 +69,7 @@ struct SetsListView: View {
         let ownedCounts = catalog.ownedCounts(entries: entries, store: store)
         ScrollView {
             LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(SetsListModel.sections(sets: sets, rawTotals: rawTotals, ownedCounts: ownedCounts, by: model.sort)) { section in
+                ForEach(SetsListModel.sections(sets: shownSets, rawTotals: rawTotals, ownedCounts: ownedCounts, by: model.sort)) { section in
                     Section {
                         ForEach(section.sets) { set in cell(set, ownedCounts: ownedCounts) }
                     } header: {
@@ -74,6 +78,10 @@ struct SetsListView: View {
                 }
             }
             .padding()
+        }
+        .searchable(text: $searchText, prompt: "Set name")
+        .overlay {
+            if shownSets.isEmpty, !sets.isEmpty { ContentUnavailableView.search(text: searchText) }
         }
         .navigationTitle("Sets")
         .navigationBarTitleDisplayMode(.inline)

@@ -20,6 +20,7 @@ struct BulkEditSheet: View {
     @State private var acquiredVia: AcquiredVia?
     @State private var priceText = ""
     @State private var priceIsLot = false
+    @State private var amountCurrency = MoneyContext.current.display
     @State private var condition: CardCondition?
     @State private var variant: CardVariant?
     @State private var forTrade: Bool?
@@ -49,9 +50,12 @@ struct BulkEditSheet: View {
                 Text("Blank fields are left as they are.")
             }
             Section {
-                TextField("Amount (USD)", text: $priceText)
+                TextField("Amount (\(amountCurrency.code))", text: $priceText)
                     .keyboardType(.decimalPad)
                     .focused($fieldFocused)
+                Picker("Amount in", selection: $amountCurrency) {
+                    ForEach(Currency.allCases) { Text($0.label).tag($0) }
+                }
                 // Segmented, and always visible rather than revealed by typing: which of the two a
                 // number means is the whole question, and finding out after the fact costs you the
                 // cost basis on every card in the selection.
@@ -146,6 +150,7 @@ struct BulkEditSheet: View {
                 ? nil : acquiredFrom.trimmingCharacters(in: .whitespaces),
             acquiredVia: acquiredVia,
             price: amount.map { priceIsLot ? .lot($0) : .each($0) },
+            currency: amountCurrency,
             condition: condition,
             variant: variant,
             forTrade: forTrade,
@@ -165,6 +170,10 @@ struct BulkEditSheet: View {
             parts.append("\(replaced) already \(replaced == 1 ? "has a value" : "have values") that will be replaced.")
         }
         if untagged > 0 { parts.append("\(untagged) \(untagged == 1 ? "loses" : "lose") a tag.") }
+        let kept = edit.keepsPrice(in: entries)
+        if kept > 0 {
+            parts.append("\(kept) \(kept == 1 ? "keeps its" : "keep their") price: \(kept == 1 ? "its" : "their") grading fee is in another currency.")
+        }
         if parts.count == 1 { parts.append("Nothing will be overwritten.") }
         return parts.joined(separator: " ")
     }

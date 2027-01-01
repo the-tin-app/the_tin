@@ -208,14 +208,16 @@ enum CopyTimeline {
 
 enum GradingTracker {
     /// The copy goes to a grader. Records the condition it left in, the fee, and the prediction.
+    /// The fee is in the copy's own currency; a copy with no amount yet takes `currency`.
     static func send(_ e: CollectionEntry, to grader: GradingCompany, fee: Double?, predicted: Grade?,
-                     at: Date = Date()) -> CollectionEntry {
+                     currency: Currency = .usd, at: Date = Date()) -> CollectionEntry {
         var out = e
         var ev = CopyHistory.newEvent(.sentForGrading, at: at)
         ev.grader = grader.rawValue
         ev.feeUsd = fee
         ev.predicted = predicted?.rawValue
         ev.condition = e.condition
+        if fee != nil, !e.hasTypedAmount { out.currency = currency.stored }
         out.events = (e.events ?? []) + [ev]
         return out
     }

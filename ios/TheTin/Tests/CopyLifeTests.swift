@@ -145,6 +145,17 @@ final class CopyLifeTests: XCTestCase {
         // A binder with nothing recorded yet starts at its front.
         XCTAssertEqual(BinderCheck.likelyFirstPage(scan: scan, place: place, entries: []), 0)
     }
+
+    /// A fee typed in euros on a copy with no price used to be saved as dollars.
+    func testAGradingFeeTakesTheCurrencyItWasTypedInUnlessTheCopyHasOne() {
+        var bare = entry("a"); bare.pricePaid = nil
+        let sent = GradingTracker.send(bare, to: .psa, fee: 25, predicted: nil, currency: .eur)
+        XCTAssertEqual(sent.currency, "EUR")
+        XCTAssertTrue(sent.hasTypedAmount)
+        var paid = entry("b"); paid.pricePaid = 10
+        XCTAssertNil(GradingTracker.send(paid, to: .psa, fee: 25, predicted: nil, currency: .eur).currency)
+        XCTAssertNil(GradingTracker.send(bare, to: .psa, fee: nil, predicted: nil, currency: .eur).currency)
+    }
 }
 
 @MainActor

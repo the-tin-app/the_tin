@@ -436,6 +436,8 @@ final class CollectionModel {
         /// delete — see `undoExpiry` below), and a view-owned timer would restart from full and
         /// promise time that isn't there. The deadline is the truth; the bar just reads it.
         var expiresAt: Date = .distantFuture
+        /// How long it was on offer for in all, so the bar knows what full is.
+        var window: Duration = ToastWindow.undo
     }
     private(set) var undoable: UndoableDelete?
 
@@ -448,11 +450,6 @@ final class CollectionModel {
     /// "policy belongs in the model where a test can reach it" lesson as the scanner's auto-pause.)
     private var undoExpiry: Task<Void, Never>?
 
-    /// How long an undo stays on offer.
-    static let undoWindow: Duration = .seconds(6)
-    /// The same window as a `TimeInterval`, for the toast's countdown bar. Derived, not a second
-    /// literal — two numbers that must agree eventually stop agreeing.
-    static var undoWindowSeconds: TimeInterval { TimeInterval(undoWindow.components.seconds) }
 
     func clearUndo() {
         undoExpiry?.cancel()
@@ -464,10 +461,13 @@ final class CollectionModel {
     private func offerUndo(_ offer: UndoableDelete) {
         undoExpiry?.cancel()
         var offer = offer
-        offer.expiresAt = Date().addingTimeInterval(Self.undoWindowSeconds)
+        let window = ToastWindow.undo(assisted: ToastWindow.isAssisted)
+        offer.window = window
+        offer.expiresAt = Date().addingTimeInterval(window.seconds)
         undoable = offer
+        SpokenAloud.say(SpokenAloud.undoOffer(offer.message))
         undoExpiry = Task { [weak self] in
-            try? await Task.sleep(for: Self.undoWindow)
+            try? await Task.sleep(for: window)
             // A cancelled sleep means a NEWER offer superseded this one (or someone took the
             // undo). Clearing here would wipe that newer offer — the exact bug this moved to fix.
             guard !Task.isCancelled else { return }
@@ -575,18 +575,20 @@ final class CollectionModel {
         await write("reorder the dividers") { try await repository.reorderGroups(orderedIds: ids) }
     }
 
+    /// A new card filed behind a divider that names a place goes there (opt-in per divider).
+    private func homePlace(behind groupId: String) -> PlaceRef? {
+        guard let placeId = groups.first(where: { $0.id == groupId })?.defaultPlaceId,
+              places.physical.contains(where: { $0.id == placeId }) else { return nil }
+        return PlaceRef(placeId: placeId)
+    }
+
     @discardableResult
     func saveEntry(_ entry: CollectionEntry) async -> Bool {
         var entry = entry
         let previous = allEntries.first { $0.id == entry.id }
         // Nothing is filed behind a smart divider; it picks its own members.
         if isSmart(entry.groupId) { entry.groupId = previous?.groupId ?? "" }
-        // A new card filed behind a divider that names a place goes there (opt-in per divider).
-        if previous == nil, entry.place == nil,
-           let placeId = groups.first(where: { $0.id == entry.groupId })?.defaultPlaceId,
-           places.physical.contains(where: { $0.id == placeId }) {
-            entry.place = PlaceRef(placeId: placeId)
-        }
+        if previous == nil, entry.place == nil { entry.place = homePlace(behind: entry.groupId) }
         // `allEntries`: a sold row edited from the Gone section is not in `entries`, and looking
         // there would send an existing id down the *add* path — minting a duplicate of a row that
         // already exists rather than updating it.
@@ -1088,7 +1090,11 @@ final class CollectionModel {
                     openedFrom: String? = nil, currency: Currency = .usd) async -> Bool {
         let groupId: String
         switch destination {
-        case .group(let id): groupId = id
+        // The rules every other way in follows: nothing is filed behind a smart divider, which
+        // picks its own members, and a deck box stops at 60.
+        case .group(let id):
+            guard deckFullMessage(adding: draft.qty, to: id) == nil else { return false }
+            groupId = isSmart(id) ? "" : id
         case .tin: groupId = ""
         case .newGroup(let name):
             let id = await createGroup(name: name)
@@ -1108,6 +1114,7 @@ final class CollectionModel {
         // `pricePaid` is in `currency` (a pull's share of a euro box is euros); dollars and a copy
         // with no amount write nothing.
         entry.currency = pricePaid == nil ? nil : currency.stored
+        entry.place = homePlace(behind: groupId)
         // Same merge rule as every other add path, but this one keeps its own error handling:
         // the review screen re-presents the failure and keeps the draft, so `write`'s global
         // alert would double up on it.
@@ -1122,6 +1129,9 @@ final class CollectionModel {
     /// A `.newGroup` destination is created ONCE and every draft lands in it; routing each draft
     /// through `commitScan` would mint a divider per card. Returns the ids actually filed, so the
     /// caller removes only those from the tray and a partial failure keeps the rest for a retry.
+    ///
+    /// A deck box without room for the whole tray takes none of it, as "Move to…" does. Asked once
+    /// for all of them, because `entries` may not have caught up between two writes.
     func commitScans(_ drafts: [ScanDraft], to destination: RouteDestination) async -> Set<String> {
         let resolved: RouteDestination
         if case .newGroup(let name) = destination {
@@ -1131,6 +1141,8 @@ final class CollectionModel {
         } else {
             resolved = destination
         }
+        if case .group(let id) = resolved,
+           deckFullMessage(adding: drafts.reduce(0) { $0 + $1.qty }, to: id) != nil { return [] }
         var filed = Set<String>()
         for draft in drafts {
             if await commitScan(draft, to: resolved) { filed.insert(draft.id) }
@@ -1566,6 +1578,7 @@ struct CollectionView: View {
     private var labelScannerCover: some View {
         NavigationStack {
             QRScannerView(onCode: handleScannedCode)
+                .replacedWhenCameraIsOff()
                 .ignoresSafeArea()
                 // CENTRED, not bottom-aligned. Against a live camera feed a small capsule at the
                 // bottom edge reads as chrome and is easy to miss entirely — on the iPad it was

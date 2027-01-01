@@ -67,7 +67,10 @@ final class CatalogUpdater {
     /// downgrade a richer catalog (empty price history, missing grade columns), so it's ignored
     /// while a healthy catalog is on disk. 2026-07-18: a NAS timeout during the nightly publish
     /// window let a background refresh replace average-v14 with casual-v14 exactly this way.
+    /// `onSize` is told how big the full catalog is just before it starts to download. Nothing is
+    /// said for a handful of nightly changes, which are too small to be worth a number.
     func ensureLatest(desiredTier: String = AppConfig.catalogTier,
+                      onSize: (@MainActor @Sendable (Int) -> Void)? = nil,
                       onProgress: (@MainActor @Sendable (Double) -> Void)? = nil) async throws -> CatalogUpdateOutcome {
         let manifest = try await remote.fetchManifest()
         if let state = installedState(), fm.fileExists(atPath: paths.databaseURL.path) {
@@ -103,6 +106,7 @@ final class CatalogUpdater {
             }
         }
 
+        await onSize?(manifest.sizeBytes)
         await onProgress?(0)
         let gz: Data
         if let onProgress {

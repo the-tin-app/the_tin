@@ -236,12 +236,14 @@ struct SendForGradingSheet: View {
     @State private var feeText = ""
     @State private var predicted: Grade? = nil
     @State private var at = Date()
+    /// The copy's own currency once it has an amount; else the display currency.
+    private var currency: Currency { entry.typingCurrency(display: MoneyContext.current.display) }
 
     var body: some View {
         Form {
             Picker("Grader", selection: $grader) { ForEach(GradingCompany.allCases) { Text($0.label).tag($0) } }
             DatePicker("Sent", selection: $at, displayedComponents: .date)
-            TextField("Fee (USD)", text: $feeText).keyboardType(.decimalPad)
+            TextField("Fee (\(currency.code))", text: $feeText).keyboardType(.decimalPad)
             Section {
                 Picker("Your guess", selection: $predicted) {
                     Text("No guess").tag(Grade?.none)
@@ -257,7 +259,7 @@ struct SendForGradingSheet: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Sent") {
                     let sent = GradingTracker.send(entry, to: grader, fee: EntryFormView.parseAmount(feeText),
-                                                   predicted: predicted, at: at)
+                                                   predicted: predicted, currency: currency, at: at)
                     Task { await app?.collection?.saveEntry(sent); dismiss() }
                 }
             }

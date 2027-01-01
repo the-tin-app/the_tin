@@ -7,6 +7,8 @@ struct CollectionEntryRow: View {
     let card: CardRecord?
     let entry: CollectionEntry
     var dividerName: String? = nil
+    /// "Evolving Skies · #189", on the lists where which printing of a name it is decides a trade.
+    var printing: String? = nil
     /// In the display currency (`CollectionModel.entryMoney`). For a copy in another language it
     /// is Cardmarket's all-languages euro price, and the row says so.
     let value: Money?
@@ -31,6 +33,7 @@ struct CollectionEntryRow: View {
                 CardImageView(card: card, quality: "low").frame(width: 44)
                 VStack(alignment: .leading) {
                     Text(card.name).lineLimit(2)
+                    if let printing { Text(printing).font(.caption).foregroundStyle(.secondary) }
                     Text(Self.details(entry))
                         .font(.caption).foregroundStyle(.secondary)
                     if let dividerName {

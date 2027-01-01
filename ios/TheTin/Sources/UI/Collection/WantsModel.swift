@@ -53,9 +53,9 @@ final class WantsModel {
 
     /// How long a removal stays on offer. Injected so a test need not sit through the real six
     /// seconds; production takes the tin's own window, so the two undo toasts agree.
-    private let undoWindow: Duration
+    private let undoWindow: Duration?
 
-    init(repo: WantsRepository, uid: String, undoWindow: Duration = CollectionModel.undoWindow) {
+    init(repo: WantsRepository, uid: String, undoWindow: Duration? = nil) {
         self.repo = repo; self.uid = uid
         self.undoWindow = undoWindow
         // While a write is queued, what the stream says is the past: the echo of an earlier save,
@@ -135,6 +135,8 @@ final class WantsModel {
         /// When this offer lapses — carried on the offer so the toast's countdown bar reads the
         /// truth even if SwiftUI rebuilds the toast mid-window (see `CollectionModel.UndoableDelete`).
         var expiresAt: Date = .distantFuture
+        /// How long it was on offer for in all, so the bar knows what full is.
+        var window: Duration = ToastWindow.undo
 
         /// Whether this needs a toast of its own while the tin's current offer is `other`. Not when
         /// it shares that one, nor once that one has gone: it was taken, or lapsed a moment ago.
@@ -190,10 +192,14 @@ final class WantsModel {
     private func offer(_ removal: UndoableRemoval) {
         undoExpiry?.cancel()
         var removal = removal
-        removal.expiresAt = Date().addingTimeInterval(undoWindow.seconds)
+        let window = undoWindow ?? ToastWindow.undo(assisted: ToastWindow.isAssisted)
+        removal.window = window
+        removal.expiresAt = Date().addingTimeInterval(window.seconds)
         undoable = removal
-        undoExpiry = Task { [weak self, undoWindow] in
-            try? await Task.sleep(for: undoWindow)
+        // One that goes with something put in the tin is said with it, as it's shown with it.
+        SpokenAloud.say(SpokenAloud.undoOffer(removal.message))
+        undoExpiry = Task { [weak self] in
+            try? await Task.sleep(for: window)
             // A cancelled sleep means a newer offer superseded this one (or it was taken).
             guard !Task.isCancelled else { return }
             self?.undoable = nil
@@ -244,7 +250,7 @@ final class WantsModel {
     }
 }
 
-private extension Duration {
+extension Duration {
     var seconds: TimeInterval {
         TimeInterval(components.seconds) + TimeInterval(components.attoseconds) / 1e18
     }

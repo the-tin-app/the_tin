@@ -88,8 +88,28 @@ struct SearchQuery: Equatable {
         guard let slash = value.firstIndex(of: "/") else { return nil }
         let localStr = value[..<slash]
         let totalStr = value[value.index(after: slash)...]
-        guard !localStr.isEmpty, localStr.allSatisfy(\.isNumber), let total = Int(totalStr) else { return nil }
-        return CardNumberFilter(local: normalizeNumber(String(localStr)), total: total)
+        // Letters then digits on both sides: "58/112", "TG12/TG30", "SV001/SV122", "GG44/GG70".
+        func isNumber(_ s: Substring) -> Bool {
+            let digits = s.drop(while: \.isLetter)
+            return !digits.isEmpty && digits.allSatisfy(\.isNumber)
+        }
+        guard isNumber(localStr), isNumber(totalStr) else { return nil }
+        // "TG30" counts the gallery, not the set its cards are filed in, so it can't narrow by the
+        // set's total the way "112" does. The letters on the number already say which cards.
+        return CardNumberFilter(local: normalizeNumber(String(localStr)), total: Int(totalStr))
+    }
+
+    /// "Charizard 4", "4 charizard", "umbreon swsh123": a name and the number beside it. Each way
+    /// to read the words as one number and the rest a name; empty unless there are two or more.
+    var namedNumbers: [(names: [String], number: String)] {
+        guard nameTokens.count > 1 else { return [] }
+        return nameTokens.indices.compactMap { i in
+            let t = nameTokens[i]
+            guard t.contains(where: \.isNumber), t.allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
+            var names = nameTokens
+            names.remove(at: i)
+            return (names, Self.normalizeNumber(t))
+        }
     }
 
     private static func parseHP(_ value: String) -> HPFilter? {

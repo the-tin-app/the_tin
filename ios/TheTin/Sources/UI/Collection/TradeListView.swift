@@ -29,9 +29,11 @@ struct TradeListView: View {
                 Section {
                     ForEach(model.tradeEntries) { entry in
                         NavigationLink(value: CardID(raw: entry.cardId, highlight: CardHighlight(entry: entry))) {
-                            CollectionEntryRow(card: try? store.card(id: entry.cardId),
+                            let card = try? store.card(id: entry.cardId)
+                            CollectionEntryRow(card: card,
                                                entry: entry,
                                                dividerName: dividerName(entry),
+                                               printing: card.map(store.setAndNumber),
                                                value: model.entryMoney(entry))
                         }
                         .swipeActions(edge: .trailing) {

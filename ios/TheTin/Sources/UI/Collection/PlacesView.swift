@@ -20,7 +20,7 @@ struct PlacesView: View {
             ForEach(places) { place in
                 NavigationLink {
                     if place.kind.hasPockets {
-                        BinderPagesView(model: model, store: store, wants: wants, binderId: place.id)
+                        PlaceScreen(model: model, store: store, wants: wants, placeId: place.id)
                     } else {
                         PlaceDetailView(model: model, store: store, placeId: place.id)
                     }

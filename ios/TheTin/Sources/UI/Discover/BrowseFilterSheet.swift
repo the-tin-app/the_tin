@@ -35,10 +35,10 @@ struct BrowseFilterSheet: View {
                 Section("Price (USD)") {
                     TextField("Min", text: $minText).keyboardType(.decimalPad)
                         .focused($focusedField, equals: .min)
-                        .onChange(of: minText) { criteria.minPrice = Double(minText) }
+                        .onChange(of: minText) { criteria.minPrice = AmountText.parse(minText, saved: criteria.minPrice) }
                     TextField("Max", text: $maxText).keyboardType(.decimalPad)
                         .focused($focusedField, equals: .max)
-                        .onChange(of: maxText) { criteria.maxPrice = Double(maxText) }
+                        .onChange(of: maxText) { criteria.maxPrice = AmountText.parse(maxText, saved: criteria.maxPrice) }
                 }
 
                 Section {
@@ -110,8 +110,8 @@ struct BrowseFilterSheet: View {
     /// Mirror the numeric price bounds back into the editable text fields (on open, and after a
     /// preset replaces `criteria` wholesale). Typing flows the other way via the fields' onChange.
     private func syncPriceText() {
-        minText = criteria.minPrice.map { String($0) } ?? ""
-        maxText = criteria.maxPrice.map { String($0) } ?? ""
+        minText = AmountText.field(criteria.minPrice)
+        maxText = AmountText.field(criteria.maxPrice)
     }
 
     /// A section of tap-to-toggle rows backed by a `Set<String>` binding (checkmark = selected).

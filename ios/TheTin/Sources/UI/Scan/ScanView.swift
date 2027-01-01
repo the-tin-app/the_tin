@@ -17,6 +17,9 @@ struct ScanView: View {
     var onLookUp: ((String) -> Void)? = nil
     /// Collapsed by default — mode and condition are set once per stack, not per card.
     @State private var showingSettings = false
+    /// Set when the camera was refused. The notice takes the viewfinder's place and its controls go,
+    /// but the tray stays: cards already staged still need their way to review.
+    @State private var cameraOff = CameraAccess.current
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// What the tin already knows about the card that just landed in the tray — the "do I need
@@ -30,6 +33,7 @@ struct ScanView: View {
     var body: some View {
         ZStack {
             CameraPreview(session: source.session).ignoresSafeArea()
+                .opacity(cameraOff == nil ? 1 : 0)
             // Visual guide only — the pipeline analyzes the matching central window defined by
             // ScanGuide.cropRect (single source of truth for "what the scanner looks at").
             //
@@ -51,61 +55,17 @@ struct ScanView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)   // centred in the preview
             }
             .allowsHitTesting(false)
+            .opacity(cameraOff == nil ? 1 : 0)
+            if let cameraOff { CameraOffNotice(why: cameraOff) }
             VStack {
-                HStack(alignment: .top) {
-                    // Every control behind this chip is a staging setting, and a borrowed
-                    // viewfinder stages nothing — leaving it would be a disclosure button that
-                    // expands to an empty box. Reset stays: it's the escape hatch either way.
-                    if onLookUp == nil { settingsControl }
-                    Spacer()
-                    // Escape hatch: clears the scanner to a clean slate (votes, lock, chooser, and
-                    // any rejected-card suppression). Does NOT drop staged cards. Available in every
-                    // state, including while a chooser is frozen.
-                    Button { Task { await model.reset() } } label: {
-                        Label("Reset", systemImage: "arrow.clockwise")
-                            .font(.footnote.weight(.medium)).foregroundStyle(.primary)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Clears the current scan and looks again")
-                }
+                if cameraOff == nil { topControls }
                 // Taught here rather than in review: by the time the numbers are missing, it is
                 // too late to have held the phone differently. Add mode only — look-up stages
                 // nothing, so there would be no measurement to explain.
-                if onLookUp == nil, !model.isLookingUp { TipView(CenteringScanTip()) }
+                if cameraOff == nil, onLookUp == nil, !model.isLookingUp { TipView(CenteringScanTip()) }
                 Spacer()
                 VStack(spacing: 8) {
-                    // Lock-streak progress, not `coverage` — coverage was a flat 1.0 on every heavy
-                    // frame that never reset, so this ring snapped full on the first frame and then
-                    // meant nothing. It now fills once per confirming frame and empties when the
-                    // card leaves, which on a slow device is the difference between "it's working"
-                    // and "it's stuck".
-                    ConfidenceRing(value: model.lockProgress)
-                    // Always says something, and while frames are being examined it says WHAT.
-                    //
-                    // This used to hide the idle line, on the reasoning that "Frame the card
-                    // inside the box" only repeats what the frame rectangle shows. True on a
-                    // phone, where recognition is near-instant. On an iPad an A10 grinds through
-                    // ORB matching far slower, so the viewfinder went completely silent for
-                    // seconds at a time and read as a dead scanner — it was working the whole
-                    // while (2026-07-27). Silence is indistinguishable from failure, and the user
-                    // pays for the ambiguity by giving up.
-                    HStack(spacing: 8) {
-                        if model.isExamining && model.ambiguous.isEmpty {
-                            // Turns only while frames actually arrive, so it is evidence of work
-                            // rather than decoration that spins whether or not anything happens.
-                            ProgressView().controlSize(.small)
-                        }
-                        Text(model.activityText).font(.headline)
-                    }
-                    .padding(8)
-                    // Amber while a chooser is frozen ("Scanning paused"), material otherwise.
-                    .background(model.ambiguous.isEmpty ? AnyShapeStyle(.ultraThinMaterial)
-                                                        : AnyShapeStyle(Color.orange.opacity(0.9)),
-                                in: Capsule())
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2),
-                               value: model.activityText)
+                    if cameraOff == nil { viewfinderStatus }
                     if model.ambiguous.isEmpty {
                         // In look-up mode the tray is noise until something is actually staged —
                         // but staged cards from an earlier session still need their way back.
@@ -144,10 +104,69 @@ struct ScanView: View {
             onLookUp(id)
             Task { await model.clearLookedUpCard() }
         }
+        .onChange(of: model.ambiguous.count) { _, count in
+            if count > 0 { SpokenAloud.say("Scanning paused. Pick your card from \(count) choices.") }
+        }
+        .tracksCameraAccess($cameraOff)
         .task {
             model.forcesLookUp = onLookUp != nil
             await model.run(source: source)
         }
+    }
+
+    private var topControls: some View {
+        HStack(alignment: .top) {
+            // Every control behind this chip is a staging setting, and a borrowed
+            // viewfinder stages nothing — leaving it would be a disclosure button that
+            // expands to an empty box. Reset stays: it's the escape hatch either way.
+            if onLookUp == nil { settingsControl }
+            Spacer()
+            // Escape hatch: clears the scanner to a clean slate (votes, lock, chooser, and
+            // any rejected-card suppression). Does NOT drop staged cards. Available in every
+            // state, including while a chooser is frozen.
+            Button { Task { await model.reset() } } label: {
+                Label("Reset", systemImage: "arrow.clockwise")
+                    .font(.footnote.weight(.medium)).foregroundStyle(.primary)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Clears the current scan and looks again")
+        }
+    }
+
+    /// The ring and the line under it: whether the scanner has a card, and what it is doing.
+    @ViewBuilder private var viewfinderStatus: some View {
+        // Lock-streak progress, not `coverage` — coverage was a flat 1.0 on every heavy
+        // frame that never reset, so this ring snapped full on the first frame and then
+        // meant nothing. It now fills once per confirming frame and empties when the
+        // card leaves, which on a slow device is the difference between "it's working"
+        // and "it's stuck".
+        ConfidenceRing(value: model.lockProgress)
+        // Always says something, and while frames are being examined it says WHAT.
+        //
+        // This used to hide the idle line, on the reasoning that "Frame the card
+        // inside the box" only repeats what the frame rectangle shows. True on a
+        // phone, where recognition is near-instant. On an iPad an A10 grinds through
+        // ORB matching far slower, so the viewfinder went completely silent for
+        // seconds at a time and read as a dead scanner — it was working the whole
+        // while (2026-07-27). Silence is indistinguishable from failure, and the user
+        // pays for the ambiguity by giving up.
+        HStack(spacing: 8) {
+            if model.isExamining && model.ambiguous.isEmpty {
+                // Turns only while frames actually arrive, so it is evidence of work
+                // rather than decoration that spins whether or not anything happens.
+                ProgressView().controlSize(.small)
+            }
+            Text(model.activityText).font(.headline)
+        }
+        .padding(8)
+        // Amber while a chooser is frozen ("Scanning paused"), material otherwise.
+        .background(model.ambiguous.isEmpty ? AnyShapeStyle(.ultraThinMaterial)
+                                            : AnyShapeStyle(Color.orange.opacity(0.9)),
+                    in: Capsule())
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2),
+                   value: model.activityText)
     }
 
     /// Both scanner settings behind one chip: "Add · MP", or just "Look up".

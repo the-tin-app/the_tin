@@ -109,4 +109,22 @@ final class CatalogSearchTests: XCTestCase {
                        [FixtureCatalog.knownCardId])
         XCTAssertEqual(try store.search(SearchQuery.parse("umbreon 25/\(FixtureCatalog.knownTotal)")).count, 0)
     }
+
+    func testLetteredNumberFindsTheCard() throws {
+        XCTAssertEqual(try store.search(.parse("TG20/TG30")).map(\.id), ["swsh7-TG20"])
+        XCTAssertEqual(try store.search(.parse("charizard TG20")).first?.id, "swsh7-TG20")
+    }
+
+    func testANameAndNumberPutsThatCardFirst() throws {
+        XCTAssertEqual(try store.search(.parse("pikachu 25")).first?.name, "Pikachu")
+        XCTAssertEqual(Set(try store.search(.parse("pikachu 25")).prefix(2).map(\.id)), ["sv1-25", "svp-025"])
+        XCTAssertEqual(try store.search(.parse("umbreon 94")).first?.id, "swsh7-94")
+    }
+
+    func testSetsAreFoundByName() throws {
+        XCTAssertEqual(try store.sets(named: .parse("evolving")).map(\.id), ["swsh7"])
+        XCTAssertEqual(SetNameSearch.matches("skies evol", in: try store.sets()).map(\.id), ["swsh7"])
+        XCTAssertEqual(SetNameSearch.matches("scarlet violet", in: try store.sets()).map(\.id), ["sv1"])
+        XCTAssertTrue(SetNameSearch.matches("  ", in: try store.sets()).isEmpty)
+    }
 }

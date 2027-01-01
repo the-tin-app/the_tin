@@ -7,7 +7,7 @@ import Gzip
 ///
 /// The payload carries **the cards and nothing else**: id, name and set name (so the page is
 /// readable by someone who doesn't have the app), plus a target price or priority for wants, and
-/// a quantity and condition for trades, and a quantity and card number for a deck. A deck also
+/// a quantity and condition or grade for trades, and a quantity and card number for a deck. A deck also
 /// carries the name its owner gave it, the only typed text a link holds. It carries **no** user id, device id, install id, account,
 /// handle, contact line, timestamp, location, or collection total. Two people hunting the same
 /// twenty cards produce byte-identical links. There is nothing in one that points at you.
@@ -58,9 +58,9 @@ enum ShareList {
         var p: String?
         /// Trade: how many you'll part with. Deck: how many the deck runs. Want: unused.
         var q: Int?
-        /// Trade, collection: condition ("NM"). Want: unused.
+        /// Trade, collection: condition ("NM"). A graded copy up for trade carries `g` instead. Want: unused.
         var d: String?
-        /// Collection: grade with its grader ("PSA 9", "TAG Pristine 10"), for graded copies. Otherwise unused.
+        /// Trade, collection: grade with its grader ("PSA 9", "TAG Pristine 10"), for graded copies. Otherwise unused.
         var g: String? = nil
         /// Collection: the divider's name, so the page can group by it. Otherwise unused.
         var b: String? = nil

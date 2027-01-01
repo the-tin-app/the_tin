@@ -8,13 +8,7 @@ struct RootView: View {
         case .launching:
             TinLoadingView(label: "Starting…")
         case .downloadingCatalog:
-            VStack(spacing: 12) {
-                TinLoadingView()
-                Text("Downloading card catalog…").font(.headline)
-                Text("One-time download — after this, browse and search work fully offline.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).padding(.horizontal)
-            }
+            FirstDownloadView(download: model.firstDownload)
         case .failed(let message):
             ContentUnavailableView {
                 Label("Something went wrong", systemImage: "exclamationmark.triangle")
@@ -36,6 +30,35 @@ struct RootView: View {
                         RefreshHaptic.forResult(result, isOffline: model.network.isOffline)?.play()
                     }
             }
+        }
+    }
+}
+
+/// The first launch, while the card catalog comes down: how big it is, how far along, and why.
+private struct FirstDownloadView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Nil for the moment before the server has said how big it is.
+    let download: FirstDownload?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            TinLoadingView()
+            Text("Downloading card catalog…").font(.headline)
+            if let download {
+                VStack(spacing: 6) {
+                    ProgressView(value: download.fraction)
+                        .animation(reduceMotion ? nil : .linear(duration: 0.2), value: download.fraction)
+                        .frame(maxWidth: 260)
+                    Text(download.summary)
+                        .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Download progress")
+                .accessibilityValue(download.summary)
+            }
+            Text("You only do this once. After it, browsing and search work offline.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).padding(.horizontal)
         }
     }
 }
@@ -125,7 +148,8 @@ private struct MainTabView: View {
             NavigationStack {
                 Group {
                     if let searchModel {
-                        SearchView(model: searchModel, store: store, collection: collection, wants: wants)
+                        SearchView(model: searchModel, store: store, collection: collection, wants: wants,
+                                   goals: model.setGoals)
                     } else {
                         TinLoadingView()
                     }
@@ -347,7 +371,9 @@ private struct MainTabView: View {
         selection = .tin
         switch route {
         case .trade: tinPath.append(TradeRoute())
-        case .wishlist: tinPath.append(WantedRoute())
+        // The card just hearted is a single. The list opens on the last segment used, or Sets, where
+        // it looked as if it had vanished.
+        case .wishlist: tinPath.append(WantedRoute(scope: .singles))
         case .divider(let id) where id.isEmpty: tinPath.append(TinAllCardsRoute())
         case .divider(let id): tinPath.append(id)
         }
@@ -626,21 +652,22 @@ private struct UndoOffer: Equatable {
     let id: UUID
     let message: String
     let expiresAt: Date
+    let window: Duration
 }
 
 private extension CollectionModel.UndoableDelete {
     /// `removal`: a wishlist removal made in the same go, undone with this.
     func offer(with removal: WantsModel.UndoableRemoval?) -> UndoOffer {
         UndoOffer(id: id, message: ([message] + (removal.map { [$0.message] } ?? [])).joined(separator: ". "),
-                  expiresAt: expiresAt)
+                  expiresAt: expiresAt, window: window)
     }
 }
 
 private extension WantsModel.UndoableRemoval {
-    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt) }
+    var offer: UndoOffer { UndoOffer(id: id, message: message, expiresAt: expiresAt, window: window) }
 }
 
-/// Six seconds to change your mind. Same material vocabulary as `UpdateToast` so the bottom of
+/// Six seconds to change your mind (`ToastWindow`). Same material vocabulary as `UpdateToast` so the bottom of
 /// the screen has one voice; auto-dismisses, because an undo you have to dismiss is a dialog.
 private struct UndoToast: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -649,7 +676,7 @@ private struct UndoToast: View {
 
     /// Share of the undo window still left, 1 → 0.
     private func remaining(at now: Date) -> CGFloat {
-        let left = undoable.expiresAt.timeIntervalSince(now) / CollectionModel.undoWindowSeconds
+        let left = undoable.expiresAt.timeIntervalSince(now) / undoable.window.seconds
         return CGFloat(min(1, max(0, left)))
     }
 

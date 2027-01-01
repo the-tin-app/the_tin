@@ -26,6 +26,8 @@ struct BulkEdit: Equatable {
     var acquiredFrom: String?
     var acquiredVia: AcquiredVia?
     var price: Price?
+    /// What `price` was typed in.
+    var currency: Currency = .usd
     var condition: CardCondition?
     /// Only ever one of the four finishes. A catalog print run ("Cosmos Holo") names one specific
     /// card's printing, so offering it across a mixed selection would mis-value every other card in
@@ -71,9 +73,25 @@ struct BulkEdit: Equatable {
                 let going = Set(removeTags.map(CardTags.key))
                 out[i].tags = CardTags.make(out[i].tagNames.filter { !going.contains(CardTags.key($0)) } + addTags)
             }
-            if let share = shares?[i] { out[i].pricePaid = share }
+            if let share = shares?[i] {
+                out[i].pricePaid = share
+                // Dollars are never written, so a dollar price leaves a dollar copy's bytes alone.
+                out[i].currency = currency.stored
+            }
         }
         return fold(out)
+    }
+
+    /// Whether this edit's price can go on a copy. A record holds ONE currency for all its amounts,
+    /// so a copy whose grading fee is in euros can't take a price in dollars: the fee would turn
+    /// into dollars with it. Such a copy keeps its price, and the sheet says so.
+    func takesPrice(_ e: CollectionEntry) -> Bool {
+        !e.hasAmountBesidesPrice || e.currencyValue == currency
+    }
+
+    /// Copies that keep the price they have because of `takesPrice`.
+    func keepsPrice(in entries: [CollectionEntry]) -> Int {
+        price == nil ? 0 : entries.filter { !$0.isSold && !takesPrice($0) }.count
     }
 
     /// How many of these rows already hold a value in a field this edit writes — the number the
@@ -97,7 +115,7 @@ struct BulkEdit: Equatable {
         if acquiredAt != nil, e.acquiredAt != nil { return true }
         if let acquiredFrom, !acquiredFrom.isEmpty, !(e.acquiredFrom ?? "").isEmpty { return true }
         if acquiredVia != nil, e.acquiredViaValue != nil { return true }
-        if price != nil, e.pricePaid != nil { return true }
+        if price != nil, e.pricePaid != nil, takesPrice(e) { return true }
         // Mirrors `apply`: a slab's condition is never written, so it is never overwritten either.
         if condition != nil, e.grade == nil, e.conditionValue != nil { return true }
         if variant != nil, e.variantValue != nil { return true }
@@ -109,13 +127,15 @@ struct BulkEdit: Equatable {
     /// price. Values are totals for that row's quantity, which is how the field is stored.
     private func priceShares(for entries: [CollectionEntry]) -> [Int: Double]? {
         guard let price else { return nil }
+        // Only the copies that take it, so a lot's shares still add up to what was typed.
+        let taking = entries.indices.filter { takesPrice(entries[$0]) }
         switch price {
         case .each(let amount):
             return Dictionary(uniqueKeysWithValues:
-                entries.indices.map { ($0, amount * Double(Self.units(entries[$0]))) })
+                taking.map { ($0, amount * Double(Self.units(entries[$0]))) })
         case .lot(let total):
             let cents = Int((total * 100).rounded())
-            let allUnits = entries.reduce(0) { $0 + Self.units($1) }
+            let allUnits = taking.reduce(0) { $0 + Self.units(entries[$1]) }
             guard allUnits > 0 else { return nil }
             // Allocated on a running total in integer cents: each row takes the difference between
             // two floors, so the shares sum to EXACTLY the lot price. Rounding each row's own
@@ -123,7 +143,7 @@ struct BulkEdit: Equatable {
             // cost basis that doesn't add up to what you actually paid is worse than no basis.
             var out: [Int: Double] = [:]
             var seenUnits = 0, allocated = 0
-            for i in entries.indices {
+            for i in taking {
                 seenUnits += Self.units(entries[i])
                 let upTo = cents * seenUnits / allUnits
                 out[i] = Double(upTo - allocated) / 100

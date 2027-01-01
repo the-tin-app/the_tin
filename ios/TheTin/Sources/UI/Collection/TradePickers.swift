@@ -60,10 +60,12 @@ struct TradeOwnedPicker: View {
                 taps += 1
                 add(entry)
             } label: {
+                let card = try? store.card(id: entry.cardId)
                 HStack(spacing: 8) {
-                    CollectionEntryRow(card: try? store.card(id: entry.cardId),
+                    CollectionEntryRow(card: card,
                                        entry: entry,
                                        dividerName: dividerName(entry),
+                                       printing: card.map(store.setAndNumber),
                                        value: model.entryMoney(entry))
                     OnTableBadge(copies: onTable[entry.id], limit: entry.qty)
                 }

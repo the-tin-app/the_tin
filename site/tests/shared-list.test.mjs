@@ -49,6 +49,11 @@ const tradeHTML = renderListHTML({
 });
 assert.ok(tradeHTML.includes("1 card up for trade"), "trade headline, singular");
 assert.ok(tradeHTML.includes("×3") && tradeHTML.includes("NM"), "quantity and condition shown");
+const slabHTML = renderListHTML({
+  payload: { v: 1, k: "trade", i: [{ c: "base1-4", n: "Charizard", s: "Base Set", q: 1, g: "PSA 9" }] },
+  origin,
+});
+assert.ok(slabHTML.includes("PSA 9"), "a slab up for trade shows its grade");
 
 // A card with no name still renders (falls back to the id) rather than printing "undefined"
 const bareHTML = renderListHTML({ payload: { v: 1, k: "want", i: [{ c: "sv1-25" }] }, origin });

@@ -13,7 +13,7 @@ struct ShowModeView: View {
     @State private var seller = ""
     @State private var excluded: Set<String> = []
     @State private var buying = false
-    @State private var records: [String: PriceRecord] = [:]
+    @State private var tables = TradePrices()
 
     private var lines: [ScanDraft] { staging.drafts.filter { !excluded.contains($0.id) } }
     private var budget: Double? { EntryFormView.parseAmount(budgetText) }
@@ -38,7 +38,7 @@ struct ShowModeView: View {
                         .foregroundStyle(left >= 0 ? Color.primary : Color.statusNegative)
                 }
                 if totals.unpriced > 0 {
-                    Text("\(totals.unpriced) card\(totals.unpriced == 1 ? "" : "s") without a market price — not counted.")
+                    Text("\(totals.unpriced) card\(totals.unpriced == 1 ? "" : "s") without a price for \(totals.unpriced == 1 ? "its" : "their") condition — not counted.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -83,15 +83,15 @@ struct ShowModeView: View {
         .task(id: staging.drafts.map(\.cardId)) { loadMarkets() }
     }
 
-    /// One card's market in the display currency. English: the raw market (Cardmarket's own in
-    /// euros), else the scan's snapshot. Another language: Cardmarket's all-languages euro price —
-    /// never the English printing's dollar price. nil when it can't be brought into the display
-    /// currency (a euro price with no rate yet, in dollars): unpriced, "—", not counted.
+    /// One card's market in the display currency, at the condition and printing set on it in the
+    /// tray, read the same way the trade table reads it. An LP card used to be offered a share of
+    /// the Near Mint price. Another language: Cardmarket's all-languages euro price, never the
+    /// English printing's dollar price. nil when the catalog has no price for that condition, or it
+    /// can't be brought into the display currency: "—", not counted.
     private func marketMoney(_ d: ScanDraft) -> Money? {
-        let ctx = MoneyContext.current
-        let p = records[d.cardId]
-        guard d.languageValue == .en else { return ctx.eur(p?.rawEur) }
-        return ctx.market(p) ?? ctx.usd(d.priceUsdSnapshot)
+        var tables = tables
+        tables.ctx = MoneyContext.current
+        return tables.market(d)
     }
     private func market(_ d: ScanDraft) -> Double? { marketMoney(d)?.only(MoneyContext.current.display) }
     /// Any figure on the screen converted at the rate.
@@ -104,7 +104,7 @@ struct ShowModeView: View {
 
     private func loadMarkets() {
         let ids = Array(Set(staging.drafts.map(\.cardId)))
-        records = (try? store.prices(cardIds: ids)) ?? [:]
+        tables = TradePrices.load(cardIds: ids, from: store)
     }
 
     private func buy() {

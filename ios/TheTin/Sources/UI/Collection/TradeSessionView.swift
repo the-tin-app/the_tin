@@ -143,6 +143,9 @@ struct TradeSessionView: View {
                 // The denominator, said out loud. A bare percentage across a table starts
                 // arguments about what it was a percentage OF.
                 if balance.favored != .even {
+                    // The same gap in money: "add $14 and it's even" is how it gets settled.
+                    Text("\(currency(balance.gap)) in \(balance.favored == .you ? "your" : "their") favor")
+                        .font(.subheadline.weight(.semibold)).monospacedDigit()
                     Text("Measured against the larger side, \(currency(max(balance.yourGive, balance.theirGive))).")
                         .font(.caption).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -190,10 +193,14 @@ struct TradeSessionView: View {
     /// "What would 95% look like?" — the question you cannot do in your head with fourteen cards
     /// on the table, and the reason someone opens a shared list in the app rather than reading it.
     @ViewBuilder private func offersSection(_ session: TradeSession) -> some View {
+        // In the balance's currency and by the balance's rule, like every figure on this screen: a
+        // card the balance wouldn't count can't be part of an offer either.
+        let tables = TradePrices(prices: model.prices, variantsByCard: model.variantsByCard,
+                                 conditionsByCard: model.conditionsByCard, matrixByCard: model.matrixByCard,
+                                 gradedByPrintingByCard: model.gradedByPrintingByCard, ctx: session.pricing.ctx)
         let candidates = model.tradeEntries.map {
-            // In the balance's currency, like every figure on this screen.
             TradeOfferBuilder.Candidate(entryId: $0.id,
-                                        value: model.entryMoney($0)?.only(session.pricing.ctx.display) ?? 0)
+                                        value: tables.exactMoney($0)?.only(tables.ctx.display) ?? 0)
         }
         // A suggestion naming exactly what's already up is not an offer, it's a no-op row that
         // reads as a choice. Drop it — the section is about changing the pile, not restating it.
@@ -316,7 +323,10 @@ struct TradeSessionView: View {
                                 .accessibilityLabel("On your wishlist")
                         }
                     }
-                    if mine { Text(subtitle(line)).font(.caption).foregroundStyle(.secondary) }
+                    if let card { Text(store.setAndNumber(card)).font(.caption).foregroundStyle(.secondary) }
+                    if mine || line.entry.gradeValue != nil {
+                        Text(subtitle(line)).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
@@ -335,11 +345,14 @@ struct TradeSessionView: View {
                 .fixedSize(horizontal: true, vertical: false)
             }
             if !mine {
-                Picker("Condition", selection: conditionBinding(session, line: line)) {
-                    ForEach(CardCondition.allCases) { Text($0.rawValue).tag($0) }
+                // A slab from their shared list: its grade is its condition.
+                if line.entry.gradeValue == nil {
+                    Picker("Condition", selection: conditionBinding(session, line: line)) {
+                        ForEach(CardCondition.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
                 // A MENU, not segments. Four printings including "Reverse Holo" cannot share a
                 // row on an iPhone, and crowding this row is what put `DMG` on top of `×1`.
                 Picker("Printing", selection: variantBinding(session, line: line)) {
@@ -354,7 +367,9 @@ struct TradeSessionView: View {
     private func subtitle(_ line: TradeLine) -> String {
         var parts: [String] = []
         if let v = line.entry.variantValue { parts.append(v.label) }
-        if let c = line.entry.condition { parts.append(c) }
+        // The slab's own words, not "NM": a graded row can still carry the condition it was sent in.
+        if let g = ShareItems.gradeText(line.entry) { parts.append(g) }
+        else if let c = line.entry.condition { parts.append(c) }
         if line.entry.qty > line.copies { parts.append("of \(line.entry.qty) owned") }
         return parts.joined(separator: " · ")
     }

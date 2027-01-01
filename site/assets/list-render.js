@@ -15,7 +15,7 @@ export function money(n) {
   return `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** One row. Wants show a target price; trades show quantity and condition; a deck shows how many
+/** One row. Wants show a target price; trades show quantity and condition or grade; a deck shows how many
  *  copies it runs and which print; a collection shows quantity, condition and grade — and never a
  *  price (see renderCollection). */
 export function renderItem(item, kind) {
@@ -32,7 +32,8 @@ export function renderItem(item, kind) {
     else if (item.d) meta.push(esc(String(item.d).toUpperCase()));
   } else if (kind === "trade") {
     if (item.q > 1) meta.push(`×${esc(item.q)}`);
-    if (item.d) meta.push(esc(item.d));
+    if (item.g) meta.push(esc(item.g));
+    else if (item.d) meta.push(esc(item.d));
   } else {
     if (item.p) meta.push(`<span class="pri ${esc(item.p)}">${esc(item.p)}</span>`);
     if (typeof item.t === "number") meta.push(`target ${esc(money(item.t))}`);

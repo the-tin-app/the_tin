@@ -70,7 +70,7 @@ struct DividerSettingsSheet: View {
             populated = true
             name = group?.name ?? ""
             rule = group?.rule ?? DividerRule()
-            minValueText = rule.minValueUsd.map { String($0) } ?? ""
+            minValueText = AmountText.field(rule.minValueUsd)
             defaultPlaceId = group?.defaultPlaceId ?? ""
             // As the tin spells it now, so the picker shows it ticked.
             tag = group?.ruleTag.map { saved in
@@ -81,7 +81,7 @@ struct DividerSettingsSheet: View {
 
     private var built: DividerRule {
         var r = rule
-        r.minValueUsd = EntryFormView.parseAmount(minValueText)
+        r.minValueUsd = AmountText.parse(minValueText, saved: group?.rule?.minValueUsd)
         return r
     }
 

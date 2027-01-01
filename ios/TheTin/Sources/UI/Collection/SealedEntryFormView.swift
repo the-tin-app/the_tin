@@ -94,7 +94,7 @@ struct SealedEntryFormView: View {
     private func populate() {
         if let existing {
             qty = existing.qty
-            pricePaidText = existing.pricePaid.map { String($0) } ?? ""
+            pricePaidText = AmountText.field(existing.pricePaid)
             amountCurrency = existing.pricePaid != nil || existing.soldFor != nil
                 ? existing.currencyValue : MoneyContext.current.display
             acquiredVia = existing.acquiredViaValue
@@ -113,9 +113,7 @@ struct SealedEntryFormView: View {
                 id: existing?.id ?? UUID().uuidString,
                 productId: product.tcgplayerId,
                 qty: qty,
-                // `EntryFormView.parseAmount`, not a second parser: it already handles the
-                // locale trap where "1.234,56" would otherwise be silently dropped.
-                pricePaid: EntryFormView.parseAmount(pricePaidText),
+                pricePaid: AmountText.parse(pricePaidText, saved: existing?.pricePaid),
                 acquiredAt: hasAcquiredDate ? acquiredAt : nil,
                 acquiredFrom: acquiredFrom.isEmpty ? nil : acquiredFrom,
                 acquiredVia: acquiredVia?.rawValue,

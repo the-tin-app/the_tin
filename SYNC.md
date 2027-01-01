@@ -274,7 +274,9 @@ Firebase). Quotas: segment 512 KiB, snapshot 4 MiB, space 32 MiB / 500 objects; 
   can't decode keeps the local copy instead of dropping the card.
 - `SyncService.swift` — enable / join / turn off / delete, 30 s debounce after edits, a run on
   foreground, root key in a **synchronizable** Keychain item (iCloud Keychain carries it between
-  Apple devices). 22 iOS tests, including two real repository-backed tins converging.
+  Apple devices). "Turn Off on This Device" leaves that item alone, because deleting it would delete
+  it on every device; it writes a marker file beside the sync state instead. Only "Delete Synced
+  Data" removes the key. 22 iOS tests, including two real repository-backed tins converging.
 
 Photos are not synced (decided above). The iCloud backup keeps running unchanged alongside.
 

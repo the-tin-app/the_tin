@@ -423,7 +423,11 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     var isForTrade: Bool { forTrade == true }
 
     /// Whether any amount is typed on this copy — the ones `currency` describes.
-    var hasTypedAmount: Bool { pricePaid != nil || gradingFeeUsd != nil || soldFor != nil }
+    var hasTypedAmount: Bool { pricePaid != nil || hasAmountBesidesPrice }
+    /// A grading fee (paid, or typed when it was sent and not yet on the copy) or a sale amount.
+    var hasAmountBesidesPrice: Bool {
+        gradingFeeUsd != nil || soldFor != nil || (events ?? []).contains { $0.feeUsd != nil }
+    }
 
     /// The currency a new amount on this copy is typed in: the copy's own once it has one (a
     /// record holds one currency for all its amounts), else the display currency.

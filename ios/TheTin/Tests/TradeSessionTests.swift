@@ -306,4 +306,44 @@ final class TradeSessionTests: XCTestCase {
         XCTAssertTrue(s.yours.copiesByEntryId.isEmpty)
         XCTAssertTrue(s.theirs.copiesByCardId.isEmpty)
     }
+
+    // MARK: A price for exactly this copy
+
+    /// An LP card the catalog prices only as Near Mint used to add its Near Mint price to the
+    /// total, under a line that said it had no price.
+    func testACardWithoutAPriceForItsConditionIsLeftOutOfTheTotal() {
+        let s = TradeSession(store: store)
+        var played = owned("e1")
+        played.condition = "LP"
+        s.offer(played)
+        s.offer(owned("e2"))
+        XCTAssertNil(s.pricing.lineValue(s.yours.lines[0]))
+        XCTAssertEqual(s.yourValue.total, 92.5, accuracy: 0.001)
+        XCTAssertEqual(s.yourValue.pricedCards, 1)
+        XCTAssertEqual(s.unpriced.unpriced, 1)
+        XCTAssertEqual(s.balance.gap, 92.5, accuracy: 0.001)
+    }
+
+    func testShowModeOffersNothingForAConditionWithNoPrice() throws {
+        let prices = TradePrices(prices: try store.prices(cardIds: [ray]))
+        func draft(_ c: CardCondition) -> ScanDraft {
+            ScanDraft(id: "d", cardId: ray, variant: .regular, condition: c, qty: 1, addedAt: Date(),
+                      priceUsdSnapshot: 92.5)
+        }
+        XCTAssertEqual(try XCTUnwrap(prices.market(draft(.nm))?.only(Currency.usd)), 92.5, accuracy: 0.001)
+        XCTAssertNil(prices.market(draft(.lp)))
+    }
+
+    // MARK: Slabs from a shared list
+
+    func testASharedSlabArrivesAsASlab() throws {
+        let s = TradeSession(store: store)
+        s.seedTheirSide(from: ShareList.Payload(k: .trade, i: [
+            ShareList.Item(c: ray, q: 1, g: "PSA 10"), ShareList.Item(c: ray, q: 1, d: "NM")]))
+        XCTAssertEqual(s.theirs.lines.count, 2)
+        let slab = try XCTUnwrap(s.theirs.lines.first { $0.valued.gradeValue != nil })
+        XCTAssertEqual(slab.valued.grade, "psa10")
+        XCTAssertEqual(slab.valued.grader, "psa")
+        XCTAssertNil(slab.valued.condition)
+    }
 }

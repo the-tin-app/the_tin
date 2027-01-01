@@ -49,6 +49,11 @@ final class CatalogStore {
         }
     }
 
+    /// "Evolving Skies · #189": which printing of a name this is, in one line.
+    func setAndNumber(_ card: CardRecord) -> String {
+        [(try? set(id: card.setId))?.name, "#\(card.number)"].compactMap { $0 }.joined(separator: " · ")
+    }
+
     func set(id: String) throws -> SetRecord? {
         try dbQueue.read { db in
             try Row.fetchOne(db, sql: "SELECT * FROM set_info WHERE id = ?", arguments: [id])

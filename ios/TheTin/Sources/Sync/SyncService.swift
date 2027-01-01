@@ -136,7 +136,7 @@ final class SyncService {
     }
 
     private(set) var status: Status = .off
-    /// Whether this device holds a sync key. Stored, not read from the keychain on demand, so
+    /// Whether this device syncs: it holds a key, and sync wasn't turned off here. Stored, not read from the keychain on demand, so
     /// SwiftUI sees it change: as a computed keychain read, Settings never redrew after "Turn On
     /// Sync" and kept offering it, and a second tap would have replaced the key behind the
     /// recovery code just shown (TestFlight 57). Set wherever the key is saved or cleared.
@@ -160,7 +160,18 @@ final class SyncService {
          now: @escaping () -> Date = { Date() }) {
         self.keyStore = keyStore; self.makeLocal = local; self.makeTransport = transport
         self.stateURL = stateURL; self.debounce = debounce; self.now = now
-        if keyStore.load() != nil { isOn = true; status = .idle(lastSynced: nil) }
+        if keyStore.load() != nil, !isOffHere { isOn = true; status = .idle(lastSynced: nil) }
+    }
+
+    /// Sync was turned off on THIS device while the key stayed for the others. An empty file beside
+    /// the sync state. It can't live in the keychain: the key there is one item, shared by every
+    /// device on the person's Apple account, so removing it here removed it everywhere.
+    private var offMarker: URL { stateURL.appendingPathExtension("off") }
+    private var isOffHere: Bool { FileManager.default.fileExists(atPath: offMarker.path) }
+    private func markOffHere() throws {
+        try FileManager.default.createDirectory(at: offMarker.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data().write(to: offMarker, options: .atomic)
     }
 
     nonisolated static var defaultStateURL: URL {
@@ -175,9 +186,16 @@ final class SyncService {
     /// exactly once and the person must keep: SYNC.md's guarantee means nobody can recover it.
     ///
     /// Already on: returns the existing code and changes nothing. A new key would silently orphan
-    /// the recovery code the person already wrote down.
+    /// the recovery code the person already wrote down. Turned off on this device earlier: picks up
+    /// the key the other devices still use, and this tin is merged back in, as in `join`.
     func enable() -> String {
-        if let existing = keyStore.load() { isOn = true; return RecoveryCode.encode(root: existing) }
+        if let existing = keyStore.load() {
+            if !isOn { resetState(); status = .idle(lastSynced: nil) }
+            clearOffHere()
+            isOn = true
+            return RecoveryCode.encode(root: existing)
+        }
+        clearOffHere()
         let root = SyncCrypto.newRootKey()
         keyStore.save(root)
         isOn = true
@@ -190,7 +208,10 @@ final class SyncService {
     /// false = the code didn't decode (typo or checksum), and nothing changed.
     func join(code: String) -> Bool {
         guard let root = RecoveryCode.decode(code) else { return false }
-        keyStore.save(root)
+        // The key this device's Apple account already holds needs no second copy, and saving is a
+        // delete and an add that every other device would see.
+        if keyStore.load() != root { keyStore.save(root) }
+        clearOffHere()
         isOn = true
         resetState()
         status = .idle(lastSynced: nil)
@@ -201,19 +222,29 @@ final class SyncService {
     /// shown after setup at all is an open product question (SYNC.md "Still open" 1).
     func recoveryCode() -> String? { keyStore.load().map { RecoveryCode.encode(root: $0) } }
 
-    /// Stop syncing on this device. With `deleteCloudData`, also wipes the space on the server —
-    /// which stops sync for EVERY device using this key, and is the in-app GDPR deletion path.
+    /// Stop syncing on this device. The key stays in the keychain, because the other devices sync
+    /// with that same item. With `deleteCloudData`, wipes the space on the server and the key,
+    /// which stops sync for EVERY device using it, and is the in-app GDPR deletion path.
     func turnOff(deleteCloudData: Bool) async throws {
         pending?.cancel()
-        if deleteCloudData, let root = keyStore.load() {
-            try await makeTransport(SyncCrypto.derive(root: root)).deleteSpace()
+        if deleteCloudData {
+            if let root = keyStore.load() {
+                try await makeTransport(SyncCrypto.derive(root: root)).deleteSpace()
+            }
+            keyStore.clear()
+            clearOffHere()
+        } else {
+            // First, and allowed to fail: without the marker this device would start syncing again
+            // at the next launch.
+            try markOffHere()
         }
-        keyStore.clear()
         isOn = false
         resetState()
         engine = nil
         status = .off
     }
+
+    private func clearOffHere() { try? FileManager.default.removeItem(at: offMarker) }
 
     private func resetState() {
         engine = nil
@@ -254,7 +285,7 @@ final class SyncService {
     }
 
     func syncNow() async {
-        guard !running, let root = keyStore.load() else { return }
+        guard isOn, !running, let root = keyStore.load() else { return }
         running = true
         defer { running = false }
         status = .syncing
@@ -262,8 +293,11 @@ final class SyncService {
         self.engine = engine
         do {
             try await engine.run()
+            // Turned off while it ran: this run's state and result belong to a sync that's over.
+            guard self.engine === engine else { return resetState() }
             status = .idle(lastSynced: now())
         } catch {
+            guard self.engine === engine else { return resetState() }
             status = .failed(Self.describe(error))
         }
     }
