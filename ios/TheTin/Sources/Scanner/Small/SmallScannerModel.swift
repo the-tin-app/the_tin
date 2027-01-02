@@ -51,10 +51,7 @@ final class SmallScannerModel {
         let paths = SmallScannerPaths.default()
         return SmallScannerModel(
             updater: SmallScannerUpdater(remote: remote, paths: paths, probe: { _ = try SmallCardReader(folder: $0) }),
-            open: {
-                let reader = try SmallCardReader(folder: paths.installedURL)
-                return (reader, SmallScannerCheck.run(reader: reader, folder: paths.installedURL))
-            },
+            open: { try SmallScannerCheck.openChecked(folder: paths.installedURL) },
             testerNow: { await TestingTools.isVisibleNow() },
             isExpensive: { network.isExpensive })
     }

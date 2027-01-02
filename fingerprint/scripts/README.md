@@ -118,7 +118,7 @@ two manifests stay as they are.
     python3 scripts/publish_small_scanner.py --bundle /path/to/small-scanner/v1 --version 1 --out /tmp/small
 
 It checks the bundle, writes the files and `fingerprint/small/manifest.json`, pushes them to R2 with the
-manifest last, and prints the two `rsync` lines for the NAS, in order. Neither server needs a change.
+manifest last, and prints the lines for the NAS, in order. Neither server needs a change.
 
 **Who can download it:** the same signed-in app as for every other file here. Both servers check that the
 request comes from a real copy of The Tin; neither checks its version. 1.0.8 and older don't contain

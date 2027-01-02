@@ -130,10 +130,11 @@ def main():
     print(f"wrote {len(keys)} files, {total / 1e6:.1f} MB to download, under {args.out}/fingerprint/small")
     if not args.no_r2:
         push_to_r2(args.out, keys, args.version)
-    nas = "tomas@192.168.50.20:/mnt/media/private/app-config/catalog-server/fingerprint/small"
+    host, folder = "tomas@192.168.50.20", "/mnt/media/private/app-config/catalog-server/fingerprint/small"
     print("NAS, in this order:")
-    print(f"  rsync -av --mkpath {args.out}/fingerprint/small/v{args.version}/ {nas}/v{args.version}/")
-    print(f"  rsync -av {args.out}/fingerprint/small/manifest.json {nas}/")
+    print(f"  ssh {host} mkdir -p {folder}")
+    print(f"  rsync -av {args.out}/fingerprint/small/v{args.version} {host}:{folder}/")
+    print(f"  rsync -av {args.out}/fingerprint/small/manifest.json {host}:{folder}/")
 
 
 if __name__ == "__main__":

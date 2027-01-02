@@ -143,7 +143,41 @@ final class SmallCardReader: SmallCardLooking {
 
     private static func floats(_ out: MLFeatureProvider, _ name: String) throws -> [Float] {
         guard let array = out.featureValue(for: name)?.multiArrayValue else { throw LoadError.missing(name) }
-        return MLShapedArray<Float>(converting: array).scalars
+        return rowMajor(array)
+    }
+
+    /// A model's answer as plain numbers, last dimension fastest. Core ML may leave gaps between rows
+    /// (it lays arrays out for the chip that made them), so the steps it gives are followed.
+    static func rowMajor(_ array: MLMultiArray) -> [Float] {
+        let shape = array.shape.map(\.intValue), steps = array.strides.map(\.intValue)
+        let count = shape.reduce(1, *)
+        guard count > 0, let width = shape.last, let step = steps.last else { return [] }
+        var out = [Float]()
+        out.reserveCapacity(count)
+        func read<T: BinaryFloatingPoint>(_ type: T.Type, _ raw: UnsafeRawBufferPointer) {
+            guard let base = raw.baseAddress else { return }
+            var at = [Int](repeating: 0, count: shape.count)
+            for _ in 0..<(count / width) {
+                let start = zip(at, steps).reduce(0) { $0 + $1.0 * $1.1 }
+                for x in 0..<width {
+                    out.append(Float(base.load(fromByteOffset: (start + x * step) * MemoryLayout<T>.stride, as: T.self)))
+                }
+                var d = shape.count - 2
+                while d >= 0 {
+                    at[d] += 1
+                    if at[d] < shape[d] { break }
+                    at[d] = 0; d -= 1
+                }
+            }
+        }
+        array.withUnsafeBytes { raw in
+            switch array.dataType {
+            case .float16: read(Float16.self, raw)
+            case .double: read(Double.self, raw)
+            default: read(Float.self, raw)
+            }
+        }
+        return out
     }
 
     private static func buffer(_ w: Int, _ h: Int, _ format: OSType) throws -> CVPixelBuffer {

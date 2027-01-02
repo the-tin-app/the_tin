@@ -10,10 +10,10 @@ final class SmallScannerInstallTests: XCTestCase {
     override func setUp() { super.setUp(); paths = SmallScannerTestSupport.paths() }
     override func tearDown() { try? FileManager.default.removeItem(at: paths.directory); super.tearDown() }
 
-    private func install(_ toy: ToyScanner) async throws -> SmallCardReader {
+    private func install(_ toy: ToyScanner) async throws -> SmallCardLooking {
         let updater = SmallScannerUpdater(remote: try toy.remote(), paths: paths, probe: { _ = try SmallCardReader(folder: $0) })
         try await updater.install(try await updater.published())
-        return try SmallCardReader(folder: paths.installedURL)
+        return try SmallScannerCheck.openChecked(folder: paths.installedURL).reader
     }
 
     private func picture() throws -> CVPixelBuffer {
