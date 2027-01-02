@@ -15,6 +15,8 @@ struct PokedexListView: View {
     @State private var sort: PokemonSort = .dex
     @Environment(\.hidesPrices) private var hidesPrices
     @State private var query = ""
+    /// Species the query names in another language ("Glurak"), refreshed as it changes.
+    @State private var translatedDex: Set<Int> = []
 
     // `.top`, matching every other card grid — see the note in `SetsListView`.
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
@@ -53,7 +55,7 @@ struct PokedexListView: View {
     // so "nidoran" matches "Nidoran♀". Filters the in-memory array — no data-layer work.
     private var filtered: [PokemonRecord] {
         guard !query.isEmpty else { return pokemon }
-        return pokemon.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        return pokemon.filter { $0.name.localizedCaseInsensitiveContains(query) || translatedDex.contains($0.dexId) }
     }
 
     var body: some View {
@@ -79,6 +81,9 @@ struct PokedexListView: View {
         .navigationTitle("Dex")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search cards")
+        .onChange(of: query) {
+            translatedDex = (try? store.dexIds(translatedName: query, names: .bundled)) ?? []
+        }
         .toolbar {
             Menu {
                 Picker("Sort", selection: $sort) {
