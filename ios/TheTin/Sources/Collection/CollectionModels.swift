@@ -11,6 +11,9 @@ struct CardGroup: Identifiable, Equatable, Codable {
     /// Ordinary dividers only: where new cards filed here physically go ("Binder 1"). Opt-in per
     /// divider (COPIES.md, decision 1).
     var defaultPlaceId: String? = nil
+    /// A deck box (`DeckBox`, DECKS.md). nil = not one. Top-level and Optional, so an older build
+    /// shows it as an ordinary divider and carries this through sync untouched.
+    var deck: DeckBox? = nil
 }
 
 enum CardCondition: String, CaseIterable, Identifiable, Codable {

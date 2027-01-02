@@ -107,6 +107,15 @@ struct SetDetailView: View {
                     .padding(.top, 2)
                 }
 
+                NavigationLink {
+                    CardFlipView(title: model.set.name, cards: model.displayed(owned: owned, wanted: wanted),
+                                 store: store, collection: collection, wants: wants)
+                } label: {
+                    Label("Flip through cards", systemImage: "rectangle.stack")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
                 // The completion bar's call to action. Only while you're looking at the gap —
                 // offering "add everything missing" from the All view would be a trap.
                 if model.filter == .missing, wants != nil {

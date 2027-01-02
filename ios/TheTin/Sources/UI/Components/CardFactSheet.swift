@@ -148,11 +148,7 @@ struct CardFactSheet: View {
         }
     }
 
-    /// "Stage1" → "Stage 1". The API packs the digit against the word.
-    static func humanStage(_ raw: String) -> String {
-        guard let i = raw.firstIndex(where: \.isNumber), i != raw.startIndex else { return raw }
-        return "\(raw[raw.startIndex..<i]) \(raw[i...])"
-    }
+    static func humanStage(_ raw: String) -> String { CardFacts.humanStage(raw) }
 
     @ViewBuilder private var rules: some View {
         VStack(alignment: .leading, spacing: 5) {
