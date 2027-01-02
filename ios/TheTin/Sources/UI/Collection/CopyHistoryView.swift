@@ -51,11 +51,11 @@ struct CopyHistoryView: View {
         }
         .navigationTitle("History")
         .sheet(isPresented: $adding) {
-            NavigationStack { CopyEventEditor(event: nil, entry: entry, places: collection?.places ?? []) { save($0) } }
+            NavigationStack { CopyEventEditor(event: nil, entry: entry, places: (collection?.places ?? []).physical) { save($0) } }
         }
         .sheet(item: Binding(get: { editing.map(IdentifiedEvent.init) }, set: { editing = $0?.event })) { wrapped in
             NavigationStack {
-                CopyEventEditor(event: wrapped.event, entry: entry, places: collection?.places ?? [],
+                CopyEventEditor(event: wrapped.event, entry: entry, places: (collection?.places ?? []).physical,
                                 onDelete: { delete(wrapped.event) }) { save($0) }
             }
         }
@@ -284,7 +284,7 @@ struct BackFromGradingSheet: View {
             }
             TextField("Grader's label (e.g. 9.5, Pristine 10 · 994)", text: $label)
             TextField("Cert number", text: $cert)
-            if let places = app?.collection?.places, !places.isEmpty {
+            if let places = app?.collection?.places.physical, !places.isEmpty {
                 Picker("Now kept in", selection: $placeId) {
                     Text("Unchanged").tag("")
                     ForEach(places) { Text($0.name).tag($0.id) }

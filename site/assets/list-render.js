@@ -41,6 +41,10 @@ export function listTitle(payload) {
     const copies = payload.i.reduce((n, it) => n + (Number.isInteger(it.q) && it.q > 0 ? it.q : 1), 0);
     return `A tin of ${copies} ${copies === 1 ? "card" : "cards"}`;
   }
+  if (payload.k === "binder") {
+    const name = typeof payload.b?.n === "string" ? payload.b.n.trim().slice(0, 60) : "";
+    return name || "A shared binder";
+  }
   const kind = payload.k === "trade" ? "trade" : "want";
   const count = payload.i.length;
   const noun = count === 1 ? "card" : "cards";
@@ -133,6 +137,30 @@ export function renderCollection(payload) {
     `<ul class="tiles">${g.tiles.join("")}</ul></li>`).join("");
 }
 
+// ---- a digital binder (kind "binder") -----------------------------------------------------------
+
+const MAX_POCKETS = 5000;   // PocketPlan.maxPockets in the app
+const side = (n) => (Number.isInteger(n) ? Math.min(Math.max(n, 2), 5) : 3);   // BinderShape.range
+
+/** A binder's pages, pocket by pocket. It says which card goes where, never whether the sender has
+ *  it. Page size and positions come from the payload, so they are clamped the way the app does;
+ *  pages with nothing planned are skipped. */
+export function renderBinder(payload) {
+  const rows = side(payload.b?.r), cols = side(payload.b?.c), per = rows * cols;
+  const pages = new Map();
+  payload.i.forEach((item, index) => {
+    const o = item?.o;
+    if (!Number.isInteger(o) || o < 0 || o >= MAX_POCKETS) return;
+    const p = Math.floor(o / per);
+    if (!pages.has(p)) pages.set(p, new Array(per).fill(null));
+    pages.get(p)[o % per] ??= renderTile({ ...item, q: 1 }, index);
+  });
+  return [...pages.keys()].sort((a, b) => a - b).map((p) =>
+    `<li class="group"><h2 class="div">Page ${p + 1}</h2><ul class="tiles pocket" style="--cols:${cols}">` +
+    pages.get(p).map((tile) => tile ?? `<li class="tile"><span class="art none empty"></span></li>`).join("") +
+    `</ul></li>`).join("");
+}
+
 /** The larger view of one card, shown when a tile is tapped. */
 export function renderCardDetail(item) {
   const q = qtyOf(item);
@@ -142,7 +170,8 @@ export function renderCardDetail(item) {
   if (item.v) facts.push(["Printing", esc(item.v)]);
   if (item.g) facts.push(["Grade", esc(item.g)]);
   else if (item.d) facts.push(["Condition", esc(String(item.d).toUpperCase())]);
-  facts.push(["Copies", String(q)]);
+  // A binder's pocket (`o`) is a place for a card, not a count of copies.
+  if (!Number.isInteger(item.o)) facts.push(["Copies", String(q)]);
   if (item.b) facts.push(["Divider", esc(item.b)]);
   return `<div class="detail">${artBox(item, "large")}` +
     `<div class="info"><h3>${esc(item.n || item.c)}</h3><dl>` +
@@ -160,6 +189,8 @@ export const COLLECTION_CSS = `
            grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
   @media (min-width:700px){ul.tiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}}
   li.tile{display:block;border:none;padding:0}
+  ul.tiles.pocket{grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:10px;max-width:620px}
+  .art.empty{background:none;box-shadow:none;border:1px dashed rgba(174,185,212,.3)}
   button.card{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;width:100%;
               cursor:pointer;position:relative;border-radius:10px}
   button.card:focus-visible{outline:2px solid #f4c542;outline-offset:3px}

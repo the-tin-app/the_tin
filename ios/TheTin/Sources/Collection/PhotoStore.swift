@@ -182,6 +182,16 @@ struct PhotoStore: Sendable {
         return out
     }
 
+    /// Everything a tin references: its cards' photos and its binders' covers, which are kept in
+    /// the same store under the binder's id.
+    static func needed(from entries: [CollectionEntry], places: [Place]) -> [String: [String]] {
+        var out = needed(from: entries)
+        for place in places {
+            if let photo = place.cover?.photo { out[place.id] = [photo] }
+        }
+        return out
+    }
+
     /// Pull the photos `needed` names. Files that already exist locally are left ALONE, so this
     /// is safe to re-run and can never overwrite a newer local capture — which is the point: it
     /// runs after a restore AND at every launch, and the launch pass is what eventually gets a

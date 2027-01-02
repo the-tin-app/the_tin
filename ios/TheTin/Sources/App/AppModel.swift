@@ -32,6 +32,8 @@ final class AppModel {
     /// The want list's and trade list's living share links (`LiveShare`). Created eagerly: it is
     /// a Keychain read and nothing more until the user creates a link.
     let liveShares = LiveShareModel()
+    /// Shared binders' living links, one per binder (#196). As inert as `liveShares` until used.
+    let binderShares = BinderShareModel()
     /// Opt-in push price alerts (ALERTS.md): permission, token registration, opting out.
     /// Constructed eagerly like `liveShares`; it does nothing until the person turns alerts on.
     let pushAlerts = PushAlertsModel(
@@ -268,7 +270,18 @@ final class AppModel {
         // Someone's whole tin is a web page (the viewer), not a screen in this app. A living link
         // is handed back to the browser in `openLiveLink`; a snapshot of one is never made.
         case .collection: break
+        case .binder: openSharedBinder(payload)
         }
+    }
+
+    /// Someone's shared binder, opened to look through and add. Same token pattern as the lists.
+    private(set) var binderRouteToken = 0
+    private(set) var pendingSharedBinder: BinderList?
+
+    func openSharedBinder(_ payload: ShareList.Payload) {
+        guard let list = BinderList(payload: payload) else { return }
+        pendingSharedBinder = list
+        binderRouteToken += 1
     }
 
     /// Fetches a living link's ciphertext (`LiveShare.fetch`). Injectable for tests. nil = 404.
@@ -647,8 +660,14 @@ final class AppModel {
                     entries = v
                     break
                 }
-                let ids = Set(entries.map(\.id))
-                let needed = PhotoStore.needed(from: entries)
+                // Binder covers live in the same store, keyed by the binder.
+                var places: [Place] = []
+                for await v in repository.placesStream() {
+                    places = v
+                    break
+                }
+                let ids = Set(entries.map(\.id)).union(places.map(\.id))
+                let needed = PhotoStore.needed(from: entries, places: places)
                 let store = PhotoStore.live()
                 await Task.detached(priority: .background) {
                     store.prune(keeping: ids)

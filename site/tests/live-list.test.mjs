@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { randomBytes, createCipheriv } from "node:crypto";
 import { openShare, parseLink, renderLiveList, aadFor } from "../assets/live-list.js";
-import { artURL, renderCardDetail, renderCollection, ART_HOSTS } from "../assets/list-render.js";
+import { artURL, renderBinder, renderCardDetail, renderCollection, ART_HOSTS } from "../assets/list-render.js";
 import { renderShellHTML, onRequest } from "../functions/l/[id].js";
 
 // An independent encoder (node:crypto, not WebCrypto) so the test checks the FORMAT, not one
@@ -56,6 +56,27 @@ const { title, items } = renderLiveList(payload);
 assert.equal(title, "2 cards wanted");
 assert.match(items, /Charizard/);
 assert.match(items, /target \$250\.00/);
+
+// --- a shared binder: pages of pockets, in the shape the app sent ----------------------------------
+const binder = {
+  v: 1, k: "binder", b: { n: "Sky <b>binder</b>", r: 2, c: 2, h: 3 },
+  i: [{ c: "swsh7-215", n: "Rayquaza VMAX", s: "Evolving Skies", u: "215", a: "en/swsh/swsh7/215", o: 0 },
+      { c: "swsh7-94", n: "Umbreon V", u: "94", v: "Reverse Holo", o: 9 }],
+};
+const shownBinder = renderLiveList(binder);
+assert.equal(shownBinder.title, "Sky <b>binder</b>", "the title is set as text, never as HTML");
+assert.match(shownBinder.items, /Page 1<\/h2>[\s\S]*Rayquaza VMAX[\s\S]*Page 3<\/h2>[\s\S]*Umbreon V/);
+assert.doesNotMatch(shownBinder.items, /Page 2</, "an empty page is skipped");
+assert.equal(shownBinder.items.match(/class="art none empty"/g).length, 6, "2x2 pages show their empty pockets");
+assert.match(shownBinder.items, /Reverse Holo/);
+assert.match(shownBinder.items, /data-i="1"/, "a pocket opens its own card");
+assert.doesNotMatch(renderCardDetail(binder.i[0]), /Copies/, "a pocket isn't a count of copies");
+const hostile = renderBinder({ k: "binder", b: { r: 1e9, c: "3\"><script>" }, i: [
+  { c: "a", o: 1e12 }, { c: "b", o: -1 }, { c: "c", o: 1.5 }, { c: "d" }, { c: "<img src=x>", o: 1 }, { c: "e", o: 1 }, null] });
+assert.doesNotMatch(hostile, /<script|<img/);
+assert.equal(hostile.match(/<li class="tile">/g).length, 15, "page size is clamped to 5 rows of the default 3");
+assert.equal(hostile.match(/<button/g).length, 1, "bad positions are dropped and a pocket holds one card");
+assert.equal(renderLiveList({ k: "binder", i: [] }).title, "A shared binder");
 const evil = renderLiveList({ k: "trade", i: [{ c: "x", n: "<img src=x onerror=alert(1)>", q: 2, d: "NM" }] });
 assert.doesNotMatch(evil.items, /<img/, "names are escaped");
 assert.equal(evil.title, "1 card up for trade");
