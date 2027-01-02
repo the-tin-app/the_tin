@@ -26,9 +26,9 @@ struct SmallScannerCheck: Codable, Equatable {
         let detail: String
     }
 
-    /// Opens an installed scanner on the fastest setting that gives training's answer on this phone.
-    /// Core ML picks a chip by itself, and a chip that runs a model slightly differently could name
-    /// the wrong card without ever failing. The processor alone is slower and always an option.
+    /// Opens an installed scanner on a setting that gives training's answer on this phone. Core ML
+    /// picks the chip, and one that runs a model wrong names the wrong card without ever failing. The
+    /// processor alone is slower and always there to fall back on.
     static func openChecked(folder: URL) throws -> (reader: SmallCardLooking, check: Outcome?) {
         let first = try SmallCardReader(folder: folder)
         let outcome = run(reader: first, folder: folder)

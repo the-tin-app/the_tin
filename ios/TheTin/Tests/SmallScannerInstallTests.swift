@@ -36,7 +36,8 @@ final class SmallScannerInstallTests: XCTestCase {
         XCTAssertTrue(check.matches, check.detail)
     }
 
-    /// The corners alone, before anything is cut with them, on each kind of chip Core ML may pick.
+    /// The corners alone, before anything is cut with them, on both settings the app uses. (Not on
+    /// `.all`: the simulator's graphics path answers zeros.)
     func testTheCornersAreTheTrainingCodes() async throws {
         _ = try await install(try ToyScanner.load())
         let file = paths.installedURL.appendingPathComponent("check/check.json")
@@ -44,7 +45,7 @@ final class SmallScannerInstallTests: XCTestCase {
         let card = try picture()
         CVPixelBufferLockBaseAddress(card, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(card, .readOnly) }
-        for (name, units) in [("CPU", MLComputeUnits.cpuOnly), ("any", .all)] {
+        for (name, units) in [("processor", MLComputeUnits.cpuOnly), ("as the app runs", .cpuAndNeuralEngine)] {
             let reader = try SmallCardReader(folder: paths.installedURL, units: units)
             let found = try reader.find(XCTUnwrap(CVPixelBufferGetBaseAddress(card)), width: CVPixelBufferGetWidth(card),
                                         height: CVPixelBufferGetHeight(card), bytesPerRow: CVPixelBufferGetBytesPerRow(card))

@@ -41,7 +41,10 @@ final class SmallCardReader: SmallCardLooking {
     private let lock = NSLock()
 
     /// Opens an installed folder: `finder`, `embedder` and `strip` models and `codes.bin`.
-    init(folder: URL, units: MLComputeUnits = .all) throws {
+    ///
+    /// Not the graphics chip: the camera picture and the screen need it, and in Apple's simulator it
+    /// gives back empty answers for these models (seen in the tests, 2027-01-02).
+    init(folder: URL, units: MLComputeUnits = .cpuAndNeuralEngine) throws {
         func model(_ name: String) throws -> MLModel {
             let url = folder.appendingPathComponent("\(name).mlmodelc", isDirectory: true)
             guard FileManager.default.fileExists(atPath: url.path) else { throw LoadError.missing(name) }
@@ -146,8 +149,8 @@ final class SmallCardReader: SmallCardLooking {
         return rowMajor(array)
     }
 
-    /// A model's answer as plain numbers, last dimension fastest. Core ML may leave gaps between rows
-    /// (it lays arrays out for the chip that made them), so the steps it gives are followed.
+    /// A model's answer as plain numbers, last dimension fastest. Core ML may leave gaps between rows,
+    /// so the steps it gives are followed.
     static func rowMajor(_ array: MLMultiArray) -> [Float] {
         let shape = array.shape.map(\.intValue), steps = array.strides.map(\.intValue)
         let count = shape.reduce(1, *)
