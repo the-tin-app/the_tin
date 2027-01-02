@@ -18,9 +18,13 @@ struct CatalogManifest: Codable, Equatable {
     /// Part of the installed-catalog identity so switching tiers at the same version still
     /// re-downloads (see `CatalogUpdater.ensureLatest`). Absent in legacy JSON.
     let tier: String?
+    /// This tier's nightly changes, oldest first, ending at `version`. Nil when the server has none
+    /// to offer, and then `path` is the way to update, as it always was.
+    let deltas: [CatalogDelta]?
 
     init(version: Int, path: String, sha256: String, sizeBytes: Int, generatedAt: String,
-         funding: FundingSnapshot? = nil, supporters: [Supporter]? = nil, tier: String? = nil) {
+         funding: FundingSnapshot? = nil, supporters: [Supporter]? = nil, tier: String? = nil,
+         deltas: [CatalogDelta]? = nil) {
         self.version = version
         self.path = path
         self.sha256 = sha256
@@ -29,11 +33,13 @@ struct CatalogManifest: Codable, Equatable {
         self.funding = funding
         self.supporters = supporters
         self.tier = tier
+        self.deltas = deltas
     }
 
     func withTier(_ tier: String) -> CatalogManifest {
         CatalogManifest(version: version, path: path, sha256: sha256, sizeBytes: sizeBytes,
-                        generatedAt: generatedAt, funding: funding, supporters: supporters, tier: tier)
+                        generatedAt: generatedAt, funding: funding, supporters: supporters, tier: tier,
+                        deltas: deltas)
     }
 }
 

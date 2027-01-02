@@ -8,6 +8,7 @@ import { publishCatalog, StoragePort } from "../src/pipeline/publish";
 import { getStorage } from "firebase-admin/storage";
 import { initializeApp, applicationDefault, getApps } from "firebase-admin/app";
 import { AwsClient } from "aws4fetch";
+import { gunzipTo, makeDelta, stampVersion, NoDelta } from "../src/pipeline/catalog-delta";
 
 // Only these two tables are ever physically dropped: they are the only tables the iOS app never
 // queries (verified against ios/TCGApp/Sources/**). Every other table the app reads stays present.
@@ -394,6 +395,9 @@ export function computePriceDeltasFrom(sourceDbPath: string, lookbacks: DeltaLoo
 const RETENTION_DAYS = 45;   // expert ONLY — see pruneOldArtifacts
 const KEEP_VERSIONS = 3;     // casual/average — pure rollback material, never read back
 
+const DELTA_NIGHTS = 14;     // how far back a phone can still catch up by deltas
+const DELTA_MAX_SHARE = 0.5; // of the full download; past this the full file is the better deal
+
 /** Prune published tier artifacts, and never one the just-written manifest references.
  *
  *  Retention is asymmetric on purpose. `expert-v*` is not a backup — it is the price-delta
@@ -403,7 +407,7 @@ const KEEP_VERSIONS = 3;     // casual/average — pure rollback material, never
  *  casual/average are read by nothing but a human doing a rollback, so 3 versions is plenty.
  *  Returns deleted names. */
 export function pruneOldArtifacts(catalogDir: string, manifest: NasManifest, now: Date): string[] {
-  const keep = new Set(Object.values(manifest.tiers).map((t) => t.path));
+  const keep = new Set(Object.values(manifest.tiers).flatMap((t) => [t.path, ...(t.deltas ?? []).map((d) => d.path)]));
   const byTier = new Map<string, { f: string; v: number }[]>();
   for (const f of readdirSync(catalogDir)) {
     const m = /^(casual|average|expert)-v(\d+)\.sqlite\.gz$/.exec(f);
@@ -413,6 +417,9 @@ export function pruneOldArtifacts(catalogDir: string, manifest: NasManifest, now
 
   const deleted: string[] = [];
   const drop = (f: string) => { unlinkSync(join(catalogDir, f)); deleted.push(f); };
+
+  // A delta is only reachable through the manifest, so one it no longer lists is garbage.
+  for (const f of readdirSync(catalogDir)) if (/^(casual|average|expert)-d\d+-\d+\.sqlite\.gz$/.test(f) && !keep.has(f)) drop(f);
 
   for (const [tier, files] of byTier) {
     if (tier === "expert") {
@@ -429,12 +436,52 @@ export function pruneOldArtifacts(catalogDir: string, manifest: NasManifest, now
   return deleted;
 }
 
-export interface TierEntry { path: string; sha256: string; sizeBytes: number }
+/** One night's changes for one tier: turns catalog v`from` into v`to`. See src/pipeline/catalog-delta.ts. */
+export interface DeltaEntry { from: number; to: number; path: string; sha256: string; sizeBytes: number }
+
+/** `deltas` is an unbroken chain, oldest first, ending at the manifest's version. Apps before 1.0.9
+ *  don't know the key and take `path` as they always have. */
+export interface TierEntry { path: string; sha256: string; sizeBytes: number; deltas?: DeltaEntry[] }
 
 export interface NasManifest {
   version: number;
   generatedAt: string;
   tiers: { casual: TierEntry; average: TierEntry; expert: TierEntry };
+}
+
+function readManifest(catalogDir: string): NasManifest | null {
+  try { return JSON.parse(readFileSync(join(catalogDir, "manifest.json"), "utf8")) as NasManifest; } catch { return null; }
+}
+
+/**
+ * Tonight's delta for one tier, plus the earlier links that still lead to it. Returns [] whenever
+ * the chain breaks (first run, a changed table, a delta that isn't worth it, any error at all):
+ * phones then take the full file, which is always published. So this never throws.
+ */
+async function deltaChain(opts: {
+  tier: keyof NasManifest["tiers"]; dbPath: string; fullBytes: number; version: number;
+  prev: NasManifest | null; catalogDir: string; workDir: string;
+}): Promise<{ chain: DeltaEntry[]; gz?: Buffer }> {
+  const { tier, prev, version } = opts;
+  const before = prev?.tiers?.[tier];
+  if (!prev || !before || prev.version >= version) return { chain: [] };
+  const oldPath = join(opts.workDir, `${tier}-old.sqlite`);
+  try {
+    await gunzipTo(join(opts.catalogDir, before.path), oldPath);
+    const { gz, tables } = makeDelta({ oldPath, newPath: opts.dbPath, tier, from: prev.version, to: version,
+                                       outPath: join(opts.workDir, `${tier}-delta.sqlite`) });
+    const top = tables.filter((t) => t.upserts + t.deletes > 0).sort((a, b) => b.upserts - a.upserts).slice(0, 6)
+      .map((t) => `${t.name} ${t.upserts + t.deletes}/${t.rows}`).join(", ");
+    console.log(`  delta ${tier} v${prev.version}→v${version}: ${(gz.length / 1e6).toFixed(2)} MB of ${(opts.fullBytes / 1e6).toFixed(1)} (${top || "no rows changed"})`);
+    if (gz.length > opts.fullBytes * DELTA_MAX_SHARE) throw new NoDelta("it is over half the size of the full download");
+    const entry: DeltaEntry = { from: prev.version, to: version, path: `${tier}-d${prev.version}-${version}.sqlite.gz`,
+                                sha256: createHash("sha256").update(gz).digest("hex"), sizeBytes: gz.length };
+    const earlier = before.deltas?.at(-1)?.to === prev.version ? before.deltas : [];
+    return { chain: [...earlier, entry].slice(-DELTA_NIGHTS), gz };
+  } catch (e) {
+    console.warn(`[publish-tiers] no ${tier} delta tonight, phones take the full file: ${(e as Error).message}`);
+    return { chain: [] };
+  } finally { rmSync(oldPath, { force: true }); }
 }
 
 export async function publishTiers(opts: {
@@ -457,22 +504,29 @@ export async function publishTiers(opts: {
 
   const { casualPath, averagePath, expertPath } = splitTiers(opts.sourceDbPath, join(opts.nasDir, "_work"));
 
+  // Read before anything is written: it names last night's files, which tonight's deltas start from.
+  const prev = readManifest(catalogDir);
   const uploads: { path: string; gz: Buffer }[] = [];
-  const writeTier = (tier: string, dbPath: string): TierEntry => {
+  const save = (path: string, gz: Buffer) => { writeFileSync(join(catalogDir, path), gz); uploads.push({ path, gz }); };
+  const writeTier = async (tier: keyof NasManifest["tiers"], dbPath: string): Promise<TierEntry> => {
+    stampVersion(dbPath, opts.version); // a phone checks this before applying a delta
     const gz = gzipSync(readFileSync(dbPath));
     const path = `${tier}-v${opts.version}.sqlite.gz`;
-    writeFileSync(join(catalogDir, path), gz);
-    uploads.push({ path, gz });
-    return { path, sha256: createHash("sha256").update(gz).digest("hex"), sizeBytes: gz.length };
+    save(path, gz);
+    const { chain, gz: delta } = await deltaChain({ tier, dbPath, fullBytes: gz.length, version: opts.version,
+                                                    prev, catalogDir, workDir: join(opts.nasDir, "_work") });
+    if (delta && chain.length) save(chain.at(-1)!.path, delta);
+    return { path, sha256: createHash("sha256").update(gz).digest("hex"), sizeBytes: gz.length,
+             ...(chain.length ? { deltas: chain } : {}) };
   };
 
   const manifest: NasManifest = {
     version: opts.version,
     generatedAt: opts.now.toISOString(),
     tiers: {
-      casual: writeTier("casual", casualPath),
-      average: writeTier("average", averagePath),
-      expert: writeTier("expert", expertPath),
+      casual: await writeTier("casual", casualPath),
+      average: await writeTier("average", averagePath),
+      expert: await writeTier("expert", expertPath),
     },
   };
   writeFileSync(join(catalogDir, "manifest.json"), JSON.stringify(manifest));
@@ -482,7 +536,7 @@ export async function publishTiers(opts: {
   if (opts.r2) {
     for (const u of uploads) await opts.r2.save(`catalog/${u.path}`, u.gz, "application/gzip");
     await opts.r2.save("catalog/manifest.json", Buffer.from(JSON.stringify(manifest)), "application/json");
-    console.log(`  r2: uploaded ${uploads.length} tier(s) + manifest for v${opts.version}`);
+    console.log(`  r2: uploaded ${uploads.length} file(s) + manifest for v${opts.version}`);
   }
 
   // Firebase backup: casual tier only, via the unchanged publishCatalog() (flat manifest + flat
@@ -566,7 +620,7 @@ async function main() {
   });
   for (const tier of ["casual", "average", "expert"] as const) {
     const e = m.tiers[tier];
-    console.log(`  ${tier.padEnd(8)} ${e.path}  ${(e.sizeBytes / 1e6).toFixed(1)} MB gz  sha ${e.sha256.slice(0, 12)}…`);
+    console.log(`  ${tier.padEnd(8)} ${e.path}  ${(e.sizeBytes / 1e6).toFixed(1)} MB gz  sha ${e.sha256.slice(0, 12)}…  ${e.deltas?.length ?? 0} delta(s)`);
   }
   console.log(`  firebase(casual): ${publishToFirebase ? "PUBLISHED (sha matches NAS casual)" : "SKIPPED"}`);
 }
