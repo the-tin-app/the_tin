@@ -1,6 +1,12 @@
 import Foundation
 
 /// When the small scanner is sure, and when it asks.
+///
+/// Score and lead were picked on 3,000 made-up pictures (catalog art, changed as in training, on a
+/// made-up background; never on real photos), one look each, 2027-01-02. At 1.1 and 0.15, 94% of the
+/// right answers are taken and none of the 80 wrong ones was. With the card's own row removed from the
+/// table, a look-alike is still taken 12% of the time: a card the table doesn't have can be named as
+/// another. Lowering either number raises that quickly and gains almost nothing.
 struct SmallLockConfig {
     /// Looks in a row that must name the same card.
     var steadyLooks = 3
