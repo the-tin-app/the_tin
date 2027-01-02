@@ -41,12 +41,12 @@ final class SmallCardReader: SmallCardLooking {
     private let lock = NSLock()
 
     /// Opens an installed folder: `finder`, `embedder` and `strip` models and `codes.bin`.
-    init(folder: URL) throws {
+    init(folder: URL, units: MLComputeUnits = .all) throws {
         func model(_ name: String) throws -> MLModel {
             let url = folder.appendingPathComponent("\(name).mlmodelc", isDirectory: true)
             guard FileManager.default.fileExists(atPath: url.path) else { throw LoadError.missing(name) }
             let config = MLModelConfiguration()
-            config.computeUnits = .all
+            config.computeUnits = units
             return try MLModel(contentsOf: url, configuration: config)
         }
         codes = try SmallCardCodes(data: Data(contentsOf: folder.appendingPathComponent("codes.bin")))
@@ -91,7 +91,7 @@ final class SmallCardReader: SmallCardLooking {
     }
 
     /// Where the card is.
-    private func find(_ pixels: UnsafeMutableRawPointer, width w: Int, height h: Int,
+    func find(_ pixels: UnsafeMutableRawPointer, width w: Int, height h: Int,
               bytesPerRow stride: Int) throws -> (presence: Float, corners: [CGPoint]?) {
         let box = F.Letterbox(pictureWidth: w, pictureHeight: h)
         Self.write(finderPicture) { out, outStride in

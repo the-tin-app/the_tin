@@ -1,3 +1,4 @@
+import CoreML
 import CoreVideo
 import UIKit
 import XCTest
@@ -33,6 +34,28 @@ final class SmallScannerInstallTests: XCTestCase {
         }
         let check = try XCTUnwrap(SmallScannerCheck.run(reader: reader, folder: paths.installedURL))
         XCTAssertTrue(check.matches, check.detail)
+    }
+
+    /// The corners alone, before anything is cut with them, on each kind of chip Core ML may pick.
+    func testTheCornersAreTheTrainingCodes() async throws {
+        _ = try await install(try ToyScanner.load())
+        let file = paths.installedURL.appendingPathComponent("check/check.json")
+        let wanted = try JSONDecoder().decode(SmallScannerCheck.self, from: Data(contentsOf: file)).corners
+        let card = try picture()
+        CVPixelBufferLockBaseAddress(card, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(card, .readOnly) }
+        for (name, units) in [("CPU", MLComputeUnits.cpuOnly), ("any", .all)] {
+            let reader = try SmallCardReader(folder: paths.installedURL, units: units)
+            let found = try reader.find(XCTUnwrap(CVPixelBufferGetBaseAddress(card)), width: CVPixelBufferGetWidth(card),
+                                        height: CVPixelBufferGetHeight(card), bytesPerRow: CVPixelBufferGetBytesPerRow(card))
+            let corners = found.corners ?? []
+            let text = "\(name): found \(corners.map { "\(Int($0.x)),\(Int($0.y))" }), wanted \(wanted), presence \(found.presence)"
+            XCTAssertEqual(corners.count, 4, text)
+            for (a, b) in zip(corners, wanted) {
+                XCTAssertEqual(Double(a.x), b[0], accuracy: 2, text)
+                XCTAssertEqual(Double(a.y), b[1], accuracy: 2, text)
+            }
+        }
     }
 
     func testABareTableIsNoCard() async throws {
