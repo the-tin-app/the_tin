@@ -20,8 +20,9 @@ actor SmallScanPipeline: ScanEngine {
     /// every third picture is enough for that and lets the phone rest.
     static let restingStride = 3
 
-    /// `twins` gives the ids printed with the same picture as a card.
-    init(reader: SmallCardLooking, config: SmallLockConfig = SmallLockConfig(),
+    /// `twins` gives the ids printed with the same picture as a card. `catalog` is every card this
+    /// phone can show; nil when that isn't known. One it can't show is never named.
+    init(reader: SmallCardLooking, config: SmallLockConfig = SmallLockConfig(), catalog: Set<String>? = nil,
          twins: @escaping (String) -> Set<String> = { _ in [] }) {
         self.reader = reader
         let ids = reader.ids
@@ -29,7 +30,8 @@ actor SmallScanPipeline: ScanEngine {
         rowOf = row
         // Asked for each look's winner, and the winner rarely changes: remember the answers.
         var known: [Int: [Int]] = [:]
-        session = SmallScanSession(config: config) { r in
+        let hidden = catalog.map { have in Set(ids.indices.filter { !have.contains(ids[$0]) }) } ?? []
+        session = SmallScanSession(config: config, hidden: hidden) { r in
             if let have = known[r] { return have }
             let same = twins(ids[r]).compactMap { row[$0] }.sorted()
             known[r] = same
@@ -41,7 +43,7 @@ actor SmallScanPipeline: ScanEngine {
     func process(_ pb: CVPixelBuffer) -> FrameOutcome {
         let start = ContinuousClock.now
         var out = examine(pb)
-        watch.note(&out, start: start, end: ContinuousClock.now, latched: session.isLatched)
+        watch.note(&out, start: start, end: ContinuousClock.now, latched: session.isAnswered)
         if let seconds = out.scanSeconds {
             Self.log.info("small scanner answered in \(seconds, format: .fixed(precision: 2)) s")
         }
@@ -50,7 +52,7 @@ actor SmallScanPipeline: ScanEngine {
 
     private func examine(_ pb: CVPixelBuffer) -> FrameOutcome {
         frames += 1
-        if session.isLatched, frames % Self.restingStride != 0 {
+        if session.isResting, frames % Self.restingStride != 0 {
             return outcome(coverage: 0, noCard: false, event: nil)
         }
         let look: SmallLook

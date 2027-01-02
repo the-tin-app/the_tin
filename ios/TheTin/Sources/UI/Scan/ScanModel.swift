@@ -157,7 +157,7 @@ actor ScanPipeline: ScanEngine {
     func process(_ pb: CVPixelBuffer) -> FrameOutcome {
         let start = ContinuousClock.now
         var out = examine(pb)
-        watch.note(&out, start: start, end: ContinuousClock.now, latched: session.isLatched)
+        watch.note(&out, start: start, end: ContinuousClock.now, latched: session.isAnswered)
         return out
     }
 

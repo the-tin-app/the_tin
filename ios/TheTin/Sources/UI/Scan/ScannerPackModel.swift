@@ -137,7 +137,7 @@ final class ScannerPackModel {
     func makeScanModel(staging: ScanStagingStore, store: CatalogStore) -> ScanModel? {
         if let small, small.isInUse {
             guard let reader = small.reader else { return nil }
-            let model = ScanModel(engine: SmallScanPipeline(reader: reader, twins: { (try? store.twins(cardId: $0)) ?? [] }),
+            let model = ScanModel(engine: SmallScanPipeline(reader: reader, catalog: try? store.cardIds(), twins: { (try? store.twins(cardId: $0)) ?? [] }),
                                   staging: staging, store: store)
             model.onReading = { [weak small] in small?.record($0) }
             return model

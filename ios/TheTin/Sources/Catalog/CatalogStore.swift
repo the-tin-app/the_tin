@@ -555,6 +555,11 @@ final class CatalogStore {
         }
     }
 
+    /// Every card this phone's catalog has.
+    func cardIds() throws -> Set<String> {
+        try dbQueue.read { db in Set(try String.fetchAll(db, sql: "SELECT id FROM card")) }
+    }
+
     func cardCount() throws -> Int {
         try dbQueue.read { db in
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM card") ?? 0

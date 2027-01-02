@@ -64,6 +64,14 @@ final class SmallScanSessionTests: XCTestCase {
         XCTAssertEqual(s.ingest(look([7: 1.5])), .idle, "the card just picked is still in the picture")
     }
 
+    /// The reprint that wasn't picked keeps winning looks while the card lies there.
+    func testPickingOneOfTwoReprintsIsNotAskedAgain() {
+        let s = SmallScanSession(config: config, twins: { $0 == 4 ? [9] : $0 == 9 ? [4] : [] })
+        for _ in 0..<3 { _ = s.ingest(look([4: 1.6, 9: 1.59])) }
+        s.acknowledge(9)
+        for _ in 0..<10 { XCTAssertEqual(s.ingest(look([4: 1.6, 9: 1.59])), .idle) }
+    }
+
     func testNoneOfTheseLooksAgainWithoutTheFour() {
         let s = SmallScanSession(config: config)
         for _ in 0..<6 { _ = s.ingest(look([4: 1.4, 7: 1.39, 2: 1.0, 1: 0.9])) }
@@ -76,9 +84,26 @@ final class SmallScanSessionTests: XCTestCase {
         for _ in 0..<3 { _ = s.ingest(look([4: 1.5])) }
         XCTAssertEqual(s.ingest(look([6: 1.5])), .idle)
         XCTAssertEqual(s.ingest(look([6: 1.5])), .idle)
-        XCTAssertEqual(s.ingest(look([6: 1.5])), .guide(6), "third look: a new card")
-        _ = s.ingest(look([6: 1.5]))
+        XCTAssertFalse(s.isAnswered, "someone is waiting again")
         XCTAssertEqual(s.ingest(look([6: 1.5])), .lock(6))
+    }
+
+    func testAPassingGlimpseOfAnotherCardChangesNothing() {
+        let s = SmallScanSession(config: config)
+        for _ in 0..<3 { _ = s.ingest(look([4: 1.5])) }
+        for _ in 0..<4 {
+            XCTAssertEqual(s.ingest(look([6: 1.5])), .idle)
+            XCTAssertEqual(s.ingest(look([6: 1.5])), .idle)
+            XCTAssertEqual(s.ingest(look([4: 1.5])), .idle)
+        }
+        XCTAssertTrue(s.isResting)
+    }
+
+    func testACardThisPhoneCannotShowIsNeverNamed() {
+        let s = SmallScanSession(config: config, hidden: [4])
+        XCTAssertEqual(s.ingest(look([4: 1.6, 6: 1.5])), .guide(6))
+        s.reset()
+        XCTAssertEqual(s.ingest(look([4: 1.6, 6: 1.5])), .guide(6))
     }
 
     func testTheSameCardAgainAfterItLeft() {

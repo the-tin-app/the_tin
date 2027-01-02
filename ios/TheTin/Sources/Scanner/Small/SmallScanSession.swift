@@ -31,10 +31,15 @@ final class SmallScanSession {
     private var leader: Int?
     private var streak = 0
     private var misses = 0
-    private var latchedRow: Int?
+    /// What the card that has had its answer may look like: itself, and every card it was put up
+    /// beside. Any of them winning a look is that same card, not a new one.
+    private var answered: Set<Int> = []
     private(set) var isLatched = false
     private var swapRow: Int?
     private var swapStreak = 0
+    private var swapSum: [Float] = []
+    /// Cards never to name, whatever they score: ones this phone's catalog doesn't have.
+    private let hidden: Set<Int>
     private var suppressed: Set<Int> = []
     private var shown: [Int] = []
     private var chooserPending = false
@@ -46,9 +51,16 @@ final class SmallScanSession {
         case lock(Int)
     }
 
-    init(config: SmallLockConfig = SmallLockConfig(), twins: @escaping (Int) -> [Int] = { _ in [] }) {
-        self.config = config; self.twins = twins
+    init(config: SmallLockConfig = SmallLockConfig(), hidden: Set<Int> = [],
+         twins: @escaping (Int) -> [Int] = { _ in [] }) {
+        self.config = config; self.hidden = hidden; self.twins = twins
+        suppressed = hidden
     }
+
+    /// The card that has had its answer is still there and nothing has changed.
+    var isResting: Bool { isLatched && swapStreak == 0 && misses == 0 }
+    /// Nobody is waiting for an answer: this card has had one, and no other has turned up.
+    var isAnswered: Bool { isLatched && swapStreak == 0 }
 
     var confirmations: Int { isLatched ? config.steadyLooks : min(streak, config.steadyLooks) }
     var confirmationsNeeded: Int { config.steadyLooks }
@@ -69,14 +81,24 @@ final class SmallScanSession {
             // The next pocket of a binder slides in with no gap. A different card that is clearly
             // itself for a few looks means the old one is gone.
             let top = Self.best(scores, count: 2, skipping: suppressed)
-            if let first = top.first, first != latchedRow, scores[first] >= config.minScore,
+            if let first = top.first, !answered.contains(first), scores[first] >= config.minScore,
                top.count < 2 || scores[first] - scores[top[1]] >= config.minMargin || twins(first).contains(top[1]) {
-                swapStreak = first == swapRow ? swapStreak + 1 : 1
-                swapRow = first
-                guard swapStreak >= config.steadyLooks else { return .idle }
-                clear()          // falls through: this look starts the new card
+                if first == swapRow, swapSum.count == scores.count {
+                    swapStreak += 1
+                } else {
+                    swapStreak = 1; swapRow = first
+                }
+                guard swapStreak >= config.steadyLooks else {
+                    if swapStreak == 1 { swapSum = scores } else { for i in scores.indices { swapSum[i] += scores[i] } }
+                    return .idle
+                }
+                // Those looks were already looks at the new card: they count, so the person going
+                // through a pile doesn't wait for them twice. This one is added below.
+                let (earlier, count) = (swapSum, swapStreak - 1)
+                clear()
+                sum = earlier; looks = count; leader = first; streak = count
             } else {
-                swapRow = nil; swapStreak = 0
+                swapRow = nil; swapStreak = 0; swapSum = []
                 return .idle
             }
         }
@@ -101,7 +123,7 @@ final class SmallScanSession {
                 // The reprints of this very picture first, then whatever else came close.
                 return ask([top] + same.sorted { sum[$0] > sum[$1] } + ranked.dropFirst())
             }
-            latch(top)
+            latch([top])
             return .lock(top)
         }
         if looks >= config.askAfterLooks { return ask(ranked) }
@@ -111,15 +133,15 @@ final class SmallScanSession {
     private func ask(_ rows: [Int]) -> Event {
         var seen = Set<Int>()
         shown = Array(rows.filter { !suppressed.contains($0) && seen.insert($0).inserted }.prefix(4))
-        latch(shown.first)
+        latch(Set(shown))
         chooserPending = true
         return .ambiguous(shown)
     }
 
-    private func latch(_ row: Int?) { isLatched = true; latchedRow = row; swapRow = nil; swapStreak = 0 }
+    private func latch(_ rows: Set<Int>) { isLatched = true; answered = rows; swapRow = nil; swapStreak = 0; swapSum = [] }
 
     /// The person picked a card: hold until this one leaves.
-    func acknowledge(_ row: Int?) { latch(row); chooserPending = false }
+    func acknowledge(_ row: Int?) { latch(Set(shown).union(row.map { [$0] } ?? [])); chooserPending = false }
 
     /// "None of these": look at the same card again without the four just turned down.
     func dismissChooser() {
@@ -133,8 +155,8 @@ final class SmallScanSession {
 
     private func clear() {
         sum = []; looks = 0; leader = nil; streak = 0; misses = 0
-        isLatched = false; latchedRow = nil; swapRow = nil; swapStreak = 0
-        suppressed = []; shown = []; chooserPending = false
+        isLatched = false; answered = []; swapRow = nil; swapStreak = 0; swapSum = []
+        suppressed = hidden; shown = []; chooserPending = false
     }
 
     /// Rows of the highest scores, best first. Ties go to the lower row, so the order never flickers.
