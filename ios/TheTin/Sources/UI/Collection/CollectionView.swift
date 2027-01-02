@@ -266,17 +266,20 @@ final class CollectionModel {
         await write("save the divider") { try await repository.updateGroup(group) }
     }
 
-    func createSmartGroup(name: String, rule: DividerRule) async -> String {
+    func createSmartGroup(name: String, rule: DividerRule, tag: String? = nil) async -> String {
         let id = await createGroup(name: name)
         guard !id.isEmpty, var g = groups.first(where: { $0.id == id }) ?? Optional(CardGroup(
             id: id, name: name, sortOrder: (groups.map(\.sortOrder).max() ?? 0) + 1, createdAt: Date())) else { return id }
         g.rule = rule
+        g.ruleTag = tag
         await saveGroup(g)
         return id
     }
 
     var allOwnedEntries: [CollectionEntry] { entries.sorted { $0.addedAt > $1.addedAt } }
     var ungroupedEntries: [CollectionEntry] { entries.filter { $0.groupId == "" } }
+    /// Every tag on a card you own. Computed when a picker asks: tags have no list of their own.
+    var usedTags: [String] { CardTags.used(in: entries) }
 
     /// Value of one entry, using everything the user saved (grade → condition → printing). nil
     /// when the recorded condition has no price of its own (e.g. DMG with no `price_by_condition`
@@ -568,11 +571,25 @@ final class CollectionModel {
             // The one save every edit passes through, so it's where a move or a condition change
             // becomes a dated event in the copy's history (COPIES.md, Tomas 2026-12-23).
             let entry = CopyHistory.recordingChanges(from: old, to: entry)
-            return await write("save the card") { try await repository.updateEntry(entry) }
+            let ok = await write("save the card") { try await repository.updateEntry(entry) }
+            if ok, !entry.isSold, entry.qty > old.qty { onAcquired?(entry.cardId) }
+            return ok
         } else {
-            return await write("save the card") { try await addOrIncrement(entry) }
+            let ok = await write("save the card") { try await addOrIncrement(entry) }
+            if ok, !entry.isSold { onAcquired?(entry.cardId) }
+            return ok
         }
     }
+
+    /// Fires once a write has put another copy of a card in the tin: the form, "Add another copy",
+    /// the binder check, and everything that files a scan (the tray, a box opening, Show mode, the
+    /// cards you took in a trade). Set by AppModel, which owns what follows for the wishlist.
+    ///
+    /// Deliberately NOT fired by the paths that rewrite records rather than add a card you just
+    /// got: CSV import (`addEntries`), restoring a backup, sync, undo, bringing a sold card back,
+    /// or filing copies you already own into pockets. Importing an old export must not empty a
+    /// wishlist.
+    var onAcquired: ((_ cardId: String) -> Void)?
 
     /// The one place a *new* entry lands, so every add path behaves the same: an identical plain
     /// copy already in the tin gets its quantity bumped instead of gaining a second ×1 row it
@@ -1057,8 +1074,9 @@ final class CollectionModel {
         // Same merge rule as every other add path, but this one keeps its own error handling:
         // the review screen re-presents the failure and keeps the draft, so `write`'s global
         // alert would double up on it.
-        do { try await addOrIncrement(entry); return true }
-        catch { return false }
+        do { try await addOrIncrement(entry) } catch { return false }
+        onAcquired?(entry.cardId)
+        return true
     }
 
     /// Files a whole tray in one place (#199 — "I have to one-by-one put them in a divider").
@@ -1142,9 +1160,12 @@ final class CardSearchIndex {
     }
 
     /// Every query token must appear somewhere in the haystack, so "151", "swsh7 215",
-    /// and "brilliant stars charizard" all land.
+    /// and "brilliant stars charizard" all land. The copy's own tags count too, joined here rather
+    /// than cached: the cache is per card, and two copies of one card can be tagged differently.
     func matches(_ entry: CollectionEntry, query: String, store: CatalogStore) -> Bool {
-        Self.tokenMatch(haystack: haystack(for: entry, store: store), query: query)
+        let hay = haystack(for: entry, store: store)
+        let tags = entry.tagNames
+        return Self.tokenMatch(haystack: tags.isEmpty ? hay : ([hay] + tags).joined(separator: " "), query: query)
     }
 
     static func tokenMatch(haystack: String, query: String) -> Bool {

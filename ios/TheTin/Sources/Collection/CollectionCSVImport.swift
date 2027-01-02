@@ -93,6 +93,7 @@ struct ImportedRow {
     var language: String? = nil
     /// `Currency.stored` for pricePaid / soldFor: nil = dollars.
     var currency: String? = nil
+    var tags: CardTags? = nil        // The Tin only
 }
 
 /// One sealed-product row lifted from a CSV, pre-matching.
@@ -489,7 +490,7 @@ enum CollectionCSVImport {
                                forTrade: row.forTrade ? true : nil,
                                soldAt: row.soldAt, soldFor: row.soldFor,
                                acquiredVia: row.acquiredVia, language: row.language,
-                               currency: row.currency)
+                               currency: row.currency, tags: row.tags)
     }
 
     private static func sealedEntry(_ row: ImportedSealedRow, product: SealedProduct,
@@ -582,6 +583,8 @@ enum CollectionCSVImport {
             // copy then was. An unrecognised value also reads as English rather than failing the
             // row, the `acquired_via` rule.
             row.language = h.value("language", in: f).flatMap(CardLanguage.init(importName:))?.stored
+            // Absent before 1.0.9: no tags, which is what every copy then had.
+            row.tags = CardTags.fromCSV(h.value("tags", in: f))
             // Amounts typed in euros come back as typed, not as the dollar conversion the price
             // columns hold.
             if let typed = CollectionCSVImport.typedAmounts(h, f) {

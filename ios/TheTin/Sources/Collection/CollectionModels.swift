@@ -11,6 +11,12 @@ struct CardGroup: Identifiable, Equatable, Codable {
     /// Ordinary dividers only: where new cards filed here physically go ("Binder 1"). Opt-in per
     /// divider (COPIES.md, decision 1).
     var defaultPlaceId: String? = nil
+    /// Smart dividers only: just the copies with this tag (`CardTags`), on top of `rule`.
+    ///
+    /// Here and not inside `DividerRule` on purpose. Sync puts back the fields an older build
+    /// doesn't know only at the top level of a record (`SyncCodec.carryingUnknownFields`), so a tag
+    /// inside `rule` would be erased on every device the first time 1.0.8 renamed the divider.
+    var ruleTag: String? = nil
 }
 
 enum CardCondition: String, CaseIterable, Identifiable, Codable {
@@ -407,6 +413,9 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     /// written, so those records stay byte-identical. Top-level and Optional for the decode reason
     /// above; an older build carries it through sync untouched (`SyncCodec.carryingUnknownFields`).
     var currency: String? = nil
+    /// The owner's tags ("OG collection"). nil when there are none. Top-level and Optional for the
+    /// decode reason above; an older build carries it through sync untouched.
+    var tags: CardTags? = nil
 
     var isForTrade: Bool { forTrade == true }
 
@@ -469,6 +478,10 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
     /// pulled and a copy you bought are not interchangeable, and merging them destroys the
     /// provenance silently. Compared as the parsed enum, not the raw string, so an unreadable
     /// value is "not recorded" on both sides rather than a distinct third thing.
+    ///
+    /// `tags` ARE compared, like `forTrade`: the copy from your old collection and the one you
+    /// pulled last week are the two cards the tag exists to tell apart. They are not in
+    /// `hasAcquisitionDetail`, so four energies with the same tag still fold into ×4.
     func isSameCopy(as other: CollectionEntry) -> Bool {
         !isSold && !other.isSold
             && cardId == other.cardId && groupId == other.groupId
@@ -479,6 +492,7 @@ struct CollectionEntry: Identifiable, Equatable, Codable {
             // A German copy and an English copy of the same card are two different things to own,
             // price and sell. Compared parsed, so nil and "en" are both English.
             && languageValue == other.languageValue
+            && (tags?.keys ?? []) == (other.tags?.keys ?? [])
             && graderValue == other.graderValue
             && place?.placeId == other.place?.placeId
             && !hasAcquisitionDetail && !other.hasAcquisitionDetail

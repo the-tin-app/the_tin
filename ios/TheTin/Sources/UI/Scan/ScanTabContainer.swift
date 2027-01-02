@@ -84,6 +84,7 @@ struct ScanTabContainer: View {
                 NavigationStack {
                     StagingReviewView(staging: staging, collection: collection, store: store, wants: wants)
                 }
+                .wishlistUndoToast()
             }
             .confirmationDialog("Download over cellular?", isPresented: $confirmingUpdateOverCellular,
                                 titleVisibility: .visible) {

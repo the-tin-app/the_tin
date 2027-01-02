@@ -563,6 +563,29 @@ private struct UpdateToast: View {
     }
 }
 
+extension View {
+    /// The wishlist's undo toast, on a sheet that can add cards and stay open. `AppToasts` sits on
+    /// the tab under the sheet, so an offer raised from here would run out behind it, unseen.
+    func wishlistUndoToast() -> some View { modifier(WishlistUndoToast()) }
+}
+
+private struct WishlistUndoToast: ViewModifier {
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let wants = app?.wants, let undoable = wants.undoable {
+                    UndoToast(undoable: undoable.offer) {
+                        withAnimation(reduceMotion ? nil : .snappy) { wants.undoRemoval() }
+                    }
+                }
+            }
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: app?.wants?.undoable?.id)
+    }
+}
+
 /// What the undo toast needs from an offer, so the tin's deletes and the wishlist's removals share
 /// one toast — and one look — without the toast knowing about either model.
 private struct UndoOffer: Equatable {
