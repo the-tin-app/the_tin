@@ -8,12 +8,21 @@
 #     self-hosted runner executes the PR's code on a real machine, and on a public repo
 #     anyone can open a PR.
 #
+# Who hears about a failure: GitHub mails whoever started the run when it ends as "failure".
+#   - main, staging, staging-* and PRs that are ready for review: a failure is a failure.
+#   - Unfinished work (a draft PR, or a run started by hand on any other branch): the last step ends
+#     a failed run as "cancelled", which sends no mail. It is never shown as passed, the errors are in
+#     the log and the summary as usual, and a cancelled check doesn't satisfy a required one. Marking
+#     the PR ready runs the suite again, and from then on a failure counts.
+# A temporary branch that changes the steps below should keep that last step.
+#
 # Never switch this workflow to `pull_request_target`: it would hand fork code a token and
 # the self-hosted runner.
 name: iOS
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'ios/**'
       - '.github/workflows/ios.yml'
@@ -39,6 +48,9 @@ jobs:
     name: iOS tests
     runs-on: ${{ (vars.IOS_SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","tin-mac"]') || 'macos-26' }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: write   # only for the last step, which cancels its own run (a fork's PR never gets it)
     defaults:
       run:
         working-directory: ios
@@ -48,7 +60,26 @@ jobs:
     env:
       SPM_DIR: ${{ github.workspace }}/ios/.spm
       RESULT: ${{ github.workspace }}/ios/build/TheTinTests.xcresult
+      UNFINISHED: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging' && !startsWith(github.ref, 'refs/heads/staging-')) }}
     steps:
+      # On the Mac mini a cancelled run can leave its xcodebuild running for minutes. It keeps writing
+      # to ios/.spm while this run checks out and resolves there, which then fails with "modified
+      # during the build" or a missing XCFramework. The machine runs one job at a time, so whatever
+      # this user is still building here is left over. Stop it before checkout touches the folder.
+      - name: Stop what a cancelled run left behind
+        if: runner.environment == 'self-hosted'
+        working-directory: .
+        run: |
+          left() { { pgrep -u "$(id -u)" -x 'xcodebuild|SWBBuildService|ibtoold' || true
+                     pgrep -u "$(id -u)" -f "$GITHUB_WORKSPACE/" || true; } | sort -u; }
+          for sig in TERM KILL; do
+            pids=$(left); [ -n "$pids" ] || break
+            echo "Still building ($sig):"; ps -o pid=,etime=,comm= -p "$(echo $pids | tr ' ' ',')" || true
+            kill -s "$sig" $pids 2>/dev/null || true
+            for _ in $(seq 20); do [ -n "$(left)" ] || break; sleep 0.5; done
+          done
+          [ -z "$(left)" ] || echo "::warning::A leftover build is still running; package errors below may come from it."
+
       - uses: actions/checkout@v4
 
       - name: Toolchain
@@ -86,7 +117,7 @@ jobs:
         run: |
           resolve() { xcodebuild -resolvePackageDependencies -project TheTin.xcodeproj -scheme TheTin \
                         -clonedSourcePackagesDirPath "$SPM_DIR" >/dev/null; }
-          resolve || { echo "Package resolution failed; clearing $SPM_DIR and retrying"; rm -rf "$SPM_DIR"; resolve; }
+          resolve || { echo "Package resolution failed; clearing $SPM_DIR and retrying"; rm -rf "$SPM_DIR" || { sleep 10; rm -rf "$SPM_DIR"; }; resolve; }
 
       - name: Pick a simulator
         id: sim
@@ -134,3 +165,17 @@ jobs:
             ios/build/TheTinTests.xcresult
             ios/build/xcodebuild.log
           retention-days: 7
+
+      # See "Who hears about a failure" at the top. Cancelling overrides the failed steps' result. If it
+      # can't be done (a fork's read-only token), the run simply stays failed.
+      - name: End as cancelled, not failed (unfinished work)
+        if: failure() && env.UNFINISHED == 'true'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "### This run FAILED. It shows as cancelled because the work is a draft." >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::The run failed (see the steps above). It ends as cancelled because this is unfinished work."
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" || exit 0
+          sleep 120   # the cancel arrives within seconds and ends the job here
