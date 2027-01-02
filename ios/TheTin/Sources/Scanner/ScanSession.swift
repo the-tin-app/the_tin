@@ -70,6 +70,8 @@ final class ScanSession {
         return min(leaderStreak, config.stabilityK)
     }
     var confirmationsNeeded: Int { config.stabilityK }
+    /// This card has had its answer: the session is waiting for it to leave.
+    var isLatched: Bool { locked }
 
     func reject(cardId: String) { resetAccumulation(); suppressed.insert(cardId) }
 

@@ -270,11 +270,8 @@ private struct TradeScanSheet: View {
                 } else {
                     TinLoadingView(label: "Starting camera…")
                         .task {
-                            guard model == nil, let matcher = pack.matcher,
-                                  let index = pack.index else { return }
-                            model = ScanModel(matcher: matcher, detector: CardDetector(),
-                                              textGate: TextGate(index: index), narrowing: index,
-                                              staging: staging, store: store)
+                            guard model == nil else { return }
+                            model = pack.makeScanModel(staging: staging, store: store)
                         }
                 }
             }

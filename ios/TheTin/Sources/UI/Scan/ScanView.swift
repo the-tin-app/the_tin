@@ -15,6 +15,8 @@ struct ScanView: View {
     /// scanner to look-up, drops the tray and the mode picker (there is no mode to choose), and
     /// sends the card here instead of opening it in a detail sheet.
     var onLookUp: ((String) -> Void)? = nil
+    /// The scanner being tried out. Its chip shows only for testers.
+    var tester: SmallScannerModel? = nil
     /// Collapsed by default — mode and condition are set once per stack, not per card.
     @State private var showingSettings = false
     /// Set when the camera was refused. The notice takes the viewfinder's place and its controls go,
@@ -59,6 +61,9 @@ struct ScanView: View {
             if let cameraOff { CameraOffNotice(why: cameraOff) }
             VStack {
                 if cameraOff == nil { topControls }
+                if cameraOff == nil, let tester, tester.isTester {
+                    ScannerTrialChip(small: tester, reading: model.lastReading)
+                }
                 // Taught here rather than in review: by the time the numbers are missing, it is
                 // too late to have held the phone differently. Add mode only — look-up stages
                 // nothing, so there would be no measurement to explain.

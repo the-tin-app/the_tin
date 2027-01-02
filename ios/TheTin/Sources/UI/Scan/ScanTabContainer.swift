@@ -68,6 +68,8 @@ struct ScanTabContainer: View {
             // Re-check on arrival, so the update banner appears on a running app rather than
             // only after a cold launch. Cheap: `refresh()` reuses an already-built matcher.
             .task { await pack.refresh() }
+            .task { await pack.small?.refresh() }
+            .onChange(of: pack.scannerBuild) { model = nil }
             // A finished update builds a NEW Matcher and CandidateIndex, but `model` is @State
             // and outlives the swap — so ScanView carried on driving a ScanModel wired to the
             // replaced pack and the camera never came back (black screen, fixed only by leaving
@@ -165,6 +167,18 @@ struct ScanTabContainer: View {
     }
 
     @ViewBuilder private var packContent: some View {
+        if let small = pack.small, small.isInUse {
+            switch small.phase {
+            case .ready: readySlot
+            case .failed(let message): SmallScannerWaitingView(small: small, message: message)
+            case .off, .downloading, .preparing: SmallScannerWaitingView(small: small, message: nil)
+            }
+        } else {
+            standardContent
+        }
+    }
+
+    @ViewBuilder private var standardContent: some View {
         switch pack.phase {
         case .checking:
             TinLoadingView(label: "Preparing scanner…").task { await pack.refresh() }
@@ -271,6 +285,11 @@ struct ScanTabContainer: View {
                                      index: index, wanted: wants?.wanted ?? [],
                                      owned: built.owned)
             }
+        } else if pack.activeScanner == .small, pack.phase != .checking {
+            // The binder still works from today's pack. Only a tester on the small scanner can be
+            // here without it.
+            ContentUnavailableView("Needs today's scanner pack", systemImage: "book.closed",
+                                   description: Text("The small scanner reads one card at a time. Download today's pack in Settings to scan a binder."))
         } else {
             TinLoadingView()
         }
@@ -279,21 +298,19 @@ struct ScanTabContainer: View {
     @ViewBuilder private var liveScanner: some View {
         if let model {
             ScanView(model: model, staging: staging,
-                     collection: collection, store: store, source: source, wants: wants)
-        } else if let matcher = pack.matcher, let index = pack.index {
+                     collection: collection, store: store, source: source, wants: wants, tester: pack.small)
+        } else if pack.isActiveScannerUsable {
             // Assigned from a task rather than built in the branch above: `body` must not
             // construct it (see `model`), and `CardDetector`'s CIContext is not free enough
             // to mint and throw away on every re-render.
-            TinLoadingView().task { model = makeScanModel(matcher, index: index) }
+            TinLoadingView().task { model = makeScanModel() }
         } else {
             TinLoadingView()
         }
     }
 
-    private func makeScanModel(_ matcher: Matcher, index: CandidateIndex) -> ScanModel {
-        let model = ScanModel(matcher: matcher, detector: CardDetector(),
-                              textGate: TextGate(index: index), narrowing: index,
-                              staging: staging, store: store)
+    private func makeScanModel() -> ScanModel? {
+        guard let model = pack.makeScanModel(staging: staging, store: store) else { return nil }
         // A capture you needed feels different from a capture you didn't: the celebratory
         // `.success` is spent on a wishlist hit, and a routine card gets a light tick.
         //

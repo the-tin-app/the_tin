@@ -108,3 +108,21 @@ sha256 → probe → atomic swap.
   The device gate re-downloads on any of version / fpVersion / codebookHash mismatch.
 - Part filenames carry the version, so publishing v<N+1> never collides with the v<N> parts
   still being served. Delete the old version's parts once the new manifest is live.
+
+## The small scanner (on trial, 1.0.9 test builds)
+
+A second, separate download of about 22 MB under `fingerprint/small/`: three Core ML models, the card
+codes, and a made-up test picture with the answer the training code gives for it. Today's pack and its
+two manifests stay as they are.
+
+    python3 scripts/publish_small_scanner.py --bundle /path/to/small-scanner/v1 --version 1 --out /tmp/small
+
+It checks the bundle, writes the files and `fingerprint/small/manifest.json`, pushes them to R2 with the
+manifest last, and prints the two `rsync` lines for the NAS, in order. Neither server needs a change.
+
+**Who can download it:** the same signed-in app as for every other file here. Both servers check that the
+request comes from a real copy of The Tin; neither checks its version. 1.0.8 and older don't contain
+any code that asks for `fingerprint/small/`, and in 1.0.9 it is asked for only once a tester picks the
+small scanner in Settings > Testing.
+
+Never commit the models, the codes or the test picture to this repository.

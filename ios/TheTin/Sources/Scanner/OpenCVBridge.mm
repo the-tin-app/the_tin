@@ -75,4 +75,41 @@ static NSDictionary *packORB(const cv::Mat &gray) {
     if (mask.empty()) return 0;
     return cv::countNonZero(mask);
 }
+
+// MARK: The small scanner
+
++ (void)letterbox:(const void *)bgra width:(int)w height:(int)h bytesPerRow:(int)stride
+             into:(void *)out size:(int)size outBytesPerRow:(int)outStride
+             left:(int)left top:(int)top width:(int)rw height:(int)rh {
+    cv::Mat src(h, w, CV_8UC4, (void *)bgra, stride);
+    cv::Mat dst(size, size, CV_8UC4, out, outStride);
+    dst.setTo(cv::Scalar(0, 0, 0, 255));
+    cv::Mat fit = dst(cv::Rect(left, top, rw, rh));
+    cv::resize(src, fit, cv::Size(rw, rh), 0, 0, cv::INTER_AREA);
+}
+
++ (void)straighten:(const void *)bgra width:(int)w height:(int)h bytesPerRow:(int)stride
+           corners:(const float *)xy into:(void *)out width:(int)outW height:(int)outH {
+    cv::Mat src(h, w, CV_8UC4, (void *)bgra, stride);
+    cv::Mat dst(outH, outW, CV_8UC4, out, (size_t)outW * 4);
+    cv::Point2f from[4], to[4] = { {0, 0}, {(float)(outW - 1), 0}, {(float)(outW - 1), (float)(outH - 1)}, {0, (float)(outH - 1)} };
+    for (int i = 0; i < 4; i++) from[i] = cv::Point2f(xy[2 * i], xy[2 * i + 1]);
+    cv::Mat m = cv::getPerspectiveTransform(from, to);
+    cv::warpPerspective(src, dst, m, cv::Size(outW, outH), cv::INTER_LINEAR);
+}
+
++ (void)shrink:(const void *)bgra width:(int)w height:(int)h
+          into:(void *)out width:(int)outW height:(int)outH bytesPerRow:(int)outStride {
+    cv::Mat src(h, w, CV_8UC4, (void *)bgra, (size_t)w * 4);
+    cv::Mat dst(outH, outW, CV_8UC4, out, outStride);
+    cv::resize(src, dst, cv::Size(outW, outH), 0, 0, cv::INTER_AREA);
+}
+
++ (void)shrinkGray:(const void *)bgra width:(int)w height:(int)h
+              into:(void *)out width:(int)outW height:(int)outH {
+    cv::Mat src(h, w, CV_8UC4, (void *)bgra, (size_t)w * 4), gray;
+    cv::cvtColor(src, gray, cv::COLOR_BGRA2GRAY);
+    cv::Mat dst(outH, outW, CV_8UC1, out, (size_t)outW);
+    cv::resize(gray, dst, cv::Size(outW, outH), 0, 0, cv::INTER_AREA);
+}
 @end

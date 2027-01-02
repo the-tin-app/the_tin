@@ -16,6 +16,10 @@ struct FrameOutcome {
     /// `ScanSession`'s lock-streak progress, for the viewfinder's ring and counter.
     var confirmations: Int = 0
     var confirmationsNeeded: Int = 0
+    /// Set on the picture that gave the answer: seconds since this card was first seen.
+    var scanSeconds: Double? = nil
+    /// How long this one picture took.
+    var lookSeconds: Double = 0
 }
 
 /// Decides when the camera may drop to its idle frame rate. Pure policy, no camera and no CV,
@@ -46,7 +50,8 @@ struct CameraThrottle {
 /// Owns the stateful/heavy per-frame CV cascade (detect → quality-gate → fingerprint →
 /// OCR gate → match → session) off the main actor so live 30fps camera capture doesn't
 /// jank the UI. `ScanModel` only reads the `FrameOutcome` back on main.
-actor ScanPipeline {
+actor ScanPipeline: ScanEngine {
+    nonisolated var kind: ScannerKind { .standard }
     private static let log = Logger(subsystem: "ai.reyes.thetin", category: "scan")
     private let detector: CardDetector
     private let textGate: TextGate
@@ -59,6 +64,7 @@ actor ScanPipeline {
     private let session = ScanSession()
     private var frameIndex = 0
     private var heavyFrames = 0
+    private var watch = ScanStopwatch()
     /// Pipeline wall-clock across the frames that produced NO diagnostic line — light presence
     /// frames, failed detections, quality-gated frames. Those paths return before `ScanDiag.dump`,
     /// so they were invisible, and the gap between dumped frames is mostly made of them: the iPad
@@ -115,6 +121,9 @@ actor ScanPipeline {
     /// to tell which language the card is printed in.
     func currentFields() -> OcrFields? { cachedFields }
 
+    /// Nil: this scanner has already read the text.
+    func unreadPlate() -> CanonicalFrame? { nil }
+
     init(detector: CardDetector, textGate: TextGate, matcher: Matcher, narrowing: CandidateNarrowing,
          fingerThrottle: Int,
          minFocus: Double = 0, maxGlare: Double = 1,
@@ -146,6 +155,13 @@ actor ScanPipeline {
     }
 
     func process(_ pb: CVPixelBuffer) -> FrameOutcome {
+        let start = ContinuousClock.now
+        var out = examine(pb)
+        watch.note(&out, start: start, end: ContinuousClock.now, latched: session.isLatched)
+        return out
+    }
+
+    private func examine(_ pb: CVPixelBuffer) -> FrameOutcome {
         frameIndex += 1
         var timer = StageTimer()
         let frameStart = ContinuousClock.now
@@ -237,10 +253,12 @@ actor ScanPipeline {
 
     // Every path that wipes recognition state also drops the cached read — the user resolving a
     // chooser or hitting Reset is telling us the current interpretation is finished with.
-    func acknowledgeChoice(cardId: String) { session.acknowledge(cardId: cardId); invalidateTextCache() }
-    func dismissChooser() { session.dismissChooser(); invalidateTextCache() }
-    func reset() { session.reset(); invalidateTextCache() }
-    func reject(cardId: String) { session.reject(cardId: cardId); invalidateTextCache() }
+    func acknowledgeChoice(cardId: String) { session.acknowledge(cardId: cardId); forget() }
+    func dismissChooser() { session.dismissChooser(); forget() }
+    func reset() { session.reset(); forget() }
+    func reject(cardId: String) { session.reject(cardId: cardId); forget() }
+
+    private func forget() { invalidateTextCache(); watch.reset() }
 }
 
 /// One chooser tile: the candidate card plus the set metadata the user actually recognizes
@@ -273,7 +291,7 @@ struct ChooserOption: Identifiable, Equatable {
 final class ScanModel {
     private let staging: ScanStagingStore
     private let store: CatalogStore
-    private let pipeline: ScanPipeline
+    private let pipeline: any ScanEngine
     /// Written on every frame and read by nothing on screen — kept out of Observation so it
     /// can't register a dependency at camera rate.
     @ObservationIgnored private var throttle = CameraThrottle()
@@ -442,15 +460,23 @@ final class ScanModel {
     /// happened, so it hangs off the one funnel both lock paths already route through.
     var onCaptured: (ScanDraft) -> Void = { _ in }
 
-    init(matcher: Matcher, detector: CardDetector, textGate: TextGate, narrowing: CandidateNarrowing,
-         staging: ScanStagingStore, store: CatalogStore, fingerThrottle: Int = 4,
-         minFocus: Double = 40) {
+    /// The last answer, which scanner gave it and how long it took. Shown to testers only.
+    private(set) var lastReading: ScanReading?
+    @ObservationIgnored var onReading: (ScanReading) -> Void = { _ in }
+
+    init(engine: any ScanEngine, staging: ScanStagingStore, store: CatalogStore) {
+        self.pipeline = engine; self.staging = staging; self.store = store
+    }
+
+    convenience init(matcher: Matcher, detector: CardDetector, textGate: TextGate, narrowing: CandidateNarrowing,
+                     staging: ScanStagingStore, store: CatalogStore, fingerThrottle: Int = 4,
+                     minFocus: Double = 40) {
         // ponytail: minFocus=40 is derived offline (64 good plates ≥182 sharp, 53–319 blurred);
         // re-tune from on-device "heavy frame" logs if real captures gate out.
-        self.staging = staging; self.store = store
-        self.pipeline = ScanPipeline(detector: detector, textGate: textGate, matcher: matcher,
-                                     narrowing: narrowing, fingerThrottle: fingerThrottle,
-                                     minFocus: minFocus)
+        self.init(engine: ScanPipeline(detector: detector, textGate: textGate, matcher: matcher,
+                                       narrowing: narrowing, fingerThrottle: fingerThrottle,
+                                       minFocus: minFocus),
+                  staging: staging, store: store)
     }
 
     func run(source: FrameSource) async {
@@ -473,6 +499,12 @@ final class ScanModel {
                 continue
             }
             coverage = out.coverage
+            if let seconds = out.scanSeconds {
+                let reading = ScanReading(scanner: pipeline.kind, scanSeconds: seconds, lookSeconds: out.lookSeconds,
+                                          asked: { if case .ambiguous = out.event { return true }; return false }())
+                lastReading = reading
+                onReading(reading)
+            }
             noteExamined(poolCount: out.poolCount, confirmations: out.confirmations,
                          needed: out.confirmationsNeeded)
             if let event = out.event { await handle(event) }
@@ -545,14 +577,10 @@ final class ScanModel {
         let reading = await pipeline.currentFields().map {
             CardLanguageReading.read(text: $0.rawText, cardId: cardId, englishName: card?.name)
         } ?? CardLanguageReading(language: .en, sure: false)
-        // A dollar price is an English card's price. Any other language gets none here — the tray
-        // and review show its Cardmarket euro price instead, outside the dollar total.
-        let price = reading.language != .en ? nil : GroupStats.unitPrice(
-            condition: stagingCondition, variant: variant,
-            price: try? store.price(cardId: cardId),
-            variants: (try? store.variantPrices(cardId: cardId)) ?? [],
-            conditions: (try? store.conditionPrices(cardId: cardId)) ?? [],
-            matrix: (try? store.matrixPrices(cardId: cardId)) ?? [])
+        // A scanner that reads no text leaves that question open: the card goes in the tray now, and
+        // its words are read behind it (`settleLanguage`).
+        let unread = await pipeline.unreadPlate()
+        let price = scanPrice(cardId: cardId, variant: variant, language: reading.language)
         // The plate is saved under the draft's own id, so the picture and the row can never be
         // mismatched. Nil is normal: the card can leave the frame between the lock and here.
         let id = UUID().uuidString
@@ -565,6 +593,7 @@ final class ScanModel {
                               languageUnsure: reading.sure ? nil : true)
         staging.append(draft)
         onCaptured(draft)
+        if let unread { settleLanguage(of: draft, plate: unread, englishName: card?.name) }
         // The card's name, not its catalog id — this line read "Added swsh7-215 — next card".
         guidance = "Added \(card?.name ?? cardId) — next card"
         // Announce it, and stop confirming a card that is already in the tray: `bestGuess` used to
@@ -577,6 +606,39 @@ final class ScanModel {
             try? await Task.sleep(for: Self.addedLinger)
             guard !Task.isCancelled else { return }
             self?.lastAdded = nil
+        }
+    }
+
+    /// One copy's price at the condition it is being staged at. A dollar price is an English card's
+    /// price. Any other language gets none here — the tray and review show its Cardmarket euro price
+    /// instead, outside the dollar total.
+    private func scanPrice(cardId: String, variant: CardVariant, language: CardLanguage) -> Double? {
+        guard language == .en else { return nil }
+        return GroupStats.unitPrice(
+            condition: stagingCondition, variant: variant,
+            price: try? store.price(cardId: cardId),
+            variants: (try? store.variantPrices(cardId: cardId)) ?? [],
+            conditions: (try? store.conditionPrices(cardId: cardId)) ?? [],
+            matrix: (try? store.matrixPrices(cardId: cardId)) ?? [])
+    }
+
+    /// Tests wait on this; nothing else does.
+    @ObservationIgnored private(set) var languageTask: Task<Void, Never>?
+
+    /// Reads which language a card in the tray is printed in, after the fact. Only ever fills in the
+    /// "not sure" the card was staged with: a language picked by hand meanwhile, or a card that has
+    /// left the tray, is left alone.
+    private func settleLanguage(of draft: ScanDraft, plate: CanonicalFrame, englishName: String?) {
+        languageTask = Task { [weak self] in
+            let fields = await Task.detached(priority: .userInitiated) { TextGate.extract(plate: plate) }.value
+            let reading = CardLanguageReading.read(text: fields.rawText, cardId: draft.cardId, englishName: englishName)
+            guard let self, reading.sure || reading.language != .en,
+                  var now = self.staging.drafts.first(where: { $0.id == draft.id }),
+                  now.cardId == draft.cardId, now.languageUnsure == true, now.language == nil else { return }
+            now.language = reading.language.stored
+            now.languageUnsure = reading.sure ? nil : true
+            if reading.language != .en { now.priceUsdSnapshot = nil }
+            self.staging.update(now)
         }
     }
 

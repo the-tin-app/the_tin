@@ -46,6 +46,9 @@ final class ScannerPackModel {
     /// A newer pack exists but the installed one still works — offered, never forced.
     private(set) var updateAvailable = false
 
+    /// The small scanner being tried out. Nil in tests and previews that don't need it.
+    let small: SmallScannerModel?
+
     private let updater: FingerprintUpdater
     private let paths: FingerprintPaths
     private let catalogStore: CatalogStore
@@ -76,7 +79,8 @@ final class ScannerPackModel {
          paths: FingerprintPaths, catalogStore: CatalogStore,
          makeStore: @escaping (String) throws -> FingerprintStore,
          makeCodebook: @escaping () throws -> Codebook,
-         network: NetworkMonitor? = nil) {
+         network: NetworkMonitor? = nil, small: SmallScannerModel? = nil) {
+        self.small = small
         self.updater = updater
         self.paths = paths; self.catalogStore = catalogStore
         self.makeStore = makeStore; self.makeCodebook = makeCodebook
@@ -92,13 +96,16 @@ final class ScannerPackModel {
     /// into a doubled timeout. That reasoning was sound; what changed is that the pack now has a
     /// real backup (R2, zero egress — the exact fact that killed the original trade).
     static func live(catalogStore: CatalogStore, network: NetworkMonitor) -> ScannerPackModel {
-        ScannerPackModel(
-            updater: FingerprintUpdater(remote: liveRemote(), paths: .default()),
+        let remote = liveRemote()
+        return ScannerPackModel(
+            updater: FingerprintUpdater(remote: remote, paths: .default()),
             paths: .default(),
             catalogStore: catalogStore,
             makeStore: { try FingerprintStore(path: $0) },
             makeCodebook: { try Codebook.bundled() },
-            network: network)
+            network: network,
+            // The same two servers and the same sign-in, for files of its own.
+            small: .live(remote: remote, network: network))
     }
 
     /// ...serves the pack from the self-hosted NAS, with the R2 backup origin behind it.
@@ -111,6 +118,35 @@ final class ScannerPackModel {
         return FailoverFingerprintRemote(
             primary: OriginFingerprintRemote(baseURL: url, authorize: Authorizers.appAttest(session)),
             fallback: backup)
+    }
+
+    // MARK: Which scanner
+
+    /// The scanner the camera should be using.
+    var activeScanner: ScannerKind { small?.isInUse == true ? .small : .standard }
+
+    /// Changes whenever a running viewfinder has to be built again: the other scanner was picked, or
+    /// the one in use was replaced by a newer download.
+    var scannerBuild: String {
+        "\(activeScanner.rawValue) \((activeScanner == .small ? small?.installedVersion : installedVersion) ?? 0)"
+    }
+
+    var isActiveScannerUsable: Bool { activeScanner == .small ? small?.reader != nil : isScannerUsable }
+
+    /// A viewfinder's model on the scanner in use, or nil while that one isn't ready.
+    func makeScanModel(staging: ScanStagingStore, store: CatalogStore) -> ScanModel? {
+        if let small, small.isInUse {
+            guard let reader = small.reader else { return nil }
+            let model = ScanModel(engine: SmallScanPipeline(reader: reader, twins: { (try? store.twins(cardId: $0)) ?? [] }),
+                                  staging: staging, store: store)
+            model.onReading = { [weak small] in small?.record($0) }
+            return model
+        }
+        guard let matcher, let index else { return nil }
+        let model = ScanModel(matcher: matcher, detector: CardDetector(), textGate: TextGate(index: index),
+                              narrowing: index, staging: staging, store: store)
+        model.onReading = { [weak small] in small?.record($0) }
+        return model
     }
 
     // MARK: Status

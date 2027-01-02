@@ -97,10 +97,12 @@ struct SettingsView: View {
                 // `pack.refresh()` ran once in RootView's `.task` and nowhere else, so a pack
                 // published while the app was running never showed up here however many times
                 // you opened this screen. That is "I looked and saw nothing".
+                await pack.small?.refresh()
                 await pack.refresh()
                 await model.probeConnections(app: app)
                 await app.backup?.refreshStatus()
             }
+            .onChange(of: testingUnlocked) { Task { await pack.small?.refresh() } }
             .confirmationDialog("Clear all cached card images?",
                                 isPresented: $confirmingClear, titleVisibility: .visible) {
                 Button("Clear", role: .destructive) { Task { await model.clear() } }
@@ -875,6 +877,7 @@ struct SettingsView: View {
     @ViewBuilder private var testingSection: some View {
         if TestingTools.isVisible(channel: channel, unlocked: testingUnlocked) {
             Section {
+                if let small = pack.small { ScannerTrialRows(small: small) }
                 LabeledContent("Days used", value: "\(UserDefaults.standard.integer(forKey: SupportAsk.activeDaysKey)) of \(SupportAsk.minActiveDays)")
                 LabeledContent("Cards in tin", value: "\(app.collection?.entries.reduce(0) { $0 + $1.qty } ?? 0) of \(SupportAsk.minCards)")
                 LabeledContent("Next tip note", value: supportNextNoteText)
@@ -904,7 +907,7 @@ struct SettingsView: View {
             } header: {
                 Text("Testing")
             } footer: {
-                Text("A tip note first appears after \(SupportAsk.minCards) cards and \(SupportAsk.minActiveDays) days of use, then at most every \(Int(SupportPromptModel.cooldown / 86_400)) days (\(Int(SupportPromptModel.dismissedCooldown / 86_400)) after ✕, \(Int(SupportPromptModel.tippedCooldown / 86_400)) after a tip). \"Show support ask\" lets the next one appear now: file a scan, or open Portfolio, Watching or My Cards movers. The App Store rating pop-up is asked for after a scan session of \(RatingPromptModel.minFiled)+ cards filed with no errors, after the same wait, once per version and at most every \(Int(RatingPromptModel.cooldown / 86_400)) days, never in the same visit as a tip note. \"Show rating request\" asks on the next scan filed; iOS shows the pop-up only in Xcode builds, never in TestFlight. \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
+                Text("Card scanner switches the Scan tab between today's scanner and a small one being tried out, with its own download of about 22 MB. The time runs from the first picture of a card to the answer. A tip note first appears after \(SupportAsk.minCards) cards and \(SupportAsk.minActiveDays) days of use, then at most every \(Int(SupportPromptModel.cooldown / 86_400)) days (\(Int(SupportPromptModel.dismissedCooldown / 86_400)) after ✕, \(Int(SupportPromptModel.tippedCooldown / 86_400)) after a tip). \"Show support ask\" lets the next one appear now: file a scan, or open Portfolio, Watching or My Cards movers. The App Store rating pop-up is asked for after a scan session of \(RatingPromptModel.minFiled)+ cards filed with no errors, after the same wait, once per version and at most every \(Int(RatingPromptModel.cooldown / 86_400)) days, never in the same visit as a tip note. \"Show rating request\" asks on the next scan filed; iOS shows the pop-up only in Xcode builds, never in TestFlight. \"Reset to first launch\" brings back every prompt, banner and tip you've dismissed, as on a new install. Not in App Store builds.")
             }
         }
     }

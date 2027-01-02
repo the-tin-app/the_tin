@@ -54,6 +54,16 @@ enum TestingTools {
         }
     }
 
+    /// Whether the Testing section is showing for this person right now. Asks StoreKit only on a
+    /// phone where someone has unlocked it, so nobody else pays for the question.
+    static func isVisibleNow(defaults: UserDefaults = .standard) async -> Bool {
+        let unlocked = defaults.bool(forKey: unlockedKey)
+        #if !DEBUG
+        guard unlocked else { return false }
+        #endif
+        return isVisible(channel: await channel(), unlocked: unlocked)
+    }
+
     // MARK: Support ask
 
     /// Let the next tip note show now, skipping `SupportAsk`'s card/day wait, the cooldown and the
